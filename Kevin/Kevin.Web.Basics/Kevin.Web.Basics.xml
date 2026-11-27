@@ -158,6 +158,12 @@
             <param name="par"></param>
             <returns></returns>
         </member>
+        <member name="M:Kevin.Web.Basics.AI.AIKmssController.GetMyPersonalKnowledgeBase">
+            <summary>
+            获取当前登录用户自己的个人知识库（每人只返回一个）
+            </summary>
+            <returns></returns>
+        </member>
         <member name="M:Kevin.Web.Basics.AI.AIKmssController.GetList(kevin.Domain.Share.Dtos.dtoPagePar{System.String})">
             <summary>
             获取AI知识库列表
