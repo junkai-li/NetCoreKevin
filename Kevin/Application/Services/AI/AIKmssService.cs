@@ -85,6 +85,45 @@ namespace kevin.Application.Services.AI
             result.pageNum = dtoPagePar.pageNum;
             return result;
         }
+
+        /// <summary>
+        /// 获取当前登录用户自己的个人知识库：每人只返回一个，严格按 CreateUserId 过滤。
+        /// 独立逻辑，不复用后台分页接口。
+        /// </summary>
+        public async Task<AIKmssDto?> GetMyPersonalKnowledgeBase()
+        {
+            var entity = await AIKmssRp.Query(isDataPer: false)
+                .Where(t => t.IsDelete == false && t.CreateUserId == CurrentUser.UserId)
+                .OrderByDescending(t => t.CreateTime)
+                .Include(t => t.CreateUser)
+                .Include(t => t.UpdateUser)
+                .FirstOrDefaultAsync();
+            if (entity == null) return null;
+
+            var dto = entity.MapTo<AIKmssDto>();
+            dto.CreateUser = entity.CreateUser?.Name;
+            dto.UpdateUser = entity.UpdateUser?.Name;
+
+            var details = await AIKmsDetailsRp.Query()
+                .Where(t => t.IsDelete == false && t.KmsId == dto.Id)
+                .ToListAsync();
+            dto.AIKmssDetailsList = details.MapToList<TAIKmsDetails, AIKmsDetailsDto>();
+
+            var fileIds = details.Select(t => t.FileId.ToTryInt64()).Where(id => id > 0).ToList();
+            var files = await FileRp.Query()
+                .Where(t => t.IsDelete == false && fileIds.Contains(t.Id))
+                .ToListAsync();
+            foreach (var detail in dto.AIKmssDetailsList)
+            {
+                var file = files.FirstOrDefault(t => t.Id == detail.FileId.ToTryInt64());
+                if (file == null) continue;
+                detail.Url = file.Url ?? "";
+                detail.ContentName = file.Name ?? "";
+            }
+
+            return dto;
+        }
+
         public async Task<AIKmssDto> GetDetails(long id)
         {
             var data = (await AIKmssRp.Query(isDataPer: true).FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId && t.Id == id)).MapTo<AIKmssDto>();

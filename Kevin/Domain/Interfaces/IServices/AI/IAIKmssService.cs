@@ -14,6 +14,12 @@ namespace kevin.Domain.Interfaces.IServices.AI
         Task<dtoPageData<AIKmssDto>> GetPageData(dtoPagePar<string> dtoPagePar);
 
         /// <summary>
+        /// 获取当前登录用户自己的个人知识库（每人只返回一个）
+        /// </summary>
+        /// <returns></returns>
+        Task<AIKmssDto?> GetMyPersonalKnowledgeBase();
+
+        /// <summary>
         /// 查询所有可用知识库
         /// </summary>
         /// <param name="dtoPagePar"></param>

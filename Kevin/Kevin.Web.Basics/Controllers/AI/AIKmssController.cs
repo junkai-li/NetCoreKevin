@@ -43,6 +43,19 @@ namespace Kevin.Web.Basics.AI
         }
 
         /// <summary>
+        /// 获取当前登录用户自己的个人知识库（每人只返回一个）
+        /// </summary>
+        /// <returns></returns>
+        [HttpGet("GetMyPersonalKnowledgeBase")]
+        [ActionDescription("获取当前用户个人知识库")]
+        [HttpLog("AI知识库管理", "获取当前用户个人知识库")]
+        [SkipAuthority]
+        public async Task<AIKmssDto?> GetMyPersonalKnowledgeBase()
+        {
+            return await _service.GetMyPersonalKnowledgeBase();
+        }
+
+        /// <summary>
         /// 获取AI知识库列表
         /// </summary>
         /// <param name="par"></param>
