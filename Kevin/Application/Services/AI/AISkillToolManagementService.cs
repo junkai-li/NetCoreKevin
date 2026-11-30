@@ -1039,6 +1039,23 @@ namespace kevin.Application.Services.AI
                 (File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.Directory;
         }
 
+        /// <summary>
+        /// 跨设备安全的目录复制：源（容器可写层 SkillsCheck）与目标（Skills 挂载卷）可能属于不同文件系统，
+        /// 不能用 Directory.Move 直接发布；逐文件复制后在同一设备内改名。
+        /// </summary>
+        private static void CopyDirectoryCrossDevice(string source, string destination)
+        {
+            Directory.CreateDirectory(destination);
+            foreach (var file in Directory.EnumerateFiles(source))
+            {
+                File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: false);
+            }
+            foreach (var directory in Directory.EnumerateDirectories(source))
+            {
+                CopyDirectoryCrossDevice(directory, Path.Combine(destination, Path.GetFileName(directory)));
+            }
+        }
+
         private async Task InstallAgentSkillZip(string name, string? originalName, TFile zip, CancellationToken ct)
         {
             if (string.IsNullOrEmpty(zip.Url)) throw new UserFriendlyException("请上传skill技能附件包");
@@ -1063,8 +1080,22 @@ namespace kevin.Application.Services.AI
                 var destination = Path.Combine(AppContext.BaseDirectory, "Skills", name, name);
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                 if (originalName == name) Directory.Delete(destination, true);
-                // 新目录通过不可覆盖的移动完成发布。
-                Directory.Move(content, destination);
+                // 跨设备安全发布：SkillsCheck 在容器可写层，Skills 是 docker-compose 挂载卷，
+                // Directory.Move 在 Linux 上跨文件系统会抛 Invalid cross-device link。
+                // 先复制到临时目标再原子改名，目标已存在时保持“不可覆盖”语义。
+                var stagingDestination = destination + ".tmp-" + Guid.NewGuid().ToString("N");
+                try
+                {
+                    CopyDirectoryCrossDevice(content, stagingDestination);
+                    if (Directory.Exists(destination))
+                        throw new IOException("目标技能包目录已存在，不能覆盖");
+                    Directory.Move(stagingDestination, destination);
+                }
+                catch
+                {
+                    if (Directory.Exists(stagingDestination)) Directory.Delete(stagingDestination, true);
+                    throw;
+                }
             }
             catch (Exception ex) when (ex is not UserFriendlyException and not OperationCanceledException)
             {
