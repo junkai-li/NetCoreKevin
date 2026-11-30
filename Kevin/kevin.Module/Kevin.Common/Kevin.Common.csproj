@@ -33,7 +33,7 @@
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="NPOI" />
     <PackageReference Include="PdfPig.Rendering.Skia" />
-
+    <PackageReference Include="ToolGood.Words.Pinyin" />
     <PackageReference Include="SkiaSharp" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
     <PackageReference Include="SkiaSharp.QrCode" />

@@ -12,6 +12,7 @@ using kevin.Domain.Interfaces.IServices.AI;
 using kevin.Domain.Share.Dtos.AI;
 using Kevin.SnowflakeId.Service;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Web.Global.User;
 
 namespace Kevin.Unit.Kevin.Services
@@ -56,7 +57,9 @@ namespace Kevin.Unit.Kevin.Services
                 A.Fake<IAIAgentMemoryService>(),
                 A.Fake<IAuthorizeService>(),
                 A.Fake<IAIShareInfoService>(),
-                httpAccessor)
+                httpAccessor,
+                  A.Fake<IServiceScopeFactory>()
+                )
             {
                 HttpContextAccessor = httpAccessor,
                 CurrentUser = new CurrentUser(httpAccessor, null),

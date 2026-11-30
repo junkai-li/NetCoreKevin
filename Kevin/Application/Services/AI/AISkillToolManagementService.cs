@@ -7,6 +7,8 @@ using kevin.Domain.Interfaces.IServices.AI;
 using kevin.Domain.Share.Dtos.AI;
 using kevin.Domain.Share.Enums;
 using kevin.FileStorage;
+using kevin.Permission.Interfaces;
+using kevin.Permission.Permission.Enums;
 using kevin.RepositorieRps.Repositories;
 using Kevin.Common;
 using Kevin.Common.App;
@@ -14,8 +16,13 @@ using Kevin.Common.Extension;
 using Kevin.Common.Helper;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using System.Globalization;
 using System.IO;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
+using ToolGood.Words.Pinyin;
 
 namespace kevin.Application.Services.AI
 {
@@ -29,8 +36,12 @@ namespace kevin.Application.Services.AI
 
         public readonly IFileStorage _FileStorage;
         public readonly ISkillSafetyService _SkillSafetyService;
+        // 保留历史 AI 记录标记，仅用于工具选择兼容，不再限制传输方式或地址。
+        internal const string AgentMcpClassMethod = "AISkillToolManagement.PublicMcp";
+
         public AISkillToolManagementService(IHttpContextAccessor _httpContextAccessor, IAISkillToolManagementRp _AISkillToolManagementRp,
-            IFileRp _IFileRp, IFileStorage _IFileStorage, ISkillSafetyService _skillSafetyService) : base(_httpContextAccessor)
+            IFileRp _IFileRp, IFileStorage _IFileStorage, ISkillSafetyService _skillSafetyService,
+            IKevinPermissionService permission, IUserService users) : base(_httpContextAccessor)
         {
             this.AISkillToolManagementRp = _AISkillToolManagementRp;
             this._FileRp = _IFileRp;
@@ -556,5 +567,569 @@ namespace kevin.Application.Services.AI
                     $"skill技能包脚本中存在非授权域名地址，请联系开发人员！授权前缀白名单：{string.Join("、", allowedPrefixes)}。{Environment.NewLine}{string.Join(Environment.NewLine, distinctViolations)}");
             }
         }
+
+        #region 智能体专用 Skill / MCP 管理
+
+        public async Task<AgentSkillMcpListResult> ListSkillsAndMcpsFromAgent(string? type, string? keyword, int? page, CancellationToken cancellationToken)
+        {
+            AISkillToolTypeEnums? kind = type?.Trim().ToLowerInvariant() switch
+            {
+                null or "" => null,
+                "skill" => AISkillToolTypeEnums.Skill,
+                "mcp" => AISkillToolTypeEnums.Mcp,
+                _ => throw new UserFriendlyException("查询类型只支持 skill 或 mcp")
+            };
+            var pageNumber = page ?? 1;
+            if (pageNumber is < 1 or > 1000)
+                throw new UserFriendlyException("页码应为 1 至 1000；请用关键词缩小查询范围");
+
+            var search = keyword?.Trim();
+            if (search?.Length > 100) throw new UserFriendlyException("查询关键词不能超过 100 字符");
+
+            var query = (await GetAgentAssetQuery()).AsNoTracking();
+            if (kind is AISkillToolTypeEnums selectedType) query = query.Where(t => t.SkillToolType == selectedType);
+            if (!string.IsNullOrEmpty(search))
+                query = query.Where(t => t.Name.Contains(search) || (t.Description ?? "").Contains(search));
+
+            const int pageSize = 20;
+            var items = await query.OrderByDescending(t => t.CreateTime).ThenByDescending(t => t.Id)
+                .Skip((pageNumber - 1) * pageSize).Take(pageSize + 1)
+                .Select(t => new AgentSkillMcpListItem(t.Name, t.SkillToolType == AISkillToolTypeEnums.Skill ? "skill" : "mcp",
+                    t.Description, t.ActiveStatus == InActiveStatusEnums.Active))
+                .ToListAsync(cancellationToken);
+            var hasMore = items.Count > pageSize;
+            if (hasMore) items.RemoveAt(pageSize);
+            return new AgentSkillMcpListResult(items, hasMore && pageNumber < 1000 ? pageNumber + 1 : null);
+        }
+
+        public async Task<AgentSkillMcpDetail> GetSkillOrMcpDetailFromAgent(string type, string targetName, CancellationToken cancellationToken)
+        {
+            var kind = type?.Trim().ToLowerInvariant() switch
+            {
+                "skill" => AISkillToolTypeEnums.Skill,
+                "mcp" => AISkillToolTypeEnums.Mcp,
+                _ => throw new UserFriendlyException("查询类型只支持 skill 或 mcp")
+            };
+            var target = await FindAgentTarget(targetName, kind, cancellationToken);
+            var isActive = target.ActiveStatus == InActiveStatusEnums.Active;
+            if (kind == AISkillToolTypeEnums.Skill)
+            {
+                var package = await ReadAgentSkillPackage(target, cancellationToken);
+                return new AgentSkillMcpDetail(target.Name, "skill", target.Description, isActive, package, null);
+            }
+
+            return new AgentSkillMcpDetail(target.Name, "mcp", target.Description, isActive, null, GetAgentMcpConfiguration(target));
+        }
+
+        private async Task<AgentSkillPackageDetail> ReadAgentSkillPackage(TAISkillToolManagement target, CancellationToken ct)
+        {
+            var tableId = target.Id.ToString(CultureInfo.InvariantCulture);
+            // target 已通过管理模块的数据权限校验；附件按租户、表、标记和记录 ID 精确关联。
+            // 最新附件若已删除，不回退旧包，也不回退按名称共享的运行目录。
+            var zip = await _FileRp.Query(isDataPer: false).AsNoTracking()
+                .Where(t => t.TenantId == target.TenantId && t.Table == "AISkillToolManagement" && t.Sign == "SkillZip" && t.TableId == tableId)
+                .OrderByDescending(t => t.CreateTime).ThenByDescending(t => t.Id).FirstOrDefaultAsync(ct);
+            if (zip == null) throw new UserFriendlyException("该 Skill 没有关联的技能压缩包，请到技能工具管理页检查附件");
+            if (zip.IsDelete) throw new UserFriendlyException("该 Skill 最新的技能压缩包已被删除，请到技能工具管理页重新上传");
+            var source = zip.Url;
+            if (string.IsNullOrWhiteSpace(source)) throw new UserFriendlyException("该 Skill 压缩包没有可读取的存储路径，请到技能工具管理页检查附件");
+
+            var staging = Path.Combine(AppContext.BaseDirectory, "SkillsCheck", $"agent-detail-{Guid.NewGuid():N}");
+            var localZip = Path.Combine(staging, "package.zip");
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                Directory.CreateDirectory(staging);
+                // 复用存储层，云存储使用对象路径；兼容历史只有 Url 的附件。
+                if (!_FileStorage.FileDownload(source, localZip.Replace('\\', '/')) || !File.Exists(localZip))
+                    throw new UserFriendlyException("读取 Skill 压缩包失败，请到技能工具管理页检查附件");
+                ct.ThrowIfCancellationRequested();
+                await using var stream = File.OpenRead(localZip);
+                return await ReadAgentSkillZip(stream, ct);
+            }
+            catch (Exception ex) when (ex is not UserFriendlyException and not OperationCanceledException)
+            {
+                throw new UserFriendlyException("读取 Skill 压缩包失败，请检查附件和 SKILL.md 编码");
+            }
+            finally
+            {
+                try { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+                catch (IOException) { Kevin.log4Net.LogHelper.logger.Warn("清理 AI Skill 详情临时包失败"); }
+                catch (UnauthorizedAccessException) { Kevin.log4Net.LogHelper.logger.Warn("清理 AI Skill 详情临时包失败"); }
+            }
+        }
+
+        private static async Task<AgentSkillPackageDetail> ReadAgentSkillZip(Stream stream, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+            var entries = new List<(ZipArchiveEntry Entry, string Path)>();
+            foreach (var entry in archive.Entries)
+            {
+                ct.ThrowIfCancellationRequested();
+                var path = entry.FullName.Replace('\\', '/');
+                var parts = path.TrimEnd('/').Split('/');
+                if (parts.Any(p => string.IsNullOrEmpty(p) || p is "." or ".." || p.Contains(':') || p.Any(char.IsControl))
+                    || ((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000
+                    || (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0)
+                    throw new UserFriendlyException("技能压缩包包含非标准路径或链接，请到技能工具管理页检查附件");
+                entries.Add((entry, path));
+            }
+
+            // 直接读取 ZIP 条目，不解压附件。兼容根目录或一层包装目录的 SKILL.md。
+            var documents = entries.Where(e => !e.Path.EndsWith('/') && e.Path.Split('/').Length <= 2
+                && string.Equals(e.Path.Split('/')[^1], "SKILL.md", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            if (documents.Length != 1)
+                throw new UserFriendlyException(documents.Length == 0 ? "技能压缩包中没有可读取的 SKILL.md" : "技能压缩包中存在多份 SKILL.md，请在管理页确认要修改的文件");
+            var document = documents[0];
+            const int maxChars = 32_768;
+            if (document.Entry.Length > 4L * maxChars + 4)
+                throw new UserFriendlyException("SKILL.md 超出 AI 详情读取上限，请在管理页查看完整文件");
+            using var reader = new StreamReader(document.Entry.Open(), new UTF8Encoding(false, true));
+            var buffer = new char[maxChars + 1];
+            var count = await reader.ReadBlockAsync(buffer.AsMemory(), ct);
+            if (count > maxChars)
+                throw new UserFriendlyException("SKILL.md 超出 AI 详情读取上限，请在管理页查看完整文件");
+
+            var separator = document.Path.LastIndexOf('/');
+            var wrapper = separator >= 0 ? document.Path[..(separator + 1)] : null;
+            var hasAdditionalFiles = entries.Any(e => e.Entry != document.Entry && e.Path != wrapper);
+            return SplitAgentSkillDocument(new string(buffer, 0, count), hasAdditionalFiles);
+        }
+
+        private static AgentSkillPackageDetail SplitAgentSkillDocument(string text, bool hasAdditionalFiles)
+        {
+            var header = Regex.Match(text, @"\A---[ \t]*\r?\n(?<yaml>[\s\S]*?)^(?:---|\.\.\.)[ \t]*(?:\r?\n|\z)(?:\r?\n)?", RegexOptions.Multiline);
+            if (header.Success && Regex.IsMatch(header.Groups["yaml"].Value, @"^(?:name|description)[ \t]*:", RegexOptions.Multiline))
+                return new AgentSkillPackageDetail(text[header.Length..], header.Groups["yaml"].Value, hasAdditionalFiles);
+            return new AgentSkillPackageDetail(text, null, hasAdditionalFiles);
+        }
+
+        private static AgentMcpConfigurationDetail GetAgentMcpConfiguration(TAISkillToolManagement asset)
+        {
+            var transport = asset.McpType?.Trim().ToLowerInvariant();
+            if (transport is not ("http" or "https" or "sse" or "stdio")) transport = null;
+            var origin = transport != "stdio" && Uri.TryCreate(asset.McpUrl, UriKind.Absolute, out var uri)
+                && uri.Scheme is "http" or "https" && !string.IsNullOrEmpty(uri.Host)
+                ? uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped) : null;
+            var hasHeaders = !string.IsNullOrWhiteSpace(asset.McpHeaders) && asset.McpHeaders.Trim() is not ("{}" or "{\"Authorization\":\"\"}");
+            var (discovered, discoveryTruncated) = ReadAgentMcpToolNames(asset.McpTools);
+            var (selected, selectionTruncated) = ReadAgentMcpToolNames(asset.McpSelectedTools);
+            return new AgentMcpConfigurationDetail(transport, origin, hasHeaders, discovered, selected, discoveryTruncated || selectionTruncated);
+        }
+
+        private static (string[] Names, bool Truncated) ReadAgentMcpToolNames(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return ([], false);
+            if (json.Length > 128_000) return ([], true);
+            const int limit = 200;
+            try
+            {
+                var names = (JsonSerializer.Deserialize<string[]>(json) ?? [])
+                    .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.Ordinal).Take(limit + 1).ToArray();
+                return names.Length > limit ? (names[..limit], true) : (names, false);
+            }
+            catch (JsonException)
+            {
+                return ([], false);
+            }
+        }
+
+        public async Task<string> SaveSkillFromAgent(string? targetName, string? name, string? description, string? markdown, CancellationToken cancellationToken)
+        {
+            const AISkillToolTypeEnums kind = AISkillToolTypeEnums.Skill;
+            var target = targetName == null ? null : await FindAgentTarget(targetName, kind, cancellationToken);
+            var dto = AgentSaveDto(target, kind, name, description);
+            var rename = target == null || target.Name != dto.Name;
+            if (rename || markdown != null) ValidateAgentAssetName(dto.Name);
+            if ((rename || markdown != null) && (string.IsNullOrWhiteSpace(markdown) || markdown.Length > 16000))
+                throw new UserFriendlyException("新增、重命名或替换 Skill 时，须提供 16000 字以内的 Markdown 正文");
+            if (markdown != null)
+            {
+                await CheckAgentSkillPath(dto.Name, target?.Id, rename, cancellationToken);
+                if (target != null)
+                {
+                    if (rename) await CheckAgentSkillPath(target.Name, target.Id, false, cancellationToken);
+                    EnsureAgentSkillPackageCanBeReplaced(AppContext.BaseDirectory, target.Name);
+                }
+            }
+            TFile? zip = null;
+            try
+            {
+                if (markdown != null) zip = await UploadAgentSkillZip(dto, markdown, cancellationToken);
+                await SaveAgentAsset(dto, target, zip, cancellationToken);
+            }
+            catch
+            {
+                if (zip?.Url is string url) TryDeleteAgentZip(url);
+                throw;
+            }
+            return $"已保存 Skill：{dto.Name}（ID：{dto.Id.ToString(CultureInfo.InvariantCulture)}）";
+        }
+
+        private static string PrefixAgentAssetName(string name, string? creatorUserName)
+        {
+            if (string.IsNullOrWhiteSpace(creatorUserName))
+                throw new UserFriendlyException("无法获取创建者用户名，不能生成 Skill/MCP 名称前缀");
+
+            var pinyin = WordsHelper.GetPinyinForName(creatorUserName.Normalize(NormalizationForm.FormKC), false).ToLowerInvariant();
+            var unaccented = Regex.Replace(pinyin.Normalize(NormalizationForm.FormD), @"\p{M}+", "");
+            var prefix = Regex.Replace(unaccented, "[^a-z0-9]+", "-").Trim('-');
+            if (prefix.Length == 0)
+                throw new UserFriendlyException("创建者用户名无法转换为可用的 Skill/MCP 名称前缀");
+
+            var separator = prefix + "-";
+            var fullName = name.StartsWith(separator, StringComparison.Ordinal) ? name : separator + name;
+            ValidateAgentAssetName(fullName);
+            return fullName;
+        }
+
+        private static void ValidateAgentAssetName(string name)
+        {
+            if (!Regex.IsMatch(name, @"\A[a-z0-9]+(?:-[a-z0-9]+)*\z") || name.Length > 64)
+                throw new UserFriendlyException("Skill/MCP 完整名称（含 userName 拼音前缀）最多 64 字符，只能由小写英文字母、数字和连字符组成，不允许中文");
+        }
+
+        public Task<List<McpToolDto>> TestMcpFromAgent(string? url, string? transport, Dictionary<string, string>? headers,
+            string? command, string? arguments, Dictionary<string, string>? environment, CancellationToken cancellationToken)
+        {
+            var dto = new AISkillToolManagementDto();
+            ApplyAgentMcpConfiguration(dto, null, url, transport, headers, command, arguments, environment);
+            return TestAgentMcpConfiguration(dto, cancellationToken);
+        }
+
+        public async Task<string> SaveMcpFromAgent(string? targetName, string? name, string? description, string? url, string? transport,
+            string[]? selectedTools, Dictionary<string, string>? headers, string? command, string? arguments,
+            Dictionary<string, string>? environment, CancellationToken cancellationToken)
+        {
+            const AISkillToolTypeEnums kind = AISkillToolTypeEnums.Mcp;
+            var target = targetName == null ? null : await FindAgentTarget(targetName, kind, cancellationToken);
+            var dto = AgentSaveDto(target, kind, name, description);
+            ApplyAgentMcpConfiguration(dto, target, url, transport, headers, command, arguments, environment);
+            if (selectedTools == null && url == null && transport == null && !string.IsNullOrWhiteSpace(target?.McpSelectedTools))
+            {
+                try { selectedTools = JsonSerializer.Deserialize<string[]>(target.McpSelectedTools); }
+                catch (JsonException) { throw new UserFriendlyException("原工具选择无效，请重新测试连接并选择工具"); }
+            }
+            if (selectedTools is not { Length: > 0 and <= 30 } || selectedTools.Any(t => string.IsNullOrWhiteSpace(t) || t.Length > 128))
+                throw new UserFriendlyException("请从测试结果中选择 1 至 30 个工具");
+            var discovered = (await TestAgentMcpConfiguration(dto, cancellationToken)).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+            if (selectedTools.Any(t => !discovered.Contains(t)))
+                throw new UserFriendlyException("勾选的工具不在 MCP 返回的清单中，请重新测试并选择工具");
+            dto.McpTools = JsonSerializer.Serialize(discovered);
+            dto.McpSelectedTools = JsonSerializer.Serialize(selectedTools.Distinct(StringComparer.Ordinal));
+            await SaveAgentAsset(dto, target, null, cancellationToken);
+            return $"已保存 MCP：{dto.Name}（ID：{dto.Id.ToString(CultureInfo.InvariantCulture)}）";
+        }
+
+        public async Task<bool> DeleteSkillOrMcpFromAgent(string type, string targetName, CancellationToken cancellationToken)
+        {
+            var kind = type?.Trim().ToLowerInvariant() switch
+            {
+                "skill" => AISkillToolTypeEnums.Skill,
+                "mcp" => AISkillToolTypeEnums.Mcp,
+                _ => throw new UserFriendlyException("类型只支持 skill 或 mcp")
+            };
+            var target = await FindAgentTarget(targetName, kind, cancellationToken);
+            if (kind == AISkillToolTypeEnums.Skill)
+            {
+                await CheckAgentSkillPath(target.Name, target.Id, false, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                // 清理整个名称目录，包含内层技能包和外层目录；不依赖附件 Url 是否存在。
+                // 清理失败时不先写软删除，避免记录已删除但文件仍残留且无法重试。
+                DeleteAgentSkillDirectory(AppContext.BaseDirectory, target.Name);
+            }
+
+            target.IsDelete = true;
+            target.DeleteTime = DateTime.Now;
+            AISkillToolManagementRp.SaveChangesWithSaveLog();
+            return true;
+        }
+
+        private static void DeleteAgentSkillDirectory(string baseDirectory, string name)
+        {
+            var skills = Path.GetFullPath(Path.Combine(baseDirectory, "Skills"));
+            var path = Path.GetFullPath(Path.Combine(skills, name));
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (!string.Equals(Path.GetDirectoryName(path), skills, comparison))
+                throw new UserFriendlyException("Skill 目录路径无效，不能删除");
+            try
+            {
+                if (!Directory.Exists(skills)) return;
+                if ((File.GetAttributes(skills) & FileAttributes.ReparsePoint) != 0
+                    || (Directory.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0))
+                    throw new UserFriendlyException("Skill 目录包含链接，请在管理页确认后处理");
+                if (Directory.Exists(path)) Directory.Delete(path, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new UserFriendlyException("Skill 目录清理失败，记录尚未删除，请检查文件占用或目录权限后重试");
+            }
+        }
+
+        private async Task<TAISkillToolManagement> FindAgentTarget(string name, AISkillToolTypeEnums type, CancellationToken ct)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Length > 100) throw new UserFriendlyException("请提供记录的准确名称");
+            var query = (await GetAgentAssetQuery()).Where(t => t.SkillToolType == type && t.Name == name.Trim());
+            var matches = await query.Take(2).ToListAsync(ct);
+            return matches[0];
+        }
+
+        private async Task<IQueryable<TAISkillToolManagement>> GetAgentAssetQuery()
+        {
+            var tenantId = CurrentUser.TenantId;
+            var query = AISkillToolManagementRp.Query(isDataPer: false).Where(t => t.TenantId == tenantId && !t.IsDelete
+                && !t.IsSystem && (t.SkillToolType == AISkillToolTypeEnums.Skill || t.SkillToolType == AISkillToolTypeEnums.Mcp) && t.CreateUserId == CurrentUser.UserId);
+
+            return query;
+        }
+
+        private AISkillToolManagementDto AgentSaveDto(TAISkillToolManagement? target, AISkillToolTypeEnums type, string? name, string? description)
+        {
+            name = name?.Trim() ?? target?.Name;
+            description ??= target?.Description;
+            if (string.IsNullOrWhiteSpace(name) || name.Length > 100 || name.Any(char.IsControl) || description?.Length > 500)
+                throw new UserFriendlyException("名称必填且不超过 100 字，描述不超过 500 字");
+            // AI 只能写本人记录；两类资产新增或改名均使用当前创建者的 userName 拼音前缀。
+            if (target == null || target.Name != name)
+                name = PrefixAgentAssetName(name, CurrentUser.UserName);
+            return new AISkillToolManagementDto
+            {
+                Id = target?.Id ?? SnowflakeIdService.GetNextId(),
+                Name = name,
+                Description = description,
+                SkillToolType = type,
+                ActiveStatus = target?.ActiveStatus ?? InActiveStatusEnums.Active
+            };
+        }
+
+        private async Task SaveAgentAsset(AISkillToolManagementDto data, TAISkillToolManagement? target, TFile? zip, CancellationToken ct)
+        {
+            data.Check();
+            if (await AISkillToolManagementRp.Query(isTenant: false, isDataPer: false)
+                .AnyAsync(t => !t.IsDelete && t.SkillToolType == data.SkillToolType && t.Name == data.Name && t.Id != data.Id, ct))
+                throw new UserFriendlyException($"{data.Name}:工具技能名称已存在");
+
+            if (zip != null)
+            {
+                await InstallAgentSkillZip(data.Name, target?.Name, zip, ct);
+                _FileRp.Add(zip);
+            }
+
+            var now = DateTime.Now;
+            var asset = target ?? new TAISkillToolManagement
+            {
+                Id = data.Id,
+                SkillToolType = data.SkillToolType,
+                ActiveStatus = data.ActiveStatus,
+                CreateTime = now,
+                CreateUserId = CurrentUser.UserId,
+                TenantId = CurrentUser.TenantId,
+                IsDelete = false,
+                IsSystem = false
+            };
+            asset.Name = data.Name;
+            asset.Description = data.Description;
+            if (data.SkillToolType == AISkillToolTypeEnums.Mcp)
+            {
+                asset.ClassMethod = data.ClassMethod;
+                asset.McpUrl = data.McpUrl;
+                asset.McpType = data.McpType;
+                asset.McpHeaders = data.McpHeaders;
+                asset.McpCommand = data.McpCommand;
+                asset.McpArguments = data.McpArguments;
+                asset.McpEnvironment = data.McpEnvironment;
+                asset.McpTools = data.McpTools;
+                asset.McpSelectedTools = data.McpSelectedTools;
+            }
+            if (target == null)
+            {
+                AISkillToolManagementRp.Add(asset);
+            }
+            else
+            {
+                asset.UpdateTime = now;
+                asset.UpdateUserId = CurrentUser.UserId;
+            }
+            await AISkillToolManagementRp.SaveChangesAsync(ct);
+        }
+
+        private async Task CheckAgentSkillPath(string name, long? id, bool newPath, CancellationToken ct)
+        {
+            if (string.IsNullOrWhiteSpace(name) || !Regex.IsMatch(name, @"\A[\p{L}\p{N}_-](?:[\p{L}\p{N}_ -]*[\p{L}\p{N}_-])?\z")
+                || Regex.IsMatch(name, @"\A(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                throw new UserFriendlyException("这个 Skill 名称不适合用作技能包目录，请在管理页处理");
+            var folded = name.ToLowerInvariant();
+            // Skill 的运行目录按名称共享；不能用同名覆盖其他记录的技能包。
+            if (await AISkillToolManagementRp.Query(isTenant: false, isDataPer: false)
+                .AnyAsync(t => !t.IsDelete && t.SkillToolType == AISkillToolTypeEnums.Skill && t.Id != id && t.Name.ToLower() == folded, ct)
+                || (newPath && Directory.Exists(Path.Combine(AppContext.BaseDirectory, "Skills", name))))
+                throw new UserFriendlyException("Skill 名称与现有技能包冲突");
+        }
+
+        private async Task<TFile> UploadAgentSkillZip(AISkillToolManagementDto dto, string markdown, CancellationToken ct)
+        {
+            var fileId = SnowflakeIdService.GetNextId();
+            var fileName = $"{fileId}.zip";
+            var now = DateTime.Now;
+            var remoteDirectory = $"/Files/{now:yyyy/MM/dd}";
+            var remotePath = $"{remoteDirectory}/{fileName}";
+            var tempPath = Path.Combine(Path.GetTempPath(), $"kevin-skill-{Guid.NewGuid():N}.zip");
+            try
+            {
+                using (var stream = new FileStream(tempPath, FileMode.CreateNew))
+                using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+                using (var writer = new StreamWriter(archive.CreateEntry("SKILL.md").Open(), new UTF8Encoding(false)))
+                {
+                    var summary = string.IsNullOrWhiteSpace(dto.Description) ? dto.Name : dto.Description;
+                    await writer.WriteAsync($"---\nname: {dto.Name}\ndescription: {JsonSerializer.Serialize(summary)}\n---\n\n{markdown}".AsMemory(), ct);
+                }
+                var baseUrl = await _FileStorage.GetUrl();
+                var upload = _FileStorage.FileUpload(tempPath, remoteDirectory, fileName);
+                if (!upload.Item1) throw new UserFriendlyException("上传 Skill ZIP 失败");
+                return new TFile
+                {
+                    Id = fileId,
+                    Name = $"{dto.Name}.zip",
+                    Path = remotePath,
+                    Url = string.IsNullOrEmpty(upload.Item2) ? baseUrl + remotePath : upload.Item2,
+                    Table = "AISkillToolManagement",
+                    TableId = dto.Id.ToString(CultureInfo.InvariantCulture),
+                    Sign = "SkillZip",
+                    CreateUserId = CurrentUser.UserId,
+                    TenantId = CurrentUser.TenantId,
+                    CreateTime = now
+                };
+            }
+            finally
+            {
+                try { File.Delete(tempPath); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        private static void EnsureAgentSkillPackageCanBeReplaced(string baseDirectory, string name)
+        {
+            var skills = Path.Combine(baseDirectory, "Skills");
+            var container = Path.Combine(skills, name);
+            var folder = Path.Combine(container, name);
+            const string cannotVerify = "无法确认原 Skill 包的内容，请到技能工具管理页修改";
+            try
+            {
+                if (!IsPlainDirectory(skills) || !IsPlainDirectory(container) || !IsPlainDirectory(folder))
+                    throw new UserFriendlyException(cannotVerify);
+
+                // 只允许替换单文件技能包，兼容外面包裹一层目录的历史包。不读取或执行包内文件。
+                var entries = Directory.EnumerateFileSystemEntries(folder).Take(2).ToArray();
+                if (entries.Length == 1 && IsPlainDirectory(entries[0]))
+                    entries = Directory.EnumerateFileSystemEntries(entries[0]).Take(2).ToArray();
+                if (entries.Length == 1 && string.Equals(Path.GetFileName(entries[0]), "SKILL.md", StringComparison.OrdinalIgnoreCase)
+                    && (File.GetAttributes(entries[0]) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0)
+                    return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new UserFriendlyException(cannotVerify);
+            }
+
+            throw new UserFriendlyException("原 Skill 包包含脚本、附件或非标准目录，不能通过 AI 替换，请到技能工具管理页修改");
+
+            static bool IsPlainDirectory(string path) =>
+                (File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.Directory;
+        }
+
+        private async Task InstallAgentSkillZip(string name, string? originalName, TFile zip, CancellationToken ct)
+        {
+            if (string.IsNullOrEmpty(zip.Url)) throw new UserFriendlyException("请上传skill技能附件包");
+            var staging = Path.Combine(AppContext.BaseDirectory, "SkillsCheck", $"agent-{Guid.NewGuid():N}");
+            var package = Path.Combine(staging, zip.Name);
+            var content = Path.Combine(staging, "content");
+            try
+            {
+                Directory.CreateDirectory(staging);
+                _FileStorage.FileDownload(zip.Url, package);
+                using (var stream = File.OpenRead(package))
+                {
+                    FileZipHelper.ExtractZipStreamToDirectory(stream, content);
+                }
+                var result = await _SkillSafetyService.CheckSafety(zip.Url);
+                if (!result.Item1) throw new UserFriendlyException(result.Item2?.SafetyMessage);
+                ValidateSkillScriptUrls(content);
+
+                ct.ThrowIfCancellationRequested();
+                // 安全扫描可能耗时，发布前再次检查原包，避免覆盖这期间已增加附件的包。
+                if (originalName != null) EnsureAgentSkillPackageCanBeReplaced(AppContext.BaseDirectory, originalName);
+                var destination = Path.Combine(AppContext.BaseDirectory, "Skills", name, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                if (originalName == name) Directory.Delete(destination, true);
+                // 新目录通过不可覆盖的移动完成发布。
+                Directory.Move(content, destination);
+            }
+            catch (Exception ex) when (ex is not UserFriendlyException and not OperationCanceledException)
+            {
+                throw new UserFriendlyException(ex.Message);
+            }
+            finally
+            {
+                try { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        private void TryDeleteAgentZip(string url)
+        {
+            try { _FileStorage.FileDelete(url); }
+            catch (Exception ex) { Kevin.log4Net.LogHelper.logger.Warn("清理未保存的 Skill ZIP 失败", ex); }
+        }
+
+        private static void ApplyAgentMcpConfiguration(AISkillToolManagementDto dto, TAISkillToolManagement? target,
+            string? url, string? transport, Dictionary<string, string>? headers, string? command, string? arguments,
+            Dictionary<string, string>? environment)
+        {
+            dto.ClassMethod = AgentMcpClassMethod;
+            dto.McpType = (transport ?? target?.McpType ?? "https").Trim().ToLowerInvariant();
+            dto.McpUrl = url ?? target?.McpUrl;
+            dto.McpCommand = command ?? target?.McpCommand;
+            dto.McpArguments = arguments ?? target?.McpArguments;
+            dto.McpEnvironment = environment == null ? target?.McpEnvironment : JsonSerializer.Serialize(environment);
+            // 只保存用户配置；默认登录令牌由现有连接逻辑在调用时获取。
+            dto.McpHeaders = PrepareAgentMcpHeaders(headers == null ? target?.McpHeaders : JsonSerializer.Serialize(headers));
+        }
+
+        internal static string PrepareAgentMcpHeaders(string? json)
+        {
+            var headers = string.IsNullOrWhiteSpace(json) ? null : json.ToObject<Dictionary<string, string>>();
+            var result = new Dictionary<string, string>(headers ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+            if (result.Count == 1 && result.TryGetValue("Authorization", out var oldAuthorization) && string.IsNullOrWhiteSpace(oldAuthorization))
+                result.Clear();
+            if (result.Count > 0)
+            {
+                // 自定义配置不混入登录令牌；统一名称大小写，兼容现有连接的 Authorization 判断。
+                result.TryGetValue("Authorization", out var authorization);
+                result.Remove("Authorization");
+                result["Authorization"] = authorization ?? "";
+            }
+            return JsonSerializer.Serialize(result);
+        }
+
+        private async Task<List<McpToolDto>> TestAgentMcpConfiguration(AISkillToolManagementDto dto, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            var tools = await TestMcpConnection(new McpConnectionTestDto
+            {
+                McpType = dto.McpType,
+                McpUrl = dto.McpUrl,
+                McpHeaders = dto.McpHeaders,
+                McpCommand = dto.McpCommand,
+                McpArguments = dto.McpArguments,
+                McpEnvironment = dto.McpEnvironment
+            });
+            ct.ThrowIfCancellationRequested();
+            return tools;
+        }
+
+        #endregion
     }
 }

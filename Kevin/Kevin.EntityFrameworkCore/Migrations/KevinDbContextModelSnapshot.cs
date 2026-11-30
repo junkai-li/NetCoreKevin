@@ -1619,14 +1619,14 @@ namespace Kevin.EntityFrameworkCore.Migrations
                     b.Property<int>("MaxTokensPerLine")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
-                        .HasDefaultValue(99)
+                        .HasDefaultValue(120)
                         .HasColumnName("max_tokens_per_line")
                         .HasComment("max_tokens_per_line");
 
                     b.Property<int>("MaxTokensPerParagraph")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
-                        .HasDefaultValue(299)
+                        .HasDefaultValue(500)
                         .HasColumnName("max_tokens_per_paragraph")
                         .HasComment("max_tokens_per_paragraph");
 
@@ -1639,7 +1639,7 @@ namespace Kevin.EntityFrameworkCore.Migrations
                     b.Property<int>("OverlappingTokens")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
-                        .HasDefaultValue(49)
+                        .HasDefaultValue(80)
                         .HasColumnName("overlapping_tokens")
                         .HasComment("overlapping_tokens");
 
@@ -2752,6 +2752,29 @@ namespace Kevin.EntityFrameworkCore.Migrations
                             McpType = "",
                             McpUrl = "",
                             Name = "豆包联网搜索Custom版本",
+                            SkillToolType = 1,
+                            TenantId = 1000,
+                            xmin = 0u
+                        },
+                        new
+                        {
+                            Id = 4514141254257227755L,
+                            ActiveStatus = 1,
+                            ClassMethod = "AISkillToolManagement.AgentManage",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            Description = "管理当前用户的Skill 和 MCP",
+                            IsDelete = 0ul,
+                            IsSystem = 1ul,
+                            McpArguments = "",
+                            McpCommand = "",
+                            McpEnvironment = "",
+                            McpHeaders = "",
+                            McpSelectedTools = "",
+                            McpTools = "",
+                            McpType = "",
+                            McpUrl = "",
+                            Name = "管理 Skill 和 MCP",
                             SkillToolType = 1,
                             TenantId = 1000,
                             xmin = 0u

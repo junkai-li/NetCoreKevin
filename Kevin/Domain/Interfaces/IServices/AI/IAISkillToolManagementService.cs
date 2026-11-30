@@ -80,5 +80,27 @@ namespace kevin.Domain.Interfaces.IServices.AI
         /// <returns>连接成功返回工具列表，失败抛出异常</returns>
         Task<List<McpToolDto>> TestMcpConnection(McpConnectionTestDto data);
 
+        Task<AgentSkillMcpListResult> ListSkillsAndMcpsFromAgent(string? type, string? keyword, int? page, CancellationToken cancellationToken);
+        Task<AgentSkillMcpDetail> GetSkillOrMcpDetailFromAgent(string type, string targetName, CancellationToken cancellationToken);
+        Task<string> SaveSkillFromAgent(string? targetName, string? name, string? description, string? markdown, CancellationToken cancellationToken);
+        Task<List<McpToolDto>> TestMcpFromAgent(string? url, string? transport, Dictionary<string, string>? headers,
+            string? command, string? arguments, Dictionary<string, string>? environment, CancellationToken cancellationToken);
+        Task<string> SaveMcpFromAgent(string? targetName, string? name, string? description, string? url, string? transport,
+            string[]? selectedTools, Dictionary<string, string>? headers, string? command, string? arguments,
+            Dictionary<string, string>? environment, CancellationToken cancellationToken);
+        Task<bool> DeleteSkillOrMcpFromAgent(string type, string targetName, CancellationToken cancellationToken);
+
     }
+
+    public sealed record AgentSkillMcpListItem(string Name, string Type, string? Description, bool IsActive);
+
+    public sealed record AgentSkillMcpListResult(List<AgentSkillMcpListItem> Items, int? NextPage);
+
+    public sealed record AgentSkillMcpDetail(string Name, string Type, string? Description, bool IsActive,
+        AgentSkillPackageDetail? Skill, AgentMcpConfigurationDetail? Mcp);
+
+    public sealed record AgentSkillPackageDetail(string Markdown, string? FrontMatter, bool HasAdditionalFiles);
+
+    public sealed record AgentMcpConfigurationDetail(string? Transport, string? EndpointOrigin, bool HasCustomHeaders,
+        string[] DiscoveredTools, string[] SelectedTools, bool ToolListsTruncated);
 }

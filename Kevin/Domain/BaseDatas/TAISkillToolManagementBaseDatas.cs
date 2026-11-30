@@ -219,6 +219,16 @@ namespace kevin.Domain.BaseDatas
                IsSystem=true,
                SkillToolType=AISkillToolTypeEnums.Tool,
                CreateUserId=TUserBaseData.TUsers[0].Id
+           }, new TAISkillToolManagement() {
+               Id=4514141254257227755,
+               Name="管理 Skill 和 MCP",
+               ClassMethod="AISkillToolManagement.AgentManage",
+               Description="管理当前用户的Skill 和 MCP",
+               TenantId=TenantHelper.GetSettingsTenantId().ToTryInt32(),
+               CreateTime = DateTime.Parse("2020-01-01 00:00:01"),
+               IsSystem=true,
+               SkillToolType=AISkillToolTypeEnums.Tool,
+               CreateUserId=TUserBaseData.TUsers[0].Id
            }
         };
     }
