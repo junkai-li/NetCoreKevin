@@ -842,16 +842,6 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnName("a_i_chats_id")
                         .HasComment("a_i_chats_id");
 
-                    b.Property<string>("AIReasoningContent")
-                        .HasColumnType("longtext")
-                        .HasColumnName("a_i_reasoning_content")
-                        .HasComment("思考过程");
-
-                    b.Property<string>("AIToolsContent")
-                        .HasColumnType("longtext")
-                        .HasColumnName("a_i_tools_content")
-                        .HasComment("AI工具调用过程");
-
                     b.Property<long?>("CachedInputTokenCount")
                         .HasColumnType("bigint")
                         .HasColumnName("cached_input_token_count")
@@ -1070,6 +1060,11 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnName("id")
                         .HasComment("主键标识ID");
 
+                    b.Property<long?>("AIChatHistorysId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("a_i_chat_historys_id")
+                        .HasComment("关联的聊天历史回复记录Id");
+
                     b.Property<DateTime>("CreateTime")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("create_time")
@@ -1157,6 +1152,8 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasComment("行版本标记");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AIChatHistorysId");
 
                     b.HasIndex("CreateTime");
 

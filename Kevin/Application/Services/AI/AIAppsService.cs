@@ -465,8 +465,9 @@ namespace kevin.Application.Services.AI
         /// <param name="readOnlyHistory">会话历史是否只读：true 时本次调用读得到历史但不写回去，不至于把元指令污染进对话</param>
         /// <param name="userQuery">当前用户提问：开启记忆时用于自动召回高相关记忆，为空则跳过召回</param>
         /// <param name="perRound">本轮覆盖上下文：聊天发送时由 DTO 字段构造的临时知识库/Skill 追加配置（不落库、仅本轮生效），为 null 表示沿用智能体默认绑定</param>
+        /// <param name="aIChatHistorysId">本轮回复对应的聊天历史记录Id（TAIChatHistorys.Id），写入消息时携带</param>
         /// <returns></returns>
-        public async Task<ChatClientAgentOptions> GetAppAIAgentOptions(AIAppsDto aiapp, AIPromptsDto aIPrompts, string systemPrompt, AIChatHistorysDto par, CancellationToken cancellationToken = default, bool withCapabilities = true, bool readOnlyHistory = false, string? userQuery = null, AIPerRoundOverride? perRound = null)
+        public async Task<ChatClientAgentOptions> GetAppAIAgentOptions(AIAppsDto aiapp, AIPromptsDto aIPrompts, string systemPrompt, AIChatHistorysDto par, CancellationToken cancellationToken = default, bool withCapabilities = true, bool readOnlyHistory = false, string? userQuery = null, AIPerRoundOverride? perRound = null, long? aIChatHistorysId = null)
         {
             #region 记忆管理协议提示词（仅在开启智能体记忆 IsMemory 时注入）
             if (aiapp.IsMemory)
@@ -523,6 +524,7 @@ namespace kevin.Application.Services.AI
                 + (string.IsNullOrWhiteSpace(dynamicMountContext) ? "" : "\n" + dynamicMountContext);
             var historyProvider = new KevinChatMessageStore(kevinAIChatMessageStore, par.AIChatsId.ToString(), aiapp.IsAIMessageCompaction ? aiapp.ConversationTurnsExceed : 0, TokenEstimator.ResolveAskBudget(aiModel.MaxAskPromptSize, aiModel.AnswerTokens, promptForBudget), aiapp.ContentLengthLimit)
             {
+                AIChatHistorysId = aIChatHistorysId,
                 ReadOnlyHistory = readOnlyHistory,
                 RecallContext = recallContext,
                 CompactionContext = compactionContext,

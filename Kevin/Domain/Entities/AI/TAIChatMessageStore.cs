@@ -11,6 +11,7 @@ namespace kevin.Domain.Entities.AI
     [Index(nameof(ThreadId))]
     [Index(nameof(Role))]
     [Index(nameof(MessageId))]
+    [Index(nameof(AIChatHistorysId))]
     public class TAIChatMessageStore : CUD
     {
         [MaxLength(200)]
@@ -47,5 +48,11 @@ namespace kevin.Domain.Entities.AI
         [Description("是否已压缩")]
         [DefaultValue(false)]
         public bool IsCompaction { get; set; } = false;
+
+        /// <summary>
+        /// 关联的聊天历史回复记录Id（老数据为空）
+        /// </summary>
+        [Description("关联的聊天历史回复记录Id")]
+        public long? AIChatHistorysId { get; set; }
     }
 }

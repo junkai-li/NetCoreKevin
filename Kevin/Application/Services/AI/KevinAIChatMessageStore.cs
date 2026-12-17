@@ -48,7 +48,8 @@ namespace kevin.Application.Services.AI
                 Key = t.Key ?? "",
                 SerializedMessage = t.SerializedMessage ?? "",
                 MessageText = t.MessageText,
-                MessageId = t.MessageId ?? SnowflakeIdService.GetNextId().ToString()
+                MessageId = t.MessageId ?? SnowflakeIdService.GetNextId().ToString(),
+                AIChatHistorysId = t.AIChatHistorysId
             }).ToList();
             if (adddata.Count == 0) return;
             // 独立作用域（独立 DbContext）落库：见 _scopeFactory 字段注释

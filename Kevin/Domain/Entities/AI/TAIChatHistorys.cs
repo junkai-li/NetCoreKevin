@@ -26,17 +26,6 @@ namespace kevin.Domain.Entities.AI
         [Description("发送是true  接收是false")]
         public Boolean IsSend { get; set; } = false;   
         /// <summary>
-        ///AI思考过程
-        /// </summary>
-        [Description("思考过程")]
-        public String? AIReasoningContent { get; set; }
-
-        /// <summary>
-        ///AI工具调用过程
-        /// </summary>
-        [Description("AI工具调用过程")]
-        public String? AIToolsContent { get; set; }
-        /// <summary>
         /// 文件名
         /// </summary>
         [Description("文件名s,多个用,隔开")]

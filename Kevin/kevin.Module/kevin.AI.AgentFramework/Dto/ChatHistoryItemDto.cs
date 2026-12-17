@@ -30,5 +30,10 @@ namespace kevin.AI.AgentFramework.Dto
         public string? MessageId { get; set; }
 
         public DateTime? CreateTime { get; set; }
+
+        /// <summary>
+        /// 关联的聊天历史回复记录Id（老数据为空）
+        /// </summary>
+        public long? AIChatHistorysId { get; set; }
     }
 }

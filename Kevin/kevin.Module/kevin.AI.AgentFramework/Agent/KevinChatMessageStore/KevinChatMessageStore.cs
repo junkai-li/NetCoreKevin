@@ -16,6 +16,10 @@ namespace kevin.AI.AgentFramework.Agent.KevinChatMessageStore
         private IKevinAIChatMessageStore _chatMessageStore;
         public string ThreadDbKey { get; private set; }
         /// <summary>
+        /// 本轮回复对应的聊天历史记录Id（TAIChatHistorys.Id），写入消息时携带
+        /// </summary>
+        public long? AIChatHistorysId { get; set; }
+        /// <summary>
         /// 保底保留的用户轮数（0=不保底）：与 Token 预算配合，最近 N 轮完整对话尽量不裁
         /// </summary>
         public int MaxUserTurns { get; set; } = 0;
@@ -53,6 +57,17 @@ namespace kevin.AI.AgentFramework.Agent.KevinChatMessageStore
         /// 入库副本实际采用的工具结果上限
         /// </summary>
         private int StoreResultLengthLimit => ToolResultLengthLimit > 0 ? ToolResultLengthLimit : CharLimits.ToolResultStoreFallback;
+        /// <summary>
+        /// 入库序列化专用选项：只把 Encoder 换成不转义中文，其余与默认序列化完全一致（PascalCase、$type 判别不变）。
+        /// 默认编码器会把每个非 ASCII 字符写成 \uXXXX（1 个汉字变 6 个字符），
+        /// 中文内容为主的 SerializedMessage 体积翻数倍，数据库存储与网络传输长度虚高。
+        /// 反序列化对两种形式都兼容，老数据无需刷洗。
+        /// </summary>
+        private static readonly JsonSerializerOptions StoreJsonOptions = new()
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            WriteIndented = false,
+        };
 
         public KevinChatMessageStore(
               IKevinAIChatMessageStore vectorStore,
@@ -202,8 +217,9 @@ namespace kevin.AI.AgentFramework.Agent.KevinChatMessageStore
                     ThreadId = this.ThreadDbKey,
                     MessageId = x.MessageId,
                     Role = x.Role.Value,
-                    SerializedMessage = JsonSerializer.Serialize(ShrinkMediaForStore(ShrinkToolResultsForStore(x), CharLimits.MediaContentStoreFallback, CharLimits.MediaStoreTotalBudget)),
-                    MessageText = x.Text
+                    SerializedMessage = JsonSerializer.Serialize(ShrinkMediaForStore(ShrinkToolResultsForStore(x), CharLimits.MediaContentStoreFallback, CharLimits.MediaStoreTotalBudget), StoreJsonOptions),
+                    MessageText = x.Text,
+                    AIChatHistorysId = this.AIChatHistorysId
                 }).ToList();
                 await _chatMessageStore.AddMessagesAsync(adddata, cancellationToken);
             }
@@ -234,8 +250,9 @@ namespace kevin.AI.AgentFramework.Agent.KevinChatMessageStore
                     ThreadId = this.ThreadDbKey,
                     MessageId = message.MessageId,
                     Role = message.Role.Value,
-                    SerializedMessage = JsonSerializer.Serialize(message),
-                    MessageText = message.Text
+                    SerializedMessage = JsonSerializer.Serialize(message, StoreJsonOptions),
+                    MessageText = message.Text,
+                    AIChatHistorysId = this.AIChatHistorysId
                 });
             }
             await _chatMessageStore.AddMessagesAsync(adddata, cancellationToken);

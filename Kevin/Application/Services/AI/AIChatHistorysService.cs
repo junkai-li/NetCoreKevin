@@ -118,7 +118,88 @@ namespace kevin.Application.Services.AI
             {
                 item.aIChatHistorysBindLogs = logdata.Where(t => t.AIChatHistorysId == item.Id).ToList();
             }
+            // 思考过程/工具日志不落库到 TAIChatHistorys，历史回看统一从消息存储按轮还原
+            await FillReasoningAndToolsFromMessageStoreAsync(result.data, dtoPage.whereId);
             return result;
+        }
+
+        /// <summary>
+        /// 从消息存储 TAIChatMessageStore 还原聊天记录页中每条回复的思考过程与工具调用日志。
+        /// <para>
+        /// 新数据按消息上的 AIChatHistorysId 直接归组还原；老数据消息无关联列，按时间窗“本轮提问创建时间 → 下一条提问创建时间”还原。
+        /// 软删的提问（失败重试）同样作为时间窗边界，避免把失败轮次残留的消息算进上一轮。
+        /// </para>
+        /// </summary>
+        private async Task FillReasoningAndToolsFromMessageStoreAsync(List<AIChatHistorysDto> pageData, long aIChatsId)
+        {
+            var targets = pageData.Where(t => t.IsSend == false).ToList();
+            if (targets.Count == 0) return;
+
+            using var db = new KevinDbContext();
+            // 新数据：按关联列直接分组还原（不过滤 IsCompaction：已压缩消息仍用于历史展示）
+            var targetIds = targets.Select(t => t.Id).ToList();
+            var linkedRows = await db.Set<TAIChatMessageStore>()
+                .Where(t => t.IsDelete == false && t.AIChatHistorysId != null && targetIds.Contains(t.AIChatHistorysId.Value))
+                .OrderBy(t => t.CreateTime).ThenBy(t => t.Id)
+                .ToListAsync();
+            var linkedGroups = linkedRows.GroupBy(t => t.AIChatHistorysId!.Value).ToDictionary(g => g.Key, g => g.ToList());
+            var legacyTargets = new List<AIChatHistorysDto>();
+            foreach (var target in targets)
+            {
+                if (linkedGroups.TryGetValue(target.Id, out var turnRows))
+                {
+                    var log = AIHistoryContentExtractor.Extract(turnRows);
+                    if (!string.IsNullOrEmpty(log.Reasoning)) target.AIReasoningContent = log.Reasoning;
+                    if (!string.IsNullOrEmpty(log.Tools)) target.AIToolsContent = log.Tools;
+                }
+                else
+                {
+                    legacyTargets.Add(target);
+                }
+            }
+            if (legacyTargets.Count == 0) return;
+
+            // 老数据：消息无关联列，按会话内提问时间窗还原
+            var threadId = aIChatsId.ToString();
+            // 取该会话全部提问/回复行（含软删）：提问行决定每轮的起点与上一轮的终点
+            var allRows = await aIChatHistorysRp.Query(isDataPer: true)
+                .Where(t => t.AIChatsId == aIChatsId && t.TenantId == CurrentUser.TenantId)
+                .Select(t => new { t.Id, t.IsSend, t.IsDelete, t.CreateTime })
+                .ToListAsync();
+            var activeAsks = allRows.Where(t => !t.IsDelete && t.IsSend).OrderBy(t => t.CreateTime).ThenBy(t => t.Id).ToList();
+            var askBoundaries = allRows.Where(t => t.IsSend).Select(t => t.CreateTime).Distinct().OrderBy(t => t).ToList();
+            if (activeAsks.Count == 0) return;
+
+            var targetWindows = new Dictionary<long, (DateTime Start, DateTime? End)>();
+            foreach (var target in legacyTargets)
+            {
+                var ask = activeAsks.LastOrDefault(a => a.CreateTime <= target.CreateTime);
+                if (ask == null) continue;
+                var nextAskTime = askBoundaries.FirstOrDefault(t => t > ask.CreateTime);
+                targetWindows[target.Id] = (ask.CreateTime, nextAskTime == default ? null : nextAskTime);
+            }
+            if (targetWindows.Count == 0) return;
+
+            var minStart = targetWindows.Values.Min(w => w.Start);
+            var maxEnd = targetWindows.Values.Any(w => w.End == null) ? (DateTime?)null : targetWindows.Values.Max(w => w.End!.Value);
+            var query = db.Set<TAIChatMessageStore>()
+                .Where(t => t.ThreadId == threadId && t.IsDelete == false && t.AIChatHistorysId == null && t.CreateTime >= minStart);
+            if (maxEnd.HasValue)
+            {
+                var upper = maxEnd.Value;
+                query = query.Where(t => t.CreateTime < upper);
+            }
+            var storeRows = await query.OrderBy(t => t.CreateTime).ThenBy(t => t.Id).ToListAsync();
+            if (storeRows.Count == 0) return;
+
+            foreach (var target in legacyTargets)
+            {
+                if (!targetWindows.TryGetValue(target.Id, out var window)) continue;
+                var turnRows = storeRows.Where(t => t.CreateTime >= window.Start && (window.End == null || t.CreateTime < window.End.Value));
+                var log = AIHistoryContentExtractor.Extract(turnRows);
+                if (!string.IsNullOrEmpty(log.Reasoning)) target.AIReasoningContent = log.Reasoning;
+                if (!string.IsNullOrEmpty(log.Tools)) target.AIToolsContent = log.Tools;
+            }
         }
 
         /// <summary>
@@ -392,6 +473,10 @@ namespace kevin.Application.Services.AI
             add.FailReason = SendInterruptedReason;
             addAi.SendStatus = initialStatus;
             addAi.FailReason = SendInterruptedReason;
+            // 本轮思考过程/工具调用日志：只用于当次返回（SignalR/SSE 最终结果与 OpenAI 兼容接口），不再冗余落库到 TAIChatHistorys；
+            // 历史回看统一由 GetPageData 从消息存储 TAIChatMessageStore 按轮还原
+            string? toolsLogBuffer = null;
+            string? reasoningLogBuffer = null;
             aIChatHistorysRp.Add(add);
             await aIChatHistorysRp.SaveChangesAsync(cancellationToken);
             // 推荐问题的生成任务在上下文就绪后发起（见下面 chatAgOs 之后），与本轮回答并行；这里先声明占位，因为收割在 try 之外
@@ -505,7 +590,7 @@ namespace kevin.Application.Services.AI
                 // 工具结果回传轮不是新提问：跳过召回，避免占位文案召回无关记忆
                 // perRound：由 DTO 新增字段构造的本轮覆盖上下文（/弹层动态选择知识库与 Skill），
                 // 不传新字段时 From 返回等价于空的 override，行为与现状一致
-                var chatAgOs = await aIAppsService.GetAppAIAgentOptions(aiapp, aIPrompts, systemPrompt, par, userQuery: par.ExternalMessages is { Count: > 0 } ? null : add.Content, perRound: AIPerRoundOverride.From(par));
+                var chatAgOs = await aIAppsService.GetAppAIAgentOptions(aiapp, aIPrompts, systemPrompt, par, userQuery: par.ExternalMessages is { Count: > 0 } ? null : add.Content, perRound: AIPerRoundOverride.From(par), aIChatHistorysId: addAi.Id);
                 // 推荐问题交给当前智能体自己生成，并在主模型调用之前发起，与本轮回答并行跑；
                 // 回答结束后只做收割（见下面），done 事件不再被它拖住
                 if (par.IsRecommendQuestion)
@@ -543,9 +628,9 @@ namespace kevin.Application.Services.AI
                             ToolStreameCallback = async (msg) =>
                             {
                                 // 单条事件按智能体内容长度上限截断后累加，同时整个字段封顶：
-                                // 一次几十万字的工具输出不能把整行记录撑到 MySQL 无法写入
+                                // 一次几十万字的工具输出不能把当次最终返回撑得过大
                                 var toolLog = CharLimits.Truncate(msg, aiapp.ContentLengthLimit);
-                                addAi.AIToolsContent = CharLimits.AppendWithCap(addAi.AIToolsContent, toolLog, CharLimits.ToolsLog);
+                                toolsLogBuffer = CharLimits.AppendWithCap(toolsLogBuffer, toolLog, CharLimits.ToolsLog);
                                 if (aiapp.IsToolLog)
                                 {
                                     await output.WriteAsync("aIToolsContentMsg", toolLog);
@@ -554,7 +639,7 @@ namespace kevin.Application.Services.AI
                             ReasoningStreameCallback = async (msg) =>
                             {
                                 var reasoningLog = CharLimits.Truncate(msg, aiapp.ContentLengthLimit);
-                                addAi.AIReasoningContent = CharLimits.AppendWithCap(addAi.AIReasoningContent, reasoningLog, CharLimits.ReasoningLog);
+                                reasoningLogBuffer = CharLimits.AppendWithCap(reasoningLogBuffer, reasoningLog, CharLimits.ReasoningLog);
                                 if (aiapp.IsThinkingLog)
                                 {
                                     await output.WriteAsync("aIReasoningContentMsg", reasoningLog);
@@ -612,6 +697,8 @@ namespace kevin.Application.Services.AI
                 // 这里不能用 cancellationToken：客户端中止进来时它已被置位，用它写库会直接抛回异常
                 await aIChatHistorysRp.SaveChangesAsync(CancellationToken.None);
                 var failData = addAi.MapTo<AIChatHistorysDto>();
+                failData.AIReasoningContent = reasoningLogBuffer;
+                failData.AIToolsContent = toolsLogBuffer;
                 failData.aIChatHistorysBindLogs = await _aIChatHistorysBindLogService.GetByIds(new List<long> { addAi.Id });
                 return failData;
             }
@@ -684,6 +771,8 @@ namespace kevin.Application.Services.AI
                 }
             });
             var data = addAi.MapTo<AIChatHistorysDto>();
+            data.AIReasoningContent = reasoningLogBuffer;
+            data.AIToolsContent = toolsLogBuffer;
             data.aIChatHistorysBindLogs = logdata;
             return data;
         }
