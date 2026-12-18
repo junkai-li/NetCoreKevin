@@ -394,3 +394,131 @@
     padding: 16px;
   }
 }
+
+/* ---------- 消息通知弹窗（右侧滑出，不阻塞主页面） ---------- */
+.msg-notify-container {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  pointer-events: none; /* 容器不拦截点击，只有弹窗本体可交互 */
+}
+
+.msg-notify-item {
+  width: 320px;
+  pointer-events: auto;
+  background: var(--fn-bg-elevated);
+  border: 1px solid var(--fn-sidebar-border);
+  border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+}
+
+/* 倒计时条位于消息体上方 */
+.msg-notify-countdown {
+  position: relative;
+  height: 24px;
+  line-height: 24px;
+  background: var(--fn-bg-layout);
+  overflow: hidden;
+}
+
+.msg-notify-countdown-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--fn-color-brand);
+  opacity: 0.15;
+  transition: width 1s linear;
+}
+
+.msg-notify-countdown-text {
+  position: relative;
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--fn-text-secondary);
+  display: flex;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums; /* 等宽数字，倒计时变化时文字不抖动 */
+}
+
+/* 倒计时数字定宽占位：10→9 变化不引起徽标宽度变化 */
+.msg-notify-countdown-num {
+  display: inline-block;
+  min-width: 20px;
+  text-align: center;
+}
+
+.msg-notify-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 0;
+}
+
+.msg-notify-title-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0; /* 允许标题文本截断 */
+}
+
+.msg-notify-title-text {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fn-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-notify-close {
+  font-size: 12px;
+  color: var(--fn-text-secondary);
+  cursor: pointer;
+}
+
+.msg-notify-close:hover {
+  color: var(--fn-color-brand);
+}
+
+.msg-notify-content {
+  padding: 6px 12px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--fn-text-secondary);
+  word-break: break-all;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+/* 超长内容截断隐藏：定高 + 底部渐隐遮罩 */
+.msg-notify-content.truncated {
+  max-height: 96px;
+  overflow: hidden;
+  position: relative;
+}
+
+.msg-notify-content-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 36px;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--fn-bg-elevated) 0%, transparent), var(--fn-bg-elevated));
+  pointer-events: none;
+}
+
+/* 点击查看后展开：全量内容可滚动 */
+.msg-notify-content.expanded {
+  max-height: 320px;
+}
+
+.msg-notify-footer {
+  padding: 0 12px 12px;
+  text-align: right;
+}

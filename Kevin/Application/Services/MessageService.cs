@@ -1,5 +1,8 @@
 ﻿using kevin.Domain.Share.Dtos.Msg;
 using kevin.Domain.Share.Enums;
+using Kevin.SignalR.Service;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 
 namespace kevin.Application.Services
 {
@@ -12,12 +15,15 @@ namespace kevin.Application.Services
         public IUserRp userRp { get; set; }
 
         public IFileService fileService { get; set; }
-        public MessageService(IHttpContextAccessor _httpContextAccessor, IMessageRp _messageRp, IMessageReadRp messageReadRp, IFileService fileService, IUserRp _userRp) : base(_httpContextAccessor)
+
+        public ISignalRMsgService signalRMsgService { get; set; }
+        public MessageService(IHttpContextAccessor _httpContextAccessor, IMessageRp _messageRp, IMessageReadRp messageReadRp, IFileService fileService, IUserRp _userRp, ISignalRMsgService signalRMsgService) : base(_httpContextAccessor)
         {
             messageRp = _messageRp;
             this.messageReadRp = messageReadRp;
             this.fileService = fileService;
             userRp = _userRp;
+            this.signalRMsgService = signalRMsgService;
         }
         /// <summary>
         /// 获取我的未读消息数量
@@ -114,9 +120,10 @@ namespace kevin.Application.Services
                     isAdd = true;
                 }
             }
+            TMessage add = default;
             if (isAdd)
             {
-                var add = message.MapTo<TMessage>();
+                add = message.MapTo<TMessage>();
                 add.Id = message.Id == default ? SnowflakeIdService.GetNextId() : message.Id;
                 add.IsDelete = false;
                 add.CreateTime = DateTime.Now;
@@ -149,6 +156,15 @@ namespace kevin.Application.Services
             }
             await messageRp.SaveChangesAsync();
 
+            // 新增消息落库后按类型推送通知（编辑不重复推送）
+            if (isAdd)
+            {
+                message.Id = add.Id;
+                message.CreateTime = add.CreateTime;
+                message.CreateUserId = add.CreateUserId;
+                await NotifyNewMessageAsync(message);
+            }
+
             return true;
         }
 
@@ -162,7 +178,48 @@ namespace kevin.Application.Services
             add.TenantId = userRp.FirstOrDefault(u => u.Id == message.SendUserId.ToTryInt64()).TenantId;
             messageRp.Add(add);
             await messageRp.SaveChangesAsync();
+
+            // AI 消息落库后一对一推送给接收人
+            message.Id = add.Id;
+            message.CreateTime = add.CreateTime;
+            message.CreateUserId = add.CreateUserId;
+            await NotifyNewMessageAsync(message);
+
             return true;
+        }
+
+        /// <summary>
+        /// 按消息类型推送 SignalR 通知：AI/私人私信/系统私信一对一推给接收人，系统消息/公司公告推给所有在线连接。
+        /// 分组只覆盖在线连接，离线用户上线后自行通过未读数量与列表接口拉取。
+        /// </summary>
+        private async Task NotifyNewMessageAsync(MessageDto message)
+        {
+            var json = JsonSerializer.Serialize(message, NotifyJsonOptions);
+            if (message.SysMsgType == MessageType.System || message.SysMsgType == MessageType.Announcement)
+            {
+                await signalRMsgService.SendPublicMsg("msgNotify", json);
+                return;
+            }
+            var target = string.IsNullOrEmpty(message.RecipientUserId) ? message.SendUserId : message.RecipientUserId;
+            await signalRMsgService.SendIdentityIdMsg("msgNotify", target, json);
+        }
+
+        /// <summary>
+        /// 推送载荷序列化选项：与全局 JSON 约定一致（驼峰、long 转字符串）
+        /// </summary>
+        private static readonly JsonSerializerOptions NotifyJsonOptions = CreateNotifyJsonOptions();
+
+        private static JsonSerializerOptions CreateNotifyJsonOptions()
+        {
+            var options = new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            };
+            options.Converters.Add(new Common.Json.DateTimeConverter());
+            options.Converters.Add(new Common.Json.DateTimeNullConverter());
+            options.Converters.Add(new Common.Json.LongConverter());
+            return options;
         }
 
         public async Task<bool> Delete(long id)

@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
+using System.Security.Claims;
 using Web.Global.User;
 
 namespace Kevin.SignalR
@@ -11,7 +12,7 @@ namespace Kevin.SignalR
 
         public ICurrentUser _currentUser { get; set; }
 
-        public string identityId { get; set; }
+        public string identityId { get; set; } = "";
 
 
         public IHttpContextAccessor _httpContextAccessor { get; set; }
@@ -30,28 +31,36 @@ namespace Kevin.SignalR
             {
                 _httpContextAccessor = httpContextAccessor;
             }
-            identityId = GetIdentityId();
         }
 
         private string GetIdentityId()
         {
-            if (_httpContextAccessor != default && _httpContextAccessor.HttpContext != default)
+            // Hub 激活用的是独立 scope（没有 HTTP 请求上下文），IHttpContextAccessor.HttpContext 为 null，
+            // 身份必须从 SignalR 连接上下文 Context.User 读取（认证中间件在 negotiate / transport 请求时填充），
+            // 否则拿到的一直是默认值 0，加入组 "0" 导致一对一推送永远收不到。
+            // claim 名 "userid" 与 Kevin.Authentication.Jwt.Dto.JwtKeinClaimTypes.UserId 一致
+            // （Kevin.SignalR 不引用认证模块，无法直接使用该常量）
+            var userId = Context.User?.FindFirst("userid")?.Value;
+            if (!string.IsNullOrEmpty(userId))
             {
-                _httpContextAccessor = _httpContextAccessor;
-                if (_httpContextAccessor.HttpContext.Request.Headers.ContainsKey("IdentityId"))
-                {
-                    return _httpContextAccessor.HttpContext.Request.Headers["IdentityId"].FirstOrDefault() ?? "";
-                }
-                if (_httpContextAccessor.HttpContext.Request.Query["IdentityId"].FirstOrDefault() != default)
-                {
-                    return _httpContextAccessor.HttpContext.Request.Query["IdentityId"].FirstOrDefault() ?? "";
-                }
-                return _currentUser.UserId.ToString();
+                return userId;
             }
-            else
+            // 兜底：显式传入的 IdentityId（请求头或 query string）
+            var httpContext = Context.GetHttpContext();
+            if (httpContext != null)
             {
-                return _currentUser.UserId.ToString();
+                var identityIdHeader = httpContext.Request.Headers["IdentityId"].FirstOrDefault();
+                if (!string.IsNullOrEmpty(identityIdHeader))
+                {
+                    return identityIdHeader ?? "";
+                }
+                var identityIdQuery = httpContext.Request.Query["IdentityId"].FirstOrDefault();
+                if (!string.IsNullOrEmpty(identityIdQuery))
+                {
+                    return identityIdQuery ?? "";
+                }
             }
+            return "";
         }
 
         /// <summary>
@@ -60,16 +69,17 @@ namespace Kevin.SignalR
         /// <returns></returns> 
         public override async Task OnConnectedAsync()
         {
-            if (_currentUser == default)
+            identityId = GetIdentityId();
+            if (string.IsNullOrEmpty(identityId))
             {
-                throw new Exception($"用户不存在");
+                // 未识别到用户身份：保持连接但不加入任何组，只能收到全员推送
+                Console.WriteLine("未识别用户-链接MySignalRHub");
+                await base.OnConnectedAsync();
+                return;
             }
             // 连接注册交给 SignalR 分组：组名就是推送目标用的 identityId，
             // 由 Redis 背板维护归属并在连接失效时自动回收，不再自己往缓存里维护整张映射表
-            if (!string.IsNullOrEmpty(identityId))
-            {
-                await Groups.AddToGroupAsync(Context.ConnectionId, identityId);
-            }
+            await Groups.AddToGroupAsync(Context.ConnectionId, identityId);
             Console.WriteLine(identityId + "-链接MySignalRHub");
             await base.OnConnectedAsync();
         }

@@ -38,6 +38,19 @@ namespace Kevin.Authentication.Jwt
                 };
                 options.Events = new JwtBearerEvents
                 {
+                    // SignalR 的 WebSocket / EventSource 传输无法携带请求头，token 只能走 query string。
+                    // 不配置这里的话 transport 请求认证失败，与 negotiate 阶段绑定的身份不一致，
+                    // SignalR 会以 403 拒绝连接（表现为前端只能退回到 LongPolling 且身份丢失）。
+                    OnMessageReceived = context =>
+                    {
+                        var accessToken = context.Request.Query["Authorization"];
+                        if (!string.IsNullOrEmpty(accessToken) &&
+                            context.HttpContext.Request.Path.StartsWithSegments("/api/MySignalRHub"))
+                        {
+                            context.Token = accessToken;
+                        }
+                        return Task.CompletedTask;
+                    },
                     OnTokenValidated = context =>
                     {
                         var tokenService = context.HttpContext.RequestServices.GetService<ITokenService>();

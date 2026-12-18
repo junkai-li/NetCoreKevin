@@ -242,11 +242,23 @@
         </div>
       </a-layout-content>
     </a-layout>
+
+    <!-- 消息通知弹窗：固定右侧弹出，不阻塞主页面操作；倒计时在子组件内部 tick，父列表不重渲染 -->
+    <div class="msg-notify-container">
+      <msg-notify-card
+        v-for="notify in msgNotifies"
+        :key="notify.id"
+        :notify="notify"
+        @expired="removeMsgNotify(notify)"
+        @read="onReadNotify(notify)"
+        @close="removeMsgNotify(notify)"
+      />
+    </div>
   </a-layout>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from "vue";
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from "vue";
 import {
   MenuUnfoldOutlined,
   MenuFoldOutlined,
@@ -287,11 +299,13 @@ import { GetMyNoReadCount } from "@/api/message";
 import { logout } from "@/api/userapi";
 //import { Button } from 'ant-design-vue';
 import { useRouter } from "vue-router";
+import * as signalR from "@microsoft/signalr";
 import "../css/kevinHome.css";
 import hedeImage from "../assets/hede.png"; // 导入用户头像图片
 import logoImage from "../assets/logo.png"; // 导入logo图片
 
 // 导入页面组件
+import MsgNotifyCard from "../components/MsgNotifyCard.vue";
 import UserList from "./UserList.vue";
 import UserRole from "./UserRole.vue";
 import PermissionMg from "./PermissionMg.vue";
@@ -557,6 +571,64 @@ const fetchNoReadCount = async () => {
   }
 };
 
+// ==== 消息通知弹窗：SignalR 推送后右侧弹出，倒计时由子组件内部 tick，可点已读 ====
+const msgNotifies = ref([]);
+let msgSignalR = null;
+const MSG_NOTIFY_MAX = 3;
+
+// 移除弹窗（子组件卸载时自行清理内部定时器）
+const removeMsgNotify = (notify) => {
+  const index = msgNotifies.value.indexOf(notify);
+  if (index !== -1) {
+    msgNotifies.value.splice(index, 1);
+  }
+};
+
+// 收到推送：入列，倒计时由子组件内部维护
+const onMsgNotify = (msg) => {
+  let data = null;
+  try {
+    data = typeof msg === "string" ? JSON.parse(msg) : msg;
+  } catch (e) {
+    console.warn("消息通知解析失败", msg);
+    return;
+  }
+  if (!data || !data.id) return;
+  if (msgNotifies.value.length >= MSG_NOTIFY_MAX) {
+    msgNotifies.value.shift();
+  }
+  noReadCount.value += 1;
+  msgNotifies.value.push(data);
+};
+
+// 子组件已读成功后：只减未读数（查看场景弹窗保留，由子组件决定关闭时机）
+const onReadNotify = () => {
+  noReadCount.value = Math.max(0, noReadCount.value - 1);
+};
+
+// 常驻消息通知连接：组名=当前用户Id，后端只推给在线连接
+const openMsgConnection = () => {
+  if (msgSignalR) {
+    try { msgSignalR.stop(); } catch (e) { /* ignore */ }
+    msgSignalR = null;
+  }
+  const token = localStorage.getItem("token");
+  if (!token) return;
+  const apiBase = process.env.VUE_APP_API_BASE_URL || "";
+  msgSignalR = new signalR.HubConnectionBuilder()
+    .withUrl(`${apiBase}/api/MySignalRHub?Authorization=${encodeURIComponent(token)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    .withAutomaticReconnect()
+    .build();
+  msgSignalR.keepAliveIntervalInMilliseconds = 12e4;
+  msgSignalR.serverTimeoutInMilliseconds = 24e4;
+  msgSignalR.on("msgNotify", onMsgNotify);
+  msgSignalR.start().catch((err) => {
+    console.warn("消息通知 SignalR 连接失败", err);
+  });
+};
+
 // 用户权限列表
 const userPermissions = ref([]);
 
@@ -814,9 +886,20 @@ onMounted(() => {
 
   fetchNoReadCount();
 
+  // 常驻监听消息推送，收到后侧边弹出通知
+  openMsgConnection();
+
   document.addEventListener('fullscreenchange', () => {
     isFullScreen.value = !!document.fullscreenElement;
   });
-}); 
+});
+
+onBeforeUnmount(() => {
+  if (msgSignalR) {
+    try { msgSignalR.stop(); } catch (e) { /* ignore */ }
+    msgSignalR = null;
+  }
+  msgNotifies.value = [];
+});
 </script>
 
