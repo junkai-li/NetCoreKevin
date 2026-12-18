@@ -389,6 +389,10 @@ namespace kevin.Application.Services.AI
         /// 测试Mcp连接并返回该Mcp服务下的全部工具。
         /// 连接失败或返回异常时抛出 UserFriendlyException，前端据此提示测试未通过。
         /// </summary>
+        /// <summary>
+        /// 测试Mcp连接并返回该Mcp服务下的全部工具。
+        /// 连接失败或返回异常时抛出 UserFriendlyException，前端据此提示测试未通过。
+        /// </summary>
         public async Task<List<McpToolDto>> TestMcpConnection(McpConnectionTestDto data)
         {
             if (data == default || string.IsNullOrEmpty(data.McpType))
@@ -471,10 +475,21 @@ namespace kevin.Application.Services.AI
                 //测试连接：连接并拉取工具后立即释放客户端，不保留长连接
                 await using var mcpClient = await McpClient.CreateAsync(transport);
                 var mcpTools = await mcpClient.ListToolsAsync();
-                var result = mcpTools.Select(t => new McpToolDto
+                var result = mcpTools.Select(t =>
                 {
-                    Name = t.Name,
-                    Description = t.Description
+                    var inputSchema = t.JsonSchema;
+                    var returnSchema = t.ReturnJsonSchema;
+                    var hasReturnSchema = returnSchema.HasValue
+                        && returnSchema.Value.ValueKind != JsonValueKind.Null
+                        && returnSchema.Value.ValueKind != JsonValueKind.Undefined;
+                    return new McpToolDto
+                    {
+                        Name = t.Name,
+                        Description = t.Description,
+                        InputSchema = inputSchema.ValueKind == JsonValueKind.Undefined ? null : inputSchema.GetRawText(),
+                        ReturnSchema = hasReturnSchema ? returnSchema!.Value.GetRawText() : null,
+                        CallExample = BuildMcpCallExample(t.Name, inputSchema)
+                    };
                 }).ToList();
 
                 if (result.Count == 0)
@@ -492,6 +507,90 @@ namespace kevin.Application.Services.AI
                 Kevin.log4Net.LogHelper.logger.Error(ex + string.Format("测试 MCP 连接失败, 类型: {0}, URL: {1}", data.McpType, data.McpUrl));
                 throw new UserFriendlyException($"Mcp连接测试失败：{ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// 根据工具的入参 JSON Schema 生成标准 MCP tools/call 调用示例，arguments 按 properties 自动生成示例值
+        /// </summary>
+        private static string BuildMcpCallExample(string toolName, JsonElement inputSchema)
+        {
+            var arguments = new Dictionary<string, object?>();
+            if (inputSchema.ValueKind == JsonValueKind.Object && inputSchema.TryGetProperty("properties", out var properties))
+            {
+                foreach (var property in properties.EnumerateObject())
+                {
+                    arguments[property.Name] = BuildMcpExampleValue(property.Value);
+                }
+            }
+            var example = new Dictionary<string, object?>
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = 1,
+                ["method"] = "tools/call",
+                ["params"] = new Dictionary<string, object?>
+                {
+                    ["name"] = toolName,
+                    ["arguments"] = arguments
+                }
+            };
+            return JsonSerializer.Serialize(example, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            });
+        }
+
+        /// <summary>
+        /// 按单个属性的 Schema 生成示例值：枚举取第一项，其余按 type 生成占位示例
+        /// </summary>
+        private static object? BuildMcpExampleValue(JsonElement schema)
+        {
+            if (schema.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+            if (schema.TryGetProperty("enum", out var enumValues) && enumValues.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in enumValues.EnumerateArray())
+                {
+                    return item.ValueKind switch
+                    {
+                        JsonValueKind.String => item.GetString(),
+                        JsonValueKind.Number => item.GetDecimal(),
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        JsonValueKind.Null => null,
+                        _ => item.GetRawText()
+                    };
+                }
+            }
+            var type = schema.TryGetProperty("type", out var typeElement) ? typeElement.GetString() : null;
+            return type switch
+            {
+                "string" => "string",
+                "integer" => 0,
+                "number" => 0,
+                "boolean" => true,
+                "array" => new List<object?>(),
+                "object" => BuildMcpExampleObject(schema),
+                _ => null
+            };
+        }
+
+        /// <summary>
+        /// 生成 object 类型属性的示例值，递归填充其 properties
+        /// </summary>
+        private static Dictionary<string, object?> BuildMcpExampleObject(JsonElement schema)
+        {
+            var result = new Dictionary<string, object?>();
+            if (schema.TryGetProperty("properties", out var properties))
+            {
+                foreach (var property in properties.EnumerateObject())
+                {
+                    result[property.Name] = BuildMcpExampleValue(property.Value);
+                }
+            }
+            return result;
         }
 
         /// <summary>

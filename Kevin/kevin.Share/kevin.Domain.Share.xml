@@ -969,6 +969,21 @@
             工具描述
             </summary>
         </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.McpToolDto.InputSchema">
+            <summary>
+            入参 JSON Schema（MCP tools/list 返回的 inputSchema 原始 JSON）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.McpToolDto.ReturnSchema">
+            <summary>
+            返回 JSON Schema（MCP tools/list 返回的 outputSchema 原始 JSON；工具未声明时为空）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.McpToolDto.CallExample">
+            <summary>
+            调用示例（标准 MCP tools/call 请求，arguments 根据入参 Schema 自动生成）
+            </summary>
+        </member>
         <member name="T:kevin.Domain.Share.Dtos.Bases.CD_Dto">
             <summary>
             创建，删除

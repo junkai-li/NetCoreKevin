@@ -224,11 +224,16 @@
                 </a-checkbox>
               </div>
               <a-checkbox-group v-model:value="form.mcpSelectedTools" style="width: 100%">
-                <div v-for="tool in filteredMcpToolList" :key="tool.name" style="margin-bottom: 6px">
+                <div
+                  v-for="tool in filteredMcpToolList"
+                  :key="tool.name"
+                  style="margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between"
+                >
                   <a-checkbox :value="tool.name">
                     <span style="font-weight: 500">{{ tool.name }}</span>
                     <span v-if="tool.description" style="color: #999; margin-left: 8px">{{ tool.description }}</span>
                   </a-checkbox>
+                  <a-button type="link" size="small" @click="showMcpToolDetail(tool)">查看详情</a-button>
                 </div>
               </a-checkbox-group>
               <div v-if="filteredMcpToolList.length === 0" style="color: #999; padding: 8px 0">
@@ -291,6 +296,28 @@
             <a-tag v-for="t in parseSelectedTools(viewItem?.mcpSelectedTools)" :key="t" color="blue" style="margin-bottom: 4px">{{ t }}</a-tag>
           </template>
           <span v-else>无</span>
+        </a-descriptions-item>
+      </a-descriptions>
+    </a-modal>
+
+    <!-- Mcp工具详情：测试连接返回的入参/返回Schema与调用示例 -->
+    <a-modal
+      v-model:open="mcpDetailVisible"
+      :title="`Mcp工具详情 - ${mcpDetailItem?.name || ''}`"
+      :footer="null"
+      width="760px"
+    >
+      <a-descriptions :column="1" bordered size="small">
+        <a-descriptions-item label="工具名称">{{ mcpDetailItem?.name }}</a-descriptions-item>
+        <a-descriptions-item label="工具描述">{{ mcpDetailItem?.description || '无' }}</a-descriptions-item>
+        <a-descriptions-item label="入参 JSON Schema">
+          <pre class="mcp-schema-pre">{{ formatMcpJson(mcpDetailItem?.inputSchema) }}</pre>
+        </a-descriptions-item>
+        <a-descriptions-item label="返回 JSON Schema">
+          <pre class="mcp-schema-pre">{{ formatMcpJson(mcpDetailItem?.returnSchema) }}</pre>
+        </a-descriptions-item>
+        <a-descriptions-item label="调用示例">
+          <pre class="mcp-schema-pre">{{ formatMcpJson(mcpDetailItem?.callExample) }}</pre>
         </a-descriptions-item>
       </a-descriptions>
     </a-modal>
@@ -391,6 +418,24 @@ const mcpToolList = ref([]);
 const mcpToolKeyword = ref("");
 // 编辑回显期间抑制“配置变更即清空测试结果”的watch，避免刚回填就被清掉
 const mcpRestoring = ref(false);
+// Mcp工具详情弹窗：展示测试连接返回的入参/返回Schema与调用示例
+const mcpDetailVisible = ref(false);
+const mcpDetailItem = ref(null);
+
+// Schema/调用示例JSON格式化展示：合法JSON缩进美化，非法则原样展示
+const formatMcpJson = (text) => {
+  if (!text) return "无";
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch (e) {
+    return text;
+  }
+};
+
+const showMcpToolDetail = (tool) => {
+  mcpDetailItem.value = tool;
+  mcpDetailVisible.value = true;
+};
 
 // 按关键字过滤后的Mcp工具列表（不区分大小写，匹配名称或描述）
 const filteredMcpToolList = computed(() => {
@@ -466,6 +511,9 @@ const handleTestMcp = async () => {
       mcpToolList.value = response.data.map((t) => ({
         name: t.name,
         description: t.description || "",
+        inputSchema: t.inputSchema || "",
+        returnSchema: t.returnSchema || "",
+        callExample: t.callExample || "",
       }));
       // 保留仍然存在的已勾选工具，测试新返回的工具默认不勾选
       const names = mcpToolList.value.map((t) => t.name);
@@ -911,5 +959,18 @@ onUnmounted(() => {
   border: 1px solid #f0f0f0;
   border-radius: 4px;
   padding: 8px 12px;
+}
+.mcp-schema-pre {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--fn-bg-elevated, #fafafa);
+  border: 1px solid #f0f0f0;
+  border-radius: 4px;
+  padding: 8px;
+  font-size: 12px;
+  font-family: "Courier New", Consolas, monospace;
 }
 </style>
