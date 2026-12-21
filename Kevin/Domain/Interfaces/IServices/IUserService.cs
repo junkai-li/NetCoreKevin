@@ -24,7 +24,11 @@ namespace kevin.Domain.Interfaces.IServices
         /// </summary> 
         /// <returns></returns>
         Task<dtoUser> GetCurrentUserInfo();
-
+        /// <summary>
+        /// AI 相关接口：获取当前登录用户信息（含 AIShareInfo），供AI 功能使用
+        /// </summary> 
+        /// <returns></returns>
+        Task<dtoUser> GetAICurrentUserInfo();
         /// <summary>
         /// 登录用户信息
         /// </summary>

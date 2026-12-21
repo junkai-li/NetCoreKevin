@@ -159,7 +159,7 @@ namespace kevin.Application.Services.AI
                         Description = "获取当前时间信息，当用户询问当前时间、日期、星期，或需要基于当下时刻进行计算与判断时调用"
                     }
              ),
-                AIFunctionFactory.Create(_userService.GetCurrentUserInfo,
+                AIFunctionFactory.Create(_userService.GetAICurrentUserInfo,
                    new AIFunctionFactoryOptions
                    {
                        Name = "GetCurrentUserInfo",
@@ -598,7 +598,9 @@ namespace kevin.Application.Services.AI
                 }
                 aiTools.AddRange(await GetMcpTools(mcps));
             }
-            return aiTools;
+            // 本轮追加与默认绑定可能重叠（弹层选中了智能体默认已绑定的 MCP），同一工具名不允许出现两次（框架校验唯一），
+            // 按 Name 去重：保留先挂载的默认版本，后到的追加重复项跳过（与技能路径 names.Distinct() 口径一致）
+            return aiTools.GroupBy(t => t.Name, StringComparer.Ordinal).Select(g => g.First()).ToList();
         }
 
         /// <summary>

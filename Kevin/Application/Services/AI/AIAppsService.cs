@@ -639,11 +639,17 @@ namespace kevin.Application.Services.AI
                     _ => ChatToolMode.Auto,
                 };
             }
-            // 工具列表顺序稳定化：MCP server 返回的工具顺序无规范保证，工具定义属于提示词前缀的一部分，
-            // 顺序抖动会导致缓存前缀变化、命中率下降；统一按 Name 排序保证跨轮稳定
+            // 工具列表顺序稳定化 + 全局兜底去重：工具来自多个挂载入口（智能体默认工具/子智能体/MCP/知识库/记忆/偏好等），
+            // 与外部动态选择（弹层本轮传入）合并后可能出现同名工具，框架要求工具名唯一、重名直接抛错；
+            // 先按 Name 去重（保留先挂载的默认版本，后到的同名工具跳过），再按 Name 排序：
+            // 工具定义属于提示词前缀的一部分，顺序抖动会导致缓存前缀变化、命中率下降，统一排序保证跨轮稳定
             if (chatAgOs.ChatOptions?.Tools is { Count: > 1 })
             {
-                chatAgOs.ChatOptions.Tools = chatAgOs.ChatOptions.Tools.OrderBy(t => t.Name, StringComparer.Ordinal).ToList();
+                chatAgOs.ChatOptions.Tools = chatAgOs.ChatOptions.Tools
+                    .GroupBy(t => t.Name, StringComparer.Ordinal)
+                    .Select(g => g.First())
+                    .OrderBy(t => t.Name, StringComparer.Ordinal)
+                    .ToList();
             }
             #endregion
             return chatAgOs;
@@ -794,10 +800,15 @@ namespace kevin.Application.Services.AI
                 var sk = skillsProvider.Build();
                 chatAgOs.AIContextProviders = [sk];
             }
-            // 工具列表顺序稳定化：与主路径同口径，MCP 工具顺序无保证，统一按 Name 排序保证跨轮稳定
+            // 工具列表顺序稳定化 + 全局兜底去重：与主路径同口径，合并后按 Name 去重（保留先挂载的默认版本）再排序，
+            // MCP 工具顺序无规范保证，统一按 Name 排序保证跨轮稳定；同名工具（含子智能体叠加）只保留首个
             if (chatAgOs.ChatOptions?.Tools is { Count: > 1 })
             {
-                chatAgOs.ChatOptions.Tools = chatAgOs.ChatOptions.Tools.OrderBy(t => t.Name, StringComparer.Ordinal).ToList();
+                chatAgOs.ChatOptions.Tools = chatAgOs.ChatOptions.Tools
+                    .GroupBy(t => t.Name, StringComparer.Ordinal)
+                    .Select(g => g.First())
+                    .OrderBy(t => t.Name, StringComparer.Ordinal)
+                    .ToList();
             }
             #endregion
 

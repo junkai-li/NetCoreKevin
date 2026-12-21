@@ -1,3 +1,4 @@
+using kevin.AI.AgentFramework.Interfaces;
 using kevin.Domain.Configuration;
 using kevin.Domain.Interfaces.IServices.Organizational;
 using kevin.Domain.Share.Dtos.Organizational;
@@ -34,9 +35,12 @@ namespace kevin.Application
         public ITokenService tokenService { get; set; }
 
         public IDictionaryService dictionaryService { get; set; }
+
+        private readonly IAIShareInfoService aIShareInfoService;
         public UserService(IHttpContextAccessor _httpContextAccessor, IUserRp _userRp, IWeiXinKeyRp _weiXinKeyRp, IFileRp _IFileRp, IRoleRp _IRoleRp,
             IUserBindRoleRp userBindRoleRp, IPositionService _positionService,
-            IUserBindPositionRp _userBindPositionRp, IDepartmentService _departmentService, IUserInfoRp _userInfoRp, IKevinPermissionService _permissionService, ITokenService tokenService, IDictionaryService _dictionaryService) : base(_httpContextAccessor)
+            IUserBindPositionRp _userBindPositionRp, IDepartmentService _departmentService, IUserInfoRp _userInfoRp, 
+            IKevinPermissionService _permissionService, ITokenService tokenService, IDictionaryService _dictionaryService, IAIShareInfoService _aIShareInfoService) : base(_httpContextAccessor)
         {
             userRp = _userRp;
             weiXinKeyRp = _weiXinKeyRp;
@@ -50,6 +54,7 @@ namespace kevin.Application
             this.permissionService = _permissionService;
             this.tokenService = tokenService;
             this.dictionaryService = _dictionaryService;
+            this.aIShareInfoService = _aIShareInfoService;
         }
 
 
@@ -162,6 +167,17 @@ namespace kevin.Application
             });
             return accessToken ?? "获取AccessToken失败";
         }
+
+        /// <summary>
+        /// AI 相关接口：获取当前登录用户信息（含 AIShareInfo），供AI 功能使用
+        /// </summary>
+        /// <param name="userId">用户ID</param>
+        /// <returns></returns>
+        public async Task<dtoUser> GetAICurrentUserInfo()
+        {
+            return await GetSysUserWhereId(CurrentUser?.UserId ?? aIShareInfoService.GetData().UserId);
+        }
+
 
         /// <summary>
         /// 通过 UserId 获取用户信息 
