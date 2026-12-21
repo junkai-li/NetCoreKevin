@@ -257,8 +257,9 @@
                     >{{ q }}</span>
                   </div>
                   <!-- 官方待办进度：最新一条 AI 回复上展示活跃批次待办（GetChatPlan 读落库明细，每轮回复后实时刷新）；
-                       活跃批次=存在未完成项的批次，整批展示（完成划线）；批次全部完成后整批隐藏，不再跨轮叠加 -->
-                  <div v-if="message.isSend === false && message.id === lastAiReplyId && activeBatchTodos.length" class="plan-todos">
+                       活跃批次=存在未完成项的批次，整批展示（完成划线）；批次全部完成后整批隐藏，不再跨轮叠加；
+                       流式期间本轮回复还没入列，待办实时面板改挂在下方流式占位区（见流式气泡后的同名面板），这里让位避免双份 -->
+                  <div v-if="message.isSend === false && !isSending && message.id === lastAiReplyId && activeBatchTodos.length" class="plan-todos">
                     <div class="plan-todos-title" :title="todosCollapsed ? '展开待办清单' : '收起待办清单'" @click="todosCollapsed = !todosCollapsed">
                       <DownOutlined :class="['plan-todos-arrow', { collapsed: todosCollapsed }]" />
                       执行计划（{{ activeBatchTodos.filter(t => t.isComplete).length }}/{{ activeBatchTodos.length }}）
@@ -333,6 +334,20 @@
                   <!-- 流式期间也走 renderMarkdown，让文生图 markdown 链接一到达就能实时渲染成 <img>，不用等流结束 -->
                   <div v-if="isSending && (!isVoiceMode || showTextInVoiceMode) && aimessage2" class="msg-bubble bubble-ai">
                     <div class="msg-text msg-text-stream" v-html="renderMarkdown(aimessage2)"></div>
+                  </div>
+                  <!-- 流式期间的待办实时面板：本轮回复还没入列，待办挂在最新位置（流式气泡正下方），
+                       plantodosmsg 推送实时更新进度；本轮结束后回复入列，面板自动切回消息上的同名面板 -->
+                  <div v-if="activeBatchTodos.length" class="plan-todos plan-todos-stream">
+                    <div class="plan-todos-title" :title="todosCollapsed ? '展开待办清单' : '收起待办清单'" @click="todosCollapsed = !todosCollapsed">
+                      <DownOutlined :class="['plan-todos-arrow', { collapsed: todosCollapsed }]" />
+                      执行计划（{{ activeBatchTodos.filter(t => t.isComplete).length }}/{{ activeBatchTodos.length }}）
+                    </div>
+                    <div v-show="!todosCollapsed" class="plan-todos-body">
+                      <div v-for="todo in activeBatchTodos" :key="todo.todoId" :class="['plan-todo-item', { done: todo.isComplete }]">
+                        <span class="plan-todo-check">{{ todo.isComplete ? '✓' : '○' }}</span>
+                        <span class="plan-todo-text">{{ todo.title }}</span>
+                      </div>
+                    </div>
                   </div>
                   <!-- 流式播放中的语音条 -->
                   <div v-if="isVoiceMode && isSpeaking && streamingTtsActive" class="voice-msg-bar voice-msg-bar-streaming">
