@@ -175,7 +175,14 @@ namespace kevin.Application
         /// <returns></returns>
         public async Task<dtoUser> GetAICurrentUserInfo()
         {
-            return await GetSysUserWhereId(CurrentUser?.UserId ?? aIShareInfoService.GetData().UserId);
+            // 自动任务（Hangfire 后台）无 HttpContext：CurrentUser 对象非 null 但 UserId 恒为 0（读不到 Claims），
+            // ?? 只对 null 生效不会回退，必须显式判断 > 0 后回退到 ShareInfo（RunTask 已用任务创建时落库的 taskdata InitData，含 UserId）
+            var userId = CurrentUser?.UserId ?? 0;
+            if (userId <= 0)
+            {
+                userId = aIShareInfoService.GetData()?.UserId ?? 0;
+            }
+            return await GetSysUserWhereId(userId);
         }
 
 
