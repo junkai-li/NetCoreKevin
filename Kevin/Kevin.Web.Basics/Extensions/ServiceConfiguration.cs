@@ -33,6 +33,7 @@ using Kevin.SnowflakeId;
 using Kevin.SnowflakeId.Models;
 using Kevin.Web.Filters;
 using Kevin.Web.Filters.TransactionScope;
+using Kevin.Web.Basics.Extensions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -291,6 +292,9 @@ namespace Web.Extension
             services.ReplaceIocControllerActivator();
             #endregion  
 
+            // 官方 OpenAI 协议托管端点（/api/v1/chat/completions、/api/v1/models）
+            services.AddKevinOpenAIHosting();
+
             return services;
         }
 
@@ -326,9 +330,14 @@ namespace Web.Extension
             app.UseAuthentication();
             app.UseAuthorization();
 
+            // 官方 OpenAI 协议托管端点的 API Key 鉴权 + 请求体修复（中间件版，先于端点路由执行）
+            app.UseKevinOpenAIHostingMiddleware();
+
             app.UseEndpoints(endpoints =>
             {
                 endpoints.MapControllers();
+                // 官方 OpenAI 协议托管端点（Chat Completions + 模型列表，API Key 鉴权）
+                endpoints.MapKevinOpenAIHosting();
                    // 一对一智能体聊天室 Hub：与 MySignalRHub 走同一套 Redis 背板分组，只是多一个可双向收发的房间 Hub            
                 endpoints.MapHub<ChatRoomHub>("/api/ChatRoomHub");
             });

@@ -143,8 +143,8 @@ namespace kevin.Domain.Share.Dtos.AI
         public Boolean IsRecommendQuestion { get; set; } = false;
 
         /// <summary>
-        /// 外部客户端声明的透传工具（OpenAI 兼容接口的 tools 字段）：非空时这些工具以“声明型工具”
-        /// （只描述、不可执行）挂到本轮顶层智能体调用上，模型调用后由网关原样交回调用方执行（网关不执行）。
+        /// 外部客户端声明的工具白名单（OpenAI 兼容接口的 tools 字段）：非空时本轮工具收敛为
+        /// 智能体已配置工具中命中声明的部分（命中即由服务端执行），未声明的工具本轮不挂载；未命中的声明直接忽略。
         /// <para>仅作为本轮入参使用，不落库。</para>
         /// </summary>
         public List<AIExternalToolDto>? ExternalTools { get; set; }
@@ -218,7 +218,7 @@ namespace kevin.Domain.Share.Dtos.AI
         public bool ExcludeDefaultSkills { get; set; }
     }
 
-    /// <summary>外部客户端声明的透传工具定义（OpenAI 兼容接口 tools[] 的 function 部分）</summary>
+    /// <summary>外部客户端声明的工具定义（白名单匹配用：以 Name 为匹配键）</summary>
     public class AIExternalToolDto
     {
         /// <summary>函数名</summary>

@@ -13,4 +13,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Application\kevin.Application.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- 官方 OpenAI 协议托管端点（ChatCompletions 协议处理器） -->
+    <PackageReference Include="Microsoft.Agents.AI.Hosting.OpenAI" />
+  </ItemGroup>
 </Project>

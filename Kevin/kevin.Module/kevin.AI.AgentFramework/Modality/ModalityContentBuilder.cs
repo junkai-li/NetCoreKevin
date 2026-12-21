@@ -84,7 +84,9 @@ namespace kevin.AI.AgentFramework.Modality
         /// </summary>
         private static async Task<ModalityContentResult> BuildMediaAsync(string fileUrl, string fileName, ModalityKind kind, CancellationToken ct)
         {
-            var remote = await FileHelper.GetRemoteFileAsync(fileUrl, ct);
+            var remote = fileUrl.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+                ? ParseDataUriMedia(fileUrl, fileName)
+                : await FileHelper.GetRemoteFileAsync(fileUrl, ct);
             var options = ModalityOptions.Current;
 
             // MIME 兜底：Content-Type 是 octet-stream 时再按扩展名推一次，仍不识别就拒收
@@ -273,6 +275,21 @@ namespace kevin.AI.AgentFramework.Modality
             {
                 return null; // 下载失败、data URI 非法等单图异常跳过
             }
+        }
+
+        /// <summary>
+        /// 解析 data URI 媒体（OpenAI 协议内嵌图片等）：解码字节后优先魔数嗅探归一 MIME，
+        /// 声明的 MIME 可能是 image/* 这类通配符，模型不接受，必须以真实类型为准
+        /// </summary>
+        private static RemoteFileResult ParseDataUriMedia(string dataUri, string fileName)
+        {
+            var (bytes, declaredMime) = ParseDataUriImage(dataUri);
+            if (bytes == null || bytes.Length == 0)
+            {
+                throw new Exception("data URI 媒体数据为空或格式非法");
+            }
+            var mime = NormalizeImageMime(declaredMime, bytes) ?? declaredMime ?? "application/octet-stream";
+            return new RemoteFileResult(new MemoryStream(bytes), mime, fileName, bytes.Length);
         }
 
         /// <summary>

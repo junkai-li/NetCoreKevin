@@ -354,32 +354,68 @@
             恢复我的AI任务（按落库配置重新注册到调度器）
             </summary>
         </member>
-        <member name="T:Kevin.Web.Basics.Controllers.AI.OpenAI.OpenAICompatibleController">
+        <member name="T:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent">
             <summary>
-            OpenAI 协议兼容接口：外部客户端以 OpenAI Chat Completions 协议接入平台智能体。
+            官方 OpenAI 协议托管端点的网关智能体：
+            官方协议处理器把请求转成 ChatMessage 列表调用 <see cref="M:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.RunCoreAsync(System.Collections.Generic.IEnumerable{Microsoft.Extensions.AI.ChatMessage},Microsoft.Agents.AI.AgentSession,Microsoft.Agents.AI.AgentRunOptions,System.Threading.CancellationToken)"/> / <see cref="M:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.RunCoreStreamingAsync(System.Collections.Generic.IEnumerable{Microsoft.Extensions.AI.ChatMessage},Microsoft.Agents.AI.AgentSession,Microsoft.Agents.AI.AgentRunOptions,System.Threading.CancellationToken)"/>，
+            本类按请求里的 model 动态解析目标智能体，复用网页端同款处理管线（<see cref="M:kevin.Domain.Interfaces.IServices.AI.IAIChatHistorysService.AddWithStreamOutput(kevin.Domain.Share.Dtos.AI.AIChatHistorysDto,System.Func{System.String,kevin.Domain.Interfaces.IServices.AI.IChatStreamOutput},System.Threading.CancellationToken)"/>）产出回答。
             <para>
-            鉴权：Authorization: Bearer {api_key}（用户级密钥落库，由 <see cref="T:Web.Filters.OpenAICompatibleApiKeyFilter"/> 校验并换发内部凭证，
-            请求内自动换成该用户的身份，权限/MCP/落库行为与网页端一致）。
-            </para>
-            <para>
-            接口：GET /v1/models（列出当前身份可用的智能体）、POST /v1/chat/completions（stream 支持流式/非流式）。
-            会话衔接与协议解析由 <see cref="T:kevin.Domain.Interfaces.IServices.AI.IOpenAICompatibleChatService"/> 处理，本控制器只负责 HTTP 协议输入输出。
+            官方协议无状态（客户端每次携带完整 messages），会话衔接沿用 Redis 映射 + 隐藏会话方案。
+            鉴权由端点过滤器换发内部 JWT，本类执行时 <see cref="T:Web.Global.User.ICurrentUser"/> 已是密钥绑定用户的身份。
             </para>
             </summary>
         </member>
-        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.OpenAICompatibleController.Models">
+        <member name="P:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.Name">
+            <summary>官方 MapOpenAIChatCompletions 要求 agent.Name 合法且非空；路径已显式指定，Name 仅作标识</summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.RunCoreAsync(System.Collections.Generic.IEnumerable{Microsoft.Extensions.AI.ChatMessage},Microsoft.Agents.AI.AgentSession,Microsoft.Agents.AI.AgentRunOptions,System.Threading.CancellationToken)">
+            <summary>非流式：聚合管线的最终回复组装成完整响应返回给官方协议处理器</summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.RunCoreStreamingAsync(System.Collections.Generic.IEnumerable{Microsoft.Extensions.AI.ChatMessage},Microsoft.Agents.AI.AgentSession,Microsoft.Agents.AI.AgentRunOptions,System.Threading.CancellationToken)">
+            <summary>流式：管线分片经内存管道逐条产出 AgentResponseUpdate，由官方处理器翻译成 SSE chunk 帧</summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.RunPipelineToChannelAsync(kevin.Domain.Share.Dtos.AI.AIChatHistorysDto,System.Threading.Channels.ChannelWriter{Microsoft.Agents.AI.AgentResponseUpdate},System.Threading.CancellationToken)">
+            <summary>把管线分片写入内存管道：完成/失败都由本任务收尾，保证读取端能收到结束信号</summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.PrepareAsync(System.Collections.Generic.IEnumerable{Microsoft.Extensions.AI.ChatMessage},System.Threading.CancellationToken)">
             <summary>
-            模型列表：把当前身份可用的智能体映射为 OpenAI 模型条目，客户端据此选择 model。
+            请求准备：提取本轮提问 → 智能体定位（model 字段）→ 会话衔接，产出与网页端同构的聊天入参。
+            model 由端点映射的 RunOptionsFactory 写入请求作用域（HttpContext.Items）。
             </summary>
         </member>
-        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.OpenAICompatibleController.ChatCompletions(kevin.Domain.Share.Dtos.AI.OpenAICompatibleChatRequest,System.Threading.CancellationToken)">
+        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.GetAIChatHistorysService">
+            <summary>取管线服务（网关是单例，服务按请求作用域解析）</summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.ExtractUserText(Microsoft.Extensions.AI.ChatMessage)">
+            <summary>提取 ChatMessage 的文本（TextContent 拼接；图片等其他内容协议暂不支持，忽略）</summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.CollectMediaAttachments(Microsoft.Extensions.AI.ChatMessage,kevin.Domain.Share.Dtos.AI.AIChatHistorysDto)">
             <summary>
-            聊天补全：与网页端共用同一套智能体处理管线。
-            stream=true 时把回答分片翻译成 OpenAI 流式帧，否则返回完整 chat.completion。
+            提取 user 消息里的图片内容（DataContent 内嵌 / UriContent 远程 URL），填入管线附件参数；
+            只有图片内容被接受：官方包对 file/audio 内容块直接 400，到达不了这里
             </summary>
         </member>
-        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.OpenAICompatibleController.WriteProtocolErrorAsync(kevin.Application.Services.AI.OpenAIProtocolException)">
-            <summary>协议异常 → OpenAI 风格 JSON 错误（流式中途的错误已在服务内以 error 数据帧下发，不会走到这里）</summary>
+        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.GetFileNameFromUri(System.Uri)">
+            <summary>从图片 URL 提取文件名（失败或为空返回 null，由调用方回退占位名）</summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.ResolveOrCreateSessionAsync(System.IServiceProvider,kevin.Domain.Share.Dtos.AI.AIAppsDto,Microsoft.AspNetCore.Http.HttpContext,System.String)">
+            <summary>
+            会话解析：按会话键查 Redis 映射 → 校验会话存在则续期复用；否则新建隐藏会话并写入映射。
+            请求头 X-Conversation-Id 优先，缺省时用首条 user 消息指纹（同一窗口恒定识别同一会话）。
+            Redis 抖动只退化为"本轮新建会话"，不打断对话。
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.TouchSession(kevin.Cache.Service.ICacheService,System.String,System.Int64)">
+            <summary>写入/续期会话映射（滑动过期：每次命中都按配置时长重新计时）</summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.ResolveAgent(System.Collections.Generic.List{kevin.Domain.Share.Dtos.AI.AIAppsDto},System.String)">
+            <summary>智能体解析：model 默认即智能体名称；兼容智能体 Id 与 agent-{id} 历史写法（名称先区分大小写、再忽略大小写）</summary>
+        </member>
+        <member name="T:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.StreamingOutput">
+            <summary>流式适配器：aimsg（正文分片）经内存管道产出；思考/工具过程等内部通道不进入 OpenAI 协议输出</summary>
+        </member>
+        <member name="T:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent.AggregateStreamOutput">
+            <summary>非流式聚合收集器：忽略全部分片，最终回复从管线落库结果取</summary>
         </member>
         <member name="T:Kevin.Web.Basics.Controllers.AI.OpenAI.OpenAICompatibleKeyController">
             <summary>
@@ -957,6 +993,37 @@
             </summary> 
             <returns></returns>
         </member>
+        <member name="T:Kevin.Web.Basics.Extensions.OpenAIHostingExtensions">
+            <summary>
+            官方 OpenAI 协议托管端点（Microsoft.Agents.AI.Hosting.OpenAI）的注册与映射：
+            Chat Completions 协议由官方处理器负责（请求解析 + SSE 流式帧），
+            网关智能体按请求 model 动态解析目标智能体并复用网页端同款处理管线。
+            </summary>
+        </member>
+        <member name="F:Kevin.Web.Basics.Extensions.OpenAIHostingExtensions.ModelItemsKey">
+            <summary>model 字段在请求作用域的存放键（RunOptionsFactory 写入，网关智能体读取）</summary>
+        </member>
+        <member name="F:Kevin.Web.Basics.Extensions.OpenAIHostingExtensions.ToolNamesItemsKey">
+            <summary>tools 字段在请求作用域的存放键（RunOptionsFactory 写入，网关智能体读取为本轮工具白名单）</summary>
+        </member>
+        <member name="F:Kevin.Web.Basics.Extensions.OpenAIHostingExtensions.ToolModeItemsKey">
+            <summary>tool_choice 字段在请求作用域的存放键（映射为管线本轮工具选择策略）</summary>
+        </member>
+        <member name="T:Kevin.Web.Basics.Extensions.OpenAIHostingExtensions.ToolModeSetting">
+            <summary>tool_choice 映射结果（RunOptionsFactory 写入，网关智能体读取）</summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Extensions.OpenAIHostingExtensions.UseKevinOpenAIHostingMiddleware(Microsoft.AspNetCore.Builder.IApplicationBuilder)">
+            <summary>
+            官方 Chat Completions 端点的前置中间件：API Key 鉴权 + 请求体修复。
+            中间件在 UseEndpoints 之前注册，先于端点路由执行；鉴权命中后换发内部 JWT 重写 Authorization 头
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Extensions.OpenAIHostingExtensions.FixRequestBodyAsync(Microsoft.AspNetCore.Http.HttpContext)">
+            <summary>
+            修复请求体：官方包反序列化要求 messages 每条消息带合法 role，缺 role 直接抛 500；
+            第三方客户端（如 WorkBuddy）会发缺 role 的消息，这里统一补为 user 后替换请求流
+            </summary>
+        </member>
         <member name="T:Kevin.Web.Filters.DataPermissionWarmupFilter">
             <summary>
             数据权限预热过滤器。
@@ -1058,30 +1125,36 @@
             读取请求 Body（依赖 Program 中开启的 EnableBuffering）
             </summary>
         </member>
-        <member name="T:Web.Filters.OpenAICompatibleApiKeyFilter">
+        <member name="T:Web.Filters.OpenAIHostingApiKeyAuth">
             <summary>
-            OpenAI 协议兼容接口的 API 密钥鉴权过滤器：
+            官方 OpenAI 协议托管端点的 API 密钥鉴权（端点过滤器）：
             校验 Authorization: Bearer {Key} 是否命中数据库 <c>TAIOpenAICompatibleKey</c>（AES 加密存储）。
             命中后用"密钥绑定的用户+租户"签发内部 JWT 并重写请求的 Authorization 头，
             使下游整条既有管线（CurrentUser / 智能体权限 / MCP 工具取数）与网页端登录用户完全同路径。
             <para>
-            性能：按租户缓存 5 分钟；缓存命中时跳过 DB 查询与 AES 解密匹配过程。
+            性能：启用中的 Key 列表缓存 5 分钟；缓存命中时跳过 DB 查询与 AES 解密匹配过程。
             </para>
             <para>校验失败按 OpenAI 错误格式返回 401。</para>
             </summary>
         </member>
-        <member name="F:Web.Filters.OpenAICompatibleApiKeyFilter.KeyCacheTtl">
+        <member name="F:Web.Filters.OpenAIHostingApiKeyAuth.KeyCacheTtl">
             <summary>Key 缓存滑动过期时间：足够短以保证禁用/删除几秒后即生效，又足以挡住短时间内的连续请求</summary>
         </member>
-        <member name="M:Web.Filters.OpenAICompatibleApiKeyFilter.TryMatchAsync(kevin.Domain.Interfaces.IRepositories.ITAIOpenAICompatibleKeyRp,Microsoft.Extensions.Caching.Memory.IMemoryCache,System.String,System.Threading.CancellationToken)">
+        <member name="M:Web.Filters.OpenAIHostingApiKeyAuth.InvokeAsync(Microsoft.AspNetCore.Http.EndpointFilterInvocationContext,Microsoft.AspNetCore.Http.EndpointFilterDelegate)">
+            <summary>端点过滤器入口：鉴权失败返回 401 JSON 错误，成功放行到官方协议处理器</summary>
+        </member>
+        <member name="M:Web.Filters.OpenAIHostingApiKeyAuth.AuthenticateAsync(Microsoft.AspNetCore.Http.HttpContext,System.Threading.CancellationToken)">
+            <summary>鉴权核心：成功返回 null；失败返回原因文案（由调用方决定输出格式）</summary>
+        </member>
+        <member name="M:Web.Filters.OpenAIHostingApiKeyAuth.TryMatchAsync(kevin.Domain.Interfaces.IRepositories.ITAIOpenAICompatibleKeyRp,Microsoft.Extensions.Caching.Memory.IMemoryCache,System.String,System.Threading.CancellationToken)">
             <summary>
-            匹配入口：先按租户拿启用中的 Key 列表（带 5 分钟内存缓存），再逐条 AES 解密做常量时间比较。
+            匹配入口：先拿启用中的 Key 列表（带 5 分钟内存缓存），再逐条 AES 解密做常量时间比较。
             </summary>
         </member>
-        <member name="M:Web.Filters.OpenAICompatibleApiKeyFilter.UpdateLastUsedTimeInNewScopeAsync(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory,System.Int64)">
+        <member name="M:Web.Filters.OpenAIHostingApiKeyAuth.UpdateLastUsedTimeInNewScopeAsync(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory,System.Int64)">
             <summary>
             后台更新 Key 最近使用时间：在独立作用域里跑，避免与请求作用域的 DbContext 争抢资源。
-            缓存 5 分钟内会跳过重复更新（接收到“应该更新”的请求数过多时这个调用的次数会指数级放大），所以“晚几秒入库”是可接受的。
+            缓存 5 分钟内会跳过重复更新（接收到"应该更新"的请求数过多时这个调用的次数会指数级放大），所以"晚几秒入库"是可接受的。
             </summary>
         </member>
         <member name="T:Web.Filters.PublicPortAuthorizeFilters">

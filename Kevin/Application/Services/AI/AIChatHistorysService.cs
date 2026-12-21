@@ -645,12 +645,6 @@ namespace kevin.Application.Services.AI
                                     await output.WriteAsync("aIReasoningContentMsg", reasoningLog);
                                 }
                             },
-                            // 外部声明型工具（OpenAI function calling 透传）：工具名集合用于回传判定，命中后经回调把调用原样交给调用方执行
-                            ExternalToolNames = par.ExternalTools is { Count: > 0 } ? new HashSet<string>(par.ExternalTools.Where(t => t != default && !string.IsNullOrWhiteSpace(t.Name)).Select(t => t.Name), StringComparer.Ordinal) : null,
-                            ExternalToolCallCallback = async (json) =>
-                            {
-                                await output.WriteAsync("toolcalls", json);
-                            },
                         };
                         // 工具续轮：调用方回传了工具结果时，本轮模型输入用工具结果消息替代普通用户消息（assistant 调用帧已随上一轮回复入库）
                         var turnMessages = BuildTurnMessages(par, mgs, aiapp.ContentLengthLimit);

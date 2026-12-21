@@ -395,27 +395,6 @@ namespace kevin.Application.Services.AI
                 ResponseFormat = responseFormat
             };
         }
-        /// <summary>
-        /// 解析调用方提供的参数 JSON Schema 原文；非法或缺省时退化为空对象 schema（{"type":"object","properties":{}}），
-        /// 保证工具照常声明给模型（参数由模型自由生成）
-        /// </summary>
-        private static JsonElement BuildExternalToolSchema(string? parametersJson)
-        {
-            if (!string.IsNullOrWhiteSpace(parametersJson))
-            {
-                try
-                {
-                    using var doc = JsonDocument.Parse(parametersJson);
-                    if (doc.RootElement.ValueKind == JsonValueKind.Object) return doc.RootElement.Clone();
-                }
-                catch (JsonException)
-                {
-                    // 调用方传入的 schema 不是合法 JSON：忽略，走下方兜底
-                }
-            }
-            using var fallback = JsonDocument.Parse("{\"type\":\"object\",\"properties\":{}}");
-            return fallback.RootElement.Clone();
-        }
 
         /// <summary>
         /// 压缩摘要的字符上限：可用提问预算的 1/5（摘要也占 systemPrompt 预算），最少 2000 字符；
@@ -612,20 +591,12 @@ namespace kevin.Application.Services.AI
                 chatAgOs.AIContextProviders = [sk];
             }
             #endregion
-            #region 外部声明型工具（OpenAI function calling 透传：调用方声明的工具以“只声明、不可执行”注入，模型调用后由网关原样交回调用方执行）
-            if (par.ExternalTools is { Count: > 0 } && chatAgOs.ChatOptions != default)
+            #region 外部工具白名单（OpenAI 兼容接口 tools 字段：客户端声明收敛本轮工具集）
+            // 声明非空时只保留智能体已配置工具中命中声明的部分（命中即由服务端执行），未声明的工具本轮不挂载；未命中的声明直接忽略
+            if (par.ExternalTools is { Count: > 0 } && chatAgOs.ChatOptions?.Tools is { Count: > 0 } tools)
             {
-                chatAgOs.ChatOptions.Tools ??= new List<AITool>();
-                foreach (var externalTool in par.ExternalTools)
-                {
-                    if (externalTool == default || string.IsNullOrWhiteSpace(externalTool.Name)) continue;
-                    // 与智能体自身工具同名时以外部声明为准：移除同名可执行工具，避免被框架当成可执行工具而误执行
-                    foreach (var existed in chatAgOs.ChatOptions.Tools.Where(t => string.Equals(t.Name, externalTool.Name, StringComparison.Ordinal)).ToList())
-                    {
-                        chatAgOs.ChatOptions.Tools.Remove(existed);
-                    }
-                    chatAgOs.ChatOptions.Tools.Add(AIFunctionFactory.CreateDeclaration(externalTool.Name, externalTool.Description ?? "", BuildExternalToolSchema(externalTool.ParametersJson), null));
-                }
+                var declared = new HashSet<string>(par.ExternalTools.Where(t => t != default && !string.IsNullOrWhiteSpace(t.Name)).Select(t => t.Name), StringComparer.Ordinal);
+                chatAgOs.ChatOptions.Tools = tools.Where(t => declared.Contains(t.Name)).ToList();
             }
             if (chatAgOs.ChatOptions != default && !string.IsNullOrWhiteSpace(par.ToolMode))
             {
