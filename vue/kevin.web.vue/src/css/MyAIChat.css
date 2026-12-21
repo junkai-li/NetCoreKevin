@@ -986,6 +986,80 @@
   margin-top: 10px;
 }
 
+/* ============ 官方待办进度（最新计划回复上的待办清单，GetChatPlan 落库明细） ============ */
+.plan-todos {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.03);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.plan-todos-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(0, 0, 0, 0.85);
+  cursor: pointer;
+  user-select: none;
+}
+
+.plan-todos-title:hover {
+  color: var(--chat-brand, #1677ff);
+}
+
+.plan-todos-arrow {
+  font-size: 12px;
+  transition: transform 0.2s ease;
+}
+
+.plan-todos-arrow.collapsed {
+  transform: rotate(-90deg);
+}
+
+.plan-todos-body {
+  margin-top: 8px;
+}
+
+.plan-todo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: rgba(0, 0, 0, 0.65);
+}
+
+.plan-todo-item.done {
+  color: rgba(0, 0, 0, 0.4);
+}
+
+.plan-todo-item.done .plan-todo-text {
+  text-decoration: line-through;
+}
+
+.plan-todo-check {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(0, 0, 0, 0.25);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: #fff;
+}
+
+.plan-todo-item.done .plan-todo-check {
+  background: var(--chat-brand);
+  border-color: var(--chat-brand);
+}
+
 .plan-btn {
   display: inline-flex;
   align-items: center;

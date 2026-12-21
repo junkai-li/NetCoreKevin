@@ -23,9 +23,12 @@ namespace Kevin.Web.Basics.AI
     {
         private IAIChatHistorysService _service { get; set; }
 
-        public AIChatHistorysController(IAIChatHistorysService service)
+        private IAIChatPlanService _aIChatPlanService { get; set; }
+
+        public AIChatHistorysController(IAIChatHistorysService service, IAIChatPlanService aIChatPlanService)
         {
             this._service = service;
+            this._aIChatPlanService = aIChatPlanService;
         }
         /// <summary>
         /// 获取AI对话聊天记录
@@ -104,6 +107,20 @@ namespace Kevin.Web.Basics.AI
         public async Task<bool> Delete([FromQuery][Required] long Id)
         {
             var result = await _service.Delete(Id);
+            return result;
+        }
+
+        /// <summary>
+        /// 获取会话官方规划/待办状态（当前模式 + 待办清单），供前端展示计划进度。
+        /// </summary>
+        /// <param name="chatId">会话Id</param>
+        /// <returns></returns>
+        [HttpGet("GetChatPlan")]
+        [ActionDescription("获取会话规划待办状态")]
+        [SkipAuthority]
+        public async Task<dtoAIChatPlan> GetChatPlan([FromQuery][Required] long chatId)
+        {
+            var result = await _aIChatPlanService.GetAsync(chatId);
             return result;
         }
     }

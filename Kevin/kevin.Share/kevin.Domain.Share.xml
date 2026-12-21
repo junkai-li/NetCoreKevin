@@ -432,14 +432,8 @@
         </member>
         <member name="P:kevin.Domain.Share.Dtos.AI.AIChatHistorysDto.AgentMode">
             <summary>
-            会话工作模式（<see cref="T:kevin.Domain.Share.Enums.AIChatWorkModeEnums"/>）：0.默认执行 1.计划（先出计划待确认） 2.仅问答（不执行）。
+            会话工作模式：0.默认执行（官方 execute 模式） 1.计划（官方 plan 模式，先出计划待确认）。
             <para>会话级、仅作为本轮入参使用，不落库。</para>
-            </summary>
-        </member>
-        <member name="P:kevin.Domain.Share.Dtos.AI.AIChatHistorysDto.ConfirmedPlan">
-            <summary>
-            已确认的执行计划（计划模式下用户点"开始执行"时回传）：非空时注入系统提示词，执行严格以该计划为依据。
-            <para>仅作为本轮入参使用，不落库。</para>
             </summary>
         </member>
         <member name="P:kevin.Domain.Share.Dtos.AI.AIChatHistorysDto.SelectedKmsIds">
@@ -918,6 +912,37 @@
             <summary>
             重要程度上界（含边界）；null 表示不过滤。三档映射：高=10 / 中=7 / 低=4
             </summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.AI.dtoAIChatPlanTodo">
+            <summary>
+            AI 会话待办明细（官方 TodoProvider 结构化待办，供前端展示计划进度）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIChatPlanTodo.TodoId">
+            <summary>待办 Id（provider 内部 Id）</summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIChatPlanTodo.Title">
+            <summary>待办标题</summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIChatPlanTodo.Description">
+            <summary>待办说明</summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIChatPlanTodo.IsComplete">
+            <summary>是否完成</summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIChatPlanTodo.BatchId">
+            <summary>任务批次：同批全部完成后整批不展示；存在未完成项时整批展示</summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.AI.dtoAIChatPlan">
+            <summary>
+            AI 会话规划状态（当前模式 + 待办清单，供前端查询展示）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIChatPlan.CurrentMode">
+            <summary>当前模式：plan（规划中）/ execute（执行中）</summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIChatPlan.Todos">
+            <summary>待办清单（含已完成）</summary>
         </member>
         <member name="T:kevin.Domain.Share.Dtos.AI.McpConnectionTestDto">
             <summary>
@@ -1712,26 +1737,6 @@
         <member name="F:kevin.Domain.Share.Enums.AIChatHistorysSendStatusEnums.Retrying">
             <summary>
             重试中：本次是对上一轮失败的重新发送，还没拿到回复；若进程中途被打断，记录会停在这个状态
-            </summary>
-        </member>
-        <member name="T:kevin.Domain.Share.Enums.AIChatWorkModeEnums">
-            <summary>
-            AI聊天会话工作模式（会话级、仅作本轮入参不落库）
-            </summary>
-        </member>
-        <member name="F:kevin.Domain.Share.Enums.AIChatWorkModeEnums.Default">
-            <summary>
-            默认模式：高效执行并完成任务，可调用全部已开启的能力
-            </summary>
-        </member>
-        <member name="F:kevin.Domain.Share.Enums.AIChatWorkModeEnums.Plan">
-            <summary>
-            计划模式：本轮只输出可审阅的执行计划，等待用户确认后才执行
-            </summary>
-        </member>
-        <member name="F:kevin.Domain.Share.Enums.AIChatWorkModeEnums.Ask">
-            <summary>
-            仅问答模式：只回答问题、给思路，不调用执行类工具（保留知识库检索）
             </summary>
         </member>
         <member name="T:kevin.Domain.Share.Enums.AIType">

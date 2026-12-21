@@ -1258,6 +1258,205 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         });
                 });
 
+            modelBuilder.Entity("kevin.Domain.Entities.AI.TAIChatPlan", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasComment("主键标识ID");
+
+                    b.Property<long>("AIChatsId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("a_i_chats_id")
+                        .HasComment("会话id");
+
+                    b.Property<DateTime>("CreateTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("create_time")
+                        .HasComment("创建时间");
+
+                    b.Property<long>("CreateUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("create_user_id")
+                        .HasComment("创建人ID");
+
+                    b.Property<string>("CurrentMode")
+                        .IsRequired()
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("current_mode")
+                        .HasComment("当前模式");
+
+                    b.Property<DateTime?>("DeleteTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("delete_time")
+                        .HasComment("删除时间");
+
+                    b.Property<long?>("DeleteUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("delete_user_id")
+                        .HasComment("删除人ID");
+
+                    b.Property<ulong>("IsDelete")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_delete")
+                        .HasComment("是否删除");
+
+                    b.Property<Guid?>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("char(36)")
+                        .HasColumnName("row_version")
+                        .HasComment("行版本标记");
+
+                    b.Property<string>("SessionJson")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("session_json")
+                        .HasComment("AgentSession序列化JSON");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int")
+                        .HasColumnName("tenant_id")
+                        .HasComment("租户ID_Code");
+
+                    b.Property<DateTime>("UpdateTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("update_time")
+                        .HasComment("更新时间");
+
+                    b.Property<uint>("xmin")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("xmin")
+                        .HasComment("行版本标记");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AIChatsId")
+                        .IsUnique();
+
+                    b.HasIndex("CreateTime");
+
+                    b.HasIndex("CreateUserId");
+
+                    b.HasIndex("DeleteTime");
+
+                    b.HasIndex("DeleteUserId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("UpdateTime");
+
+                    b.ToTable("t_a_i_chat_plan", null, t =>
+                        {
+                            t.HasComment("AI会话规划状态");
+                        });
+                });
+
+            modelBuilder.Entity("kevin.Domain.Entities.AI.TAIChatPlanTodo", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasComment("主键标识ID");
+
+                    b.Property<long>("AIChatsId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("a_i_chats_id")
+                        .HasComment("会话id");
+
+                    b.Property<int>("BatchId")
+                        .HasColumnType("int")
+                        .HasColumnName("batch_id")
+                        .HasComment("任务批次");
+
+                    b.Property<DateTime>("CreateTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("create_time")
+                        .HasComment("创建时间");
+
+                    b.Property<long>("CreateUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("create_user_id")
+                        .HasComment("创建人ID");
+
+                    b.Property<DateTime?>("DeleteTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("delete_time")
+                        .HasComment("删除时间");
+
+                    b.Property<long?>("DeleteUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("delete_user_id")
+                        .HasComment("删除人ID");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("longtext")
+                        .HasColumnName("description")
+                        .HasComment("待办说明");
+
+                    b.Property<ulong>("IsComplete")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_complete")
+                        .HasComment("是否完成");
+
+                    b.Property<ulong>("IsDelete")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_delete")
+                        .HasComment("是否删除");
+
+                    b.Property<Guid?>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("char(36)")
+                        .HasColumnName("row_version")
+                        .HasComment("行版本标记");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int")
+                        .HasColumnName("tenant_id")
+                        .HasComment("租户ID_Code");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("title")
+                        .HasComment("待办标题");
+
+                    b.Property<int>("TodoId")
+                        .HasColumnType("int")
+                        .HasColumnName("todo_id")
+                        .HasComment("待办Id(provider内部Id)");
+
+                    b.Property<DateTime>("UpdateTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("update_time")
+                        .HasComment("更新时间");
+
+                    b.Property<uint>("xmin")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("xmin")
+                        .HasComment("行版本标记");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreateTime");
+
+                    b.HasIndex("CreateUserId");
+
+                    b.HasIndex("DeleteTime");
+
+                    b.HasIndex("DeleteUserId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("UpdateTime");
+
+                    b.ToTable("t_a_i_chat_plan_todo", null, t =>
+                        {
+                            t.HasComment("AI会话待办明细");
+                        });
+                });
+
             modelBuilder.Entity("kevin.Domain.Entities.AI.TAIChats", b =>
                 {
                     b.Property<long>("Id")
@@ -6318,6 +6517,42 @@ namespace Kevin.EntityFrameworkCore.Migrations
                 });
 
             modelBuilder.Entity("kevin.Domain.Entities.AI.TAIChatHistorysBindLog", b =>
+                {
+                    b.HasOne("kevin.Domain.Entities.TUser", "CreateUser")
+                        .WithMany()
+                        .HasForeignKey("CreateUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("kevin.Domain.Entities.TUser", "DeleteUser")
+                        .WithMany()
+                        .HasForeignKey("DeleteUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CreateUser");
+
+                    b.Navigation("DeleteUser");
+                });
+
+            modelBuilder.Entity("kevin.Domain.Entities.AI.TAIChatPlan", b =>
+                {
+                    b.HasOne("kevin.Domain.Entities.TUser", "CreateUser")
+                        .WithMany()
+                        .HasForeignKey("CreateUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("kevin.Domain.Entities.TUser", "DeleteUser")
+                        .WithMany()
+                        .HasForeignKey("DeleteUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CreateUser");
+
+                    b.Navigation("DeleteUser");
+                });
+
+            modelBuilder.Entity("kevin.Domain.Entities.AI.TAIChatPlanTodo", b =>
                 {
                     b.HasOne("kevin.Domain.Entities.TUser", "CreateUser")
                         .WithMany()

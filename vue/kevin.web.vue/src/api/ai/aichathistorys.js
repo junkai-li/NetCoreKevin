@@ -14,3 +14,8 @@ export const deleteAIChatHistorys = (id) => {
 export const getAIChatContextUsage = (aIChatsId) => {
   return http.get('/api/AIChatHistorys/GetContextUsage', { params: { AIChatsId: aIChatsId } });
 };
+
+// 会话官方规划/待办状态（当前模式 + 待办清单），供计划消息展示待办进度
+export const getChatPlan = (chatId) => {
+  return http.get('/api/AIChatHistorys/GetChatPlan', { params: { chatId } });
+};

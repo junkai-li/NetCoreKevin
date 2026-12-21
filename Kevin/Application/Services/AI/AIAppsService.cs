@@ -606,6 +606,22 @@ namespace kevin.Application.Services.AI
                 chatAgOs.AIContextProviders = [sk];
             }
             #endregion
+            #region 官方规划/待办提供器（平台级恒挂：plan/execute 模式 + todos 待办，状态随 AgentSession 跨轮落库恢复）
+            {
+                var todoProvider = new TodoProvider(new TodoProviderOptions());
+                var modeProvider = new AgentModeProvider(new AgentModeProviderOptions
+                {
+                    // 默认直接执行（与现有默认轮一致）；计划轮由应用侧 SetModeAsync 切换，用户确认后再切回 execute
+                    DefaultMode = "execute",
+                    // 官方默认说明要求把计划写入文件内存，本平台无文件内存工具，必须自定义模式说明
+                    Instructions = "## 工作模式协议\n- plan（规划）：分析需求，用 todos_add 建立待办清单，向用户展示计划并征求确认；未获用户确认前禁止执行任何实际操作。\n- execute（执行）：任务较复杂或涉及多个步骤时，无需用户要求，先调用 todos_add 拆分为待办清单，再按清单逐项执行；每完成一项必须立即调用 todos_complete 标记（reason 写明完成原因），全部完成后输出最终结果；已有待办时先调用 get_remaining 查看进度再继续；细节不明时作出合理选择；用户调整需求时用 todos_add 追加新项。\n用户明确要求切换模式时用 mode_set，其余时候不主动切换。"
+                });
+                // 与技能提供器合并挂载：无技能时同样挂上（todo/mode 与技能开关无关，AI 技能关闭时框架层也会保留这两个提供器）
+                chatAgOs.AIContextProviders = chatAgOs.AIContextProviders == null
+                    ? new List<AIContextProvider> { todoProvider, modeProvider }
+                    : new List<AIContextProvider>(chatAgOs.AIContextProviders) { todoProvider, modeProvider };
+            }
+            #endregion
             #region 外部工具白名单（OpenAI 兼容接口 tools 字段：客户端声明收敛本轮工具集）
             // 声明非空时只保留智能体已配置工具中命中声明的部分（命中即由服务端执行），未声明的工具本轮不挂载；未命中的声明直接忽略
             if (par.ExternalTools is { Count: > 0 } && chatAgOs.ChatOptions?.Tools is { Count: > 0 } tools)
@@ -631,76 +647,6 @@ namespace kevin.Application.Services.AI
             }
             #endregion
             return chatAgOs;
-        }
-
-        /// <summary>
-        /// 仅问答模式能力清单：按智能体已开启的配置，把工具/MCP/技能/子智能体/记忆/文生图/知识库的名称与描述拼成文本。
-        /// 仅问答模式不挂载执行工具，模型只能靠这份清单了解自己的工具箱，避免误答“没有可用工具”。
-        /// </summary>
-        public async Task<string> BuildAskCapabilityListAsync(AIAppsDto aiapp, CancellationToken cancellationToken = default)
-        {
-            var lines = new List<string>();
-            var userId = (CurrentUser?.UserId ?? 0).ToString();
-            if (aiapp.IsAITools)
-            {
-                foreach (var tool in await _aIAgentToolSkillService.GetUserAIAgentToolsAsync(aiapp.Id.ToString(), userId))
-                {
-                    lines.Add($"- 工具 {tool.Name}：{ShortDescribe(tool.Description)}");
-                }
-                foreach (var agentId in aiapp.BindIds.Where(x => x.Contains("agent_")).Select(t => t.Replace("agent_", "")).ToList())
-                {
-                    var appitem = await GetNoPerDetails(agentId.ToTryInt64());
-                    if (appitem != default)
-                    {
-                        lines.Add($"- 子智能体 {appitem.Name}：{ShortDescribe(appitem.Describe)}");
-                    }
-                }
-            }
-            if (aiapp.IsMcp)
-            {
-                foreach (var tool in await _aIAgentToolSkillService.GetUserAIAgentMcpToolsAsync(aiapp.Id.ToString(), userId))
-                {
-                    lines.Add($"- MCP工具 {tool.Name}：{ShortDescribe(tool.Description)}");
-                }
-            }
-            if (aiapp.IsSkill)
-            {
-                var skillPaths = await _aIAgentToolSkillService.GetUserAIAgentSkillsAsync(aiapp.Id.ToString(), userId);
-                foreach (var skillPath in skillPaths.Take(20))
-                {
-                    lines.Add($"- 技能 {Path.GetFileName(skillPath)}");
-                }
-                if (skillPaths.Count > 20)
-                {
-                    lines.Add($"- 技能（另有 {skillPaths.Count - 20} 个未列出）");
-                }
-            }
-            if (aiapp.IsMemory)
-            {
-                lines.Add("- 记忆管理（跨会话保存/检索/更新/删除用户偏好与经验）");
-            }
-            if (aiapp.IsImageGeneration)
-            {
-                lines.Add("- 文生图 GenerateImage（根据文字描述生成图片）");
-            }
-            if (aiapp.KmsId.HasValue && aiapp.KmsId.Value > 0)
-            {
-                lines.Add("- 知识库检索（工具名 SearchKnowledge_{知识库名后缀}，检索已绑定知识库的文档资料）");
-            }
-            var result = lines.Count > 0 ? string.Join("\n", lines) : "";
-            // 清单总长受控：工具过多时截断，避免挤占提问 Token 预算
-            return result.Length > CharLimits.AskCapabilityList
-                ? result.Substring(0, CharLimits.AskCapabilityList) + "\n（能力较多，清单已截断）"
-                : result;
-        }
-
-        /// <summary>
-        /// 能力清单单行描述截断：只保留名称后的简要说明，超长截断避免清单过长
-        /// </summary>
-        private static string ShortDescribe(string? description, int maxLength = 120)
-        {
-            var text = string.IsNullOrWhiteSpace(description) ? "暂无描述" : description;
-            return text.Length > maxLength ? text.Substring(0, maxLength) + "…" : text;
         }
 
         /// <summary>

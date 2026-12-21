@@ -1,4 +1,6 @@
-﻿namespace Kevin.AI.Dto
+﻿using Microsoft.Agents.AI;
+
+namespace Kevin.AI.Dto
 {
     public class AISetting
     {
@@ -96,6 +98,18 @@
         /// 思考过程流式请求回调（语义同 <see cref="StreameCallback"/>）
         /// </summary>
         public Func<string, Task>? ReasoningStreameCallback { get; set; }
+
+        /// <summary>
+        /// 会话待办实时回调：流式过程中每完成一个 todos_* 工具调用（todos_add/complete/remove 等）触发，
+        /// 入参为调用后的最新待办清单，供调用方实时推送前端（执行轮边做边展示进度）；语义同 <see cref="StreameCallback"/>。
+        /// </summary>
+        public Func<IReadOnlyList<TodoItem>, Task>? PlanTodosStreameCallback { get; set; }
+
+        /// <summary>
+        /// 中止快照回调：客户端主动暂停（前端点“停止”）时框架层在抛出取消异常前调用一次，
+        /// 把当前会话状态快照（Session JSON + 最新待办）带出，供调用方落库后跨轮恢复；语义同 <see cref="StreameCallback"/>。
+        /// </summary>
+        public Func<string, IReadOnlyList<TodoItem>, Task>? PlanAbortSessionCallback { get; set; }
 
         /// <summary>
         /// Auto模式下的备选模型信息列表，当主模型失败时自动随机切换到下一个未使用过的模型

@@ -806,7 +806,7 @@ namespace kevin.Application.Services.AI.Tools
                                         IsKnowledgeBase = aiapp.KmsId.HasValue && aiapp.KmsId.Value > 0,
                                         NetworkTimeout = aiapp.NetworkTimeout,
                                         FallbackModels = taskFallbackModels,
-                                    }, chatAgOs, new ChatMessage(ChatRole.User, [new TextContent($"{taskContent} \n 必须根据相关技能，一次性完成所有步骤在返回结果")]))).Item2;
+                                    }, chatAgOs, new ChatMessage(ChatRole.User, [new TextContent($"{taskContent} \n 必须根据相关技能，一次性完成所有步骤在返回结果")]))).Item4;
                                     break;
                             }
                         }

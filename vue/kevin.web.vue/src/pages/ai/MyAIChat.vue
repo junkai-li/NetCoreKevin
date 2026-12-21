@@ -256,9 +256,23 @@
                       @click="useRecommendQuestion(q)"
                     >{{ q }}</span>
                   </div>
-                  <!-- 计划操作条：仅最新一条计划回复显示；确认后以默认模式回传计划全文执行，调整则留在计划模式继续对话 -->
+                  <!-- 官方待办进度：最新一条 AI 回复上展示活跃批次待办（GetChatPlan 读落库明细，每轮回复后实时刷新）；
+                       活跃批次=存在未完成项的批次，整批展示（完成划线）；批次全部完成后整批隐藏，不再跨轮叠加 -->
+                  <div v-if="message.isSend === false && message.id === lastAiReplyId && activeBatchTodos.length" class="plan-todos">
+                    <div class="plan-todos-title" :title="todosCollapsed ? '展开待办清单' : '收起待办清单'" @click="todosCollapsed = !todosCollapsed">
+                      <DownOutlined :class="['plan-todos-arrow', { collapsed: todosCollapsed }]" />
+                      执行计划（{{ activeBatchTodos.filter(t => t.isComplete).length }}/{{ activeBatchTodos.length }}）
+                    </div>
+                    <div v-show="!todosCollapsed" class="plan-todos-body">
+                      <div v-for="todo in activeBatchTodos" :key="todo.todoId" :class="['plan-todo-item', { done: todo.isComplete }]">
+                        <span class="plan-todo-check">{{ todo.isComplete ? '✓' : '○' }}</span>
+                        <span class="plan-todo-text">{{ todo.title }}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <!-- 计划操作条：仅最新一条计划回复显示；确认后以默认模式发送“开始执行计划”，调整则留在计划模式继续对话 -->
                   <div v-if="message.isSend === false && message.isPlan && message.id === latestPlanId && !isSending" class="plan-actions">
-                    <button class="plan-btn plan-btn-execute" @click="confirmPlanExecute(message)">
+                    <button class="plan-btn plan-btn-execute" @click="confirmPlanExecute()">
                       <PlayCircleOutlined /> 开始执行
                     </button>
                     <button class="plan-btn plan-btn-adjust" @click="adjustPlan">
@@ -543,7 +557,7 @@
                   <template #checkedChildren>推荐问题</template>
                   <template #unCheckedChildren>推荐问题</template>
                 </a-switch>
-                <!-- 会话工作模式：默认执行 / 计划（先规划待确认）/ 仅问答（不执行），三选一 -->
+                <!-- 会话工作模式：默认执行 / 计划（先出计划待确认），二选一 -->
                 <div class="stream-mode-selector agent-mode-selector">
                   <span
                     v-for="m in agentModeOptions"
@@ -785,6 +799,7 @@ import {
   CloseOutlined,
   PlayCircleOutlined,
   BookOutlined,
+  DownOutlined,
 } from "@ant-design/icons-vue";
 import FileUpload from "../../components/FileUpload.vue";
 import ChatKmsSkillSelector from "../../components/ai/ChatKmsSkillSelector.vue";
@@ -795,6 +810,7 @@ import {
   getAIChatHistorysPageData,
   addAIChatHistorys,
   getAIChatContextUsage,
+  getChatPlan,
 } from "../../api/ai/aichathistorys.js";
 import * as signalR from '@microsoft/signalr';
 import { GetSnowflakeId } from '../../api/baseapi';
@@ -970,8 +986,22 @@ const streamModeOptions = [
   { value: 'signalr', label: 'SignalR' },
 ];
 
-// 会话工作模式：0 默认执行 / 1 计划（先出计划待确认）/ 2 仅问答（不执行），三选一互斥，与后端 AIChatWorkModeEnums 对齐
+// 会话工作模式：0 默认执行 / 1 计划（先出计划待确认），二选一互斥
 const agentMode = ref(0);
+
+// 会话官方规划/待办状态（GetChatPlan）：最新计划消息上展示待办进度，执行轮完成后刷新完成状态
+const chatPlan = ref({ currentMode: '', todos: [] });
+// 活跃批次待办：存在未完成项的批次（批次号最大者，同一时刻至多一个活跃批次）整批展示——
+// 未完成的空心圈、已完成的划线；批次全部完成后整批不再展示，避免跨轮叠加
+const activeBatchTodos = computed(() => {
+  const todos = chatPlan.value.todos || [];
+  const pending = todos.filter((t) => !t.isComplete);
+  if (!pending.length) return [];
+  const batchId = Math.max(...pending.map((t) => t.batchId || 1));
+  return todos.filter((t) => (t.batchId || 1) === batchId);
+});
+// 待办清单收起/展开状态：标题点击切换，切换会话时重置为展开
+const todosCollapsed = ref(false);
 
 // ===== 本轮动态选择知识库与技能（/ 弹层） =====
 // 内存态跨消息保留：发送后不清除，下一条消息继续生效；离开页面随组件销毁；不进消息正文、不落库
@@ -1029,9 +1059,8 @@ const clearAllSelection = () => {
   excludeDefaultSkills.value = false;
 };
 const agentModeOptions = [
-  { value: 0, label: '默认' },
+  { value: 0, label: '默认执行' },
   { value: 1, label: '计划' },
-  { value: 2, label: '仅问答' },
 ];
 // 最新一条计划回复的 id：只在这条上挂"开始执行/调整计划"操作条，避免旧版本计划被误执行
 const latestPlanId = computed(() => {
@@ -2680,6 +2709,9 @@ const selectConversation = async (conversation) => {
   // 加载聊天记录
   await loadChatHistory(conversation.id, 1);
   await loadContextUsage();
+  await loadChatPlan(conversation.id);
+  // 切会话后待办清单默认展开
+  todosCollapsed.value = false;
 
   // 等待DOM更新后滚动到底部
   nextTick(() => {
@@ -2773,6 +2805,24 @@ const loadChatHistory = async (chatId, page) => {
     message.error("加载聊天记录失败: " + (error.message || error));
   } finally {
     loadingMessages.value = false;
+  }
+};
+
+// 加载会话官方规划/待办状态：最新计划消息上展示待办进度，切换会话/每轮回复完成后刷新
+const loadChatPlan = async (chatId) => {
+  try {
+    const response = await getChatPlan(chatId);
+    if (response && response.code === 200 && response.data) {
+      chatPlan.value = {
+        currentMode: response.data.currentMode || '',
+        todos: response.data.todos || [],
+      };
+    } else {
+      chatPlan.value = { currentMode: '', todos: [] };
+    }
+  } catch (error) {
+    // 无规划状态或接口异常时静默降级：不打断消息流，仅不展示待办
+    chatPlan.value = { currentMode: '', todos: [] };
   }
 };
 
@@ -2877,18 +2927,18 @@ const retryMessage = async (failed) => {
       contentFileUrls: parseAttachmentList(target).map((f) => f.url).filter(Boolean),
       retryOfId: target.dbId || target.id,
       agentMode: target.agentMode || 0,
-      confirmedPlan: target.confirmedPlan || '',
     });
   } finally {
     retryingMsgId.value = null;
   }
 };
 
-// 计划确认执行：以默认模式发送“开始执行”，并回传计划全文，服务端注入系统提示词严格按计划执行
-const confirmPlanExecute = async (planMsg) => {
+// 计划确认执行：以默认模式发送“开始执行计划”，计划全文已在模型历史中，服务端切回官方 execute 模式按待办推进
+const confirmPlanExecute = async () => {
   if (isSending.value) return;
-  const planText = planMsg.content || '';
-  const content = '请按照已确认的计划开始执行';
+  // 进入执行阶段：界面模式同步切回默认执行，避免下一轮又按计划轮发出
+  agentMode.value = 0;
+  const content = '开始执行计划';
   const userMessage = {
     id: Date.now(),
     conversationId: activeConversationId.value,
@@ -2903,7 +2953,6 @@ const confirmPlanExecute = async (planMsg) => {
     failReason: '',
     retryCount: 0,
     agentMode: 0,
-    confirmedPlan: planText,
   };
   messages.value.push(userMessage);
   await postChatMessage(userMessage, {
@@ -2911,7 +2960,6 @@ const confirmPlanExecute = async (planMsg) => {
     fileNames: [],
     contentFileUrls: [],
     agentMode: 0,
-    confirmedPlan: planText,
   });
 };
 
@@ -2982,7 +3030,7 @@ const postChatMessage = async (userMessage, par) => {
   // 本轮动态挂载参数：调用方（含重试链路）不显式传入时自动取当前内存态（跨消息保留），与后端 4 个不落库字段对齐
   const {
     content, fileNames = [], contentFileUrls = [], retryOfId = 0,
-    agentMode: msgAgentMode = 0, confirmedPlan = '',
+    agentMode: msgAgentMode = 0,
     selectedKmsIds: parKmsIds = selectedKmsIds.value,
     selectedSkillIds: parSkillIds = selectedSkillIds.value,
     selectedMcpIds: parMcpIds = selectedMcpIds.value,
@@ -3024,7 +3072,6 @@ const postChatMessage = async (userMessage, par) => {
         contentFileUrls,
         retryOfId,
         agentMode: msgAgentMode,
-        confirmedPlan,
         selectedKmsIds: parKmsIds,
         selectedSkillIds: parSkillIds,
         selectedMcpIds: parMcpIds,
@@ -3045,7 +3092,6 @@ const postChatMessage = async (userMessage, par) => {
         contentFileUrls: contentFileUrls.join(','),
         retryOfId: retryOfId,
         agentMode: msgAgentMode,
-        confirmedPlan: confirmedPlan,
         selectedKmsIds: parKmsIds,
         selectedSkillIds: parSkillIds,
         selectedMcpIds: parMcpIds,
@@ -3309,6 +3355,16 @@ const handleReasoningChunk = (msg) => {
     }
   });
 };
+// plantodosmsg：模型执行过程中每完成一个 todos_* 工具调用实时推送的最新待办清单（与 GetChatPlan 的 todos 同构），
+// 直接替换会话待办状态，执行轮边做边更新进度；解析失败忽略，轮末 loadChatPlan 兜底
+const handlePlanTodosMsg = (data) => {
+  try {
+    const todos = JSON.parse(data);
+    if (Array.isArray(todos)) {
+      chatPlan.value.todos = todos;
+    }
+  } catch (e) { /* 忽略无法解析的待办推送 */ }
+};
 
 // 解析单个 SSE 帧（以空行分隔）：返回 { event, data }，data 可能多行（后端把换行拆成多条 data:）
 const parseSSEFrame = (frame) => {
@@ -3331,6 +3387,7 @@ const dispatchSSEEvent = ({ event, data }) => {
     case 'processmsg': handleProcessMsg(data); break;
     case 'aIToolsContentMsg': handleToolsChunk(data); break;
     case 'aIReasoningContentMsg': handleReasoningChunk(data); break;
+    case 'plantodosmsg': handlePlanTodosMsg(data); break;
     case 'recommendmsg': handleRecommendMsg(data); break;
   }
 };
@@ -3341,7 +3398,7 @@ const dispatchSSEEvent = ({ event, data }) => {
  */
 const sendViaSSE = async (snowflakeId, par, signal) => {
   const {
-    content, fileNames = [], contentFileUrls = [], retryOfId = 0, agentMode = 0, confirmedPlan = '',
+    content, fileNames = [], contentFileUrls = [], retryOfId = 0, agentMode = 0,
     selectedKmsIds = [], selectedSkillIds = [], selectedMcpIds = [],
     excludeDefaultKmss = false, excludeDefaultSkills = false,
   } = par;
@@ -3363,7 +3420,6 @@ const sendViaSSE = async (snowflakeId, par, signal) => {
       contentFileUrls: contentFileUrls.join(','),
       retryOfId,
       agentMode,
-      confirmedPlan,
       selectedKmsIds,
       selectedSkillIds,
       selectedMcpIds,
@@ -3503,6 +3559,8 @@ const finalizeAiReply = (data, userMessage, content, snowflakeId) => {
   }
   // 本轮问答已落库，刷新上下文使用量圆环
   loadContextUsage();
+  // 本轮落库的官方待办同步到最新计划消息上的进度展示
+  loadChatPlan(activeConversationId.value);
 };
 
 var connectionServer=null;
@@ -3534,6 +3592,7 @@ connectionServer.on('aimsg', handleAiChunk)
 connectionServer.on('processmsg', handleProcessMsg)
 connectionServer.on('aIToolsContentMsg', handleToolsChunk)
 connectionServer.on('aIReasoningContentMsg', handleReasoningChunk)
+connectionServer.on('plantodosmsg', handlePlanTodosMsg)
 connectionServer.on('recommendmsg', handleRecommendMsg)
 // 上面这些 on(...) 全部注册完才启动连接，否则抢在注册前到的分片会因为还没有监听者被直接丢掉
 // start 必须 await 到真正连上再返回：服务端推送目标是 SignalR 分组（组名=本次回答的雪花Id），

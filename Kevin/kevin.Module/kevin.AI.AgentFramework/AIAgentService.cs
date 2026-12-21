@@ -35,8 +35,8 @@ namespace kevin.AI.AgentFramework
         /// <param name="OtherContents">其他内容：用来存放一些需要传递给代理的内容 比如文件内容 互联网信息等</param>
         /// <param name="cancellationToken"></param>
         /// <returns></returns>
-        public Task<(AIAgent, string, TokenConsumptionInfo)> CreateOpenAIAgentAndSendMSG(AISetting aISetting, ChatClientAgentOptions chatClientAgentOptions, ChatMessage messages, CancellationToken cancellationToken = default)
-            => CreateOpenAIAgentAndSendMSG(aISetting, chatClientAgentOptions, new[] { messages }, cancellationToken);
+        public Task<(AIAgent, AgentSession?, IReadOnlyList<TodoItem>?, string, TokenConsumptionInfo)> CreateOpenAIAgentAndSendMSG(AISetting aISetting, ChatClientAgentOptions chatClientAgentOptions, ChatMessage messages, string? sessionJson = null, string? targetMode = null, bool withSession = false, CancellationToken cancellationToken = default)
+            => CreateOpenAIAgentAndSendMSG(aISetting, chatClientAgentOptions, new[] { messages }, sessionJson, targetMode, withSession, cancellationToken);
 
         /// <summary>
         /// 创建代理并发送消息（多消息重载）：支持 OpenAI function calling 续轮，把调用方回传的工具结果作为本轮输入
@@ -46,7 +46,7 @@ namespace kevin.AI.AgentFramework
         /// <param name="messages">本轮发送给模型的消息集合：普通提问为单条 user 消息，工具续轮为工具结果（tool）消息</param>
         /// <param name="cancellationToken"></param>
         /// <returns></returns>
-        public async Task<(AIAgent, string, TokenConsumptionInfo)> CreateOpenAIAgentAndSendMSG(AISetting aISetting, ChatClientAgentOptions chatClientAgentOptions, IEnumerable<ChatMessage> messages, CancellationToken cancellationToken = default)
+        public async Task<(AIAgent, AgentSession?, IReadOnlyList<TodoItem>?, string, TokenConsumptionInfo)> CreateOpenAIAgentAndSendMSG(AISetting aISetting, ChatClientAgentOptions chatClientAgentOptions, IEnumerable<ChatMessage> messages, string? sessionJson = null, string? targetMode = null, bool withSession = false, CancellationToken cancellationToken = default)
         {
 
             cancellationToken.ThrowIfCancellationRequested();//是否已经中止，若已请求取消则抛出异常
@@ -70,7 +70,10 @@ namespace kevin.AI.AgentFramework
             #region AI技能
             if (!aISetting.IsAISkills)
             {
-                chatClientAgentOptions.AIContextProviders = default;
+                // 只清技能类上下文提供器：官方规划/待办提供器（TodoProvider/AgentModeProvider）与技能开关无关，必须保留
+                chatClientAgentOptions.AIContextProviders = chatClientAgentOptions.AIContextProviders?
+                    .Where(p => p is TodoProvider or AgentModeProvider)
+                    .ToList();
             }
             #endregion
 
@@ -81,6 +84,12 @@ namespace kevin.AI.AgentFramework
                 maxRetries = Math.Max(maxRetries, aISetting.FallbackModels.Count);
             }
             var retries = 1;
+            // 官方规划/待办会话状态：withSession 时本轮使用可持久化会话（跨轮恢复规划/待办），否则保持无状态临时会话（预热/推荐等元任务）
+            AgentSession? session = null;
+            IReadOnlyList<TodoItem>? todos = null;
+            string? sessionSnapshotJson = null;
+            // 官方待办提供器：流式过程中 todos_* 工具调用完成后实时读待办推给前端，轮末仍整份带出落库
+            var todoProvider = chatClientAgentOptions.AIContextProviders?.OfType<TodoProvider>().FirstOrDefault();
         aiRun:
             aISetting.AttemptCount = retries;
             // 工具调用收集器：收集本轮全部调用（外部+自带），每次模型尝试（含失败重试/切换模型）都重置，避免上一轮残留混入本轮回传。
@@ -121,13 +130,63 @@ namespace kevin.AI.AgentFramework
             var tokenConsumptionInfo = new TokenConsumptionInfo();
             var resultText = string.Empty;
 
+            // 会话恢复/新建 + 模式切换：
+            // 首次尝试从 sessionJson 恢复（空则新建）并按 targetMode 切换官方工作模式；重试（retries>1）从快照回滚 StateBag，
+            // 避免上一次尝试中模型调用 todos_*/mode_* 工具产生的变更叠加到重试轮
+            if (withSession && retries == 1)
+            {
+                if (!string.IsNullOrWhiteSpace(sessionJson))
+                {
+                    try
+                    {
+                        session = await aiAgent.DeserializeSessionAsync(System.Text.Json.JsonSerializer.Deserialize<JsonElement>(sessionJson));
+                    }
+                    catch (Exception ex)
+                    {
+                        // 脏数据/版本不兼容的旧 Session JSON 只影响规划状态恢复，不能打断对话：按新会话处理
+                        Ailogger?.LogWarning("会话规划状态反序列化失败（按新会话处理）：{Message}", ex.Message);
+                        session = null;
+                    }
+                }
+                session ??= await aiAgent.CreateSessionAsync();
+                if (!string.IsNullOrWhiteSpace(targetMode))
+                {
+                    var modeProvider = chatClientAgentOptions.AIContextProviders?.OfType<AgentModeProvider>().FirstOrDefault();
+                    if (modeProvider != null)
+                    {
+                        // 应用侧切换：官方会在本轮 Run 时向模型注入一次性模式变更通知
+                        await modeProvider.SetModeAsync(session, targetMode);
+                    }
+                }
+                try
+                {
+                    // 快照（含模式切换后的状态）：重试时回滚到本轮尝试前
+                    sessionSnapshotJson = (await aiAgent.SerializeSessionAsync(session)).GetRawText();
+                }
+                catch (Exception ex)
+                {
+                    Ailogger?.LogWarning("会话规划状态快照失败（重试将不复原）：{Message}", ex.Message);
+                }
+            }
+            else if (retries > 1 && session != null && sessionSnapshotJson != null)
+            {
+                try
+                {
+                    session = await aiAgent.DeserializeSessionAsync(System.Text.Json.JsonSerializer.Deserialize<JsonElement>(sessionSnapshotJson));
+                }
+                catch (Exception ex)
+                {
+                    Ailogger?.LogWarning("重试恢复会话规划状态失败（按当前状态继续）：{Message}", ex.Message);
+                }
+            }
+
             try
             {
                 if (aISetting.IsStreame)
                 {
                     if (aISetting.StreameCallback != default)
                     {
-                        await foreach (var update in aiAgent.RunStreamingAsync(turnMessages, cancellationToken: cancellationToken))
+                        await foreach (var update in aiAgent.RunStreamingAsync(turnMessages, session: session, cancellationToken: cancellationToken))
                         {
                             if (update != default)
                             {
@@ -161,6 +220,23 @@ namespace kevin.AI.AgentFramework
                                                     if (funcResult.CallId != default)
                                                     {
                                                         completedToolCallIds.Add(funcResult.CallId);
+                                                    }
+                                                    // 待办工具调用完成：实时读会话待办推送前端，执行轮边做边展示进度
+                                                    if (funcResult.CallId != default
+                                                        && collectedToolCalls.TryGetValue(funcResult.CallId, out var todoCall)
+                                                        && todoCall.Name.StartsWith("todos_", StringComparison.Ordinal)
+                                                        && aISetting.PlanTodosStreameCallback != default
+                                                        && session != null && todoProvider != null)
+                                                    {
+                                                        try
+                                                        {
+                                                            var liveTodos = await todoProvider.GetAllTodosAsync(session);
+                                                            await aISetting.PlanTodosStreameCallback.Invoke(liveTodos ?? Array.Empty<TodoItem>());
+                                                        }
+                                                        catch (Exception ex)
+                                                        {
+                                                            Ailogger?.LogWarning("实时推送会话待办失败：{Message}", ex.Message);
+                                                        }
                                                     }
                                                     break;
 
@@ -198,7 +274,7 @@ namespace kevin.AI.AgentFramework
                 }
                 else
                 {
-                    reslut = await aiAgent.RunAsync(turnMessages, cancellationToken: cancellationToken);
+                    reslut = await aiAgent.RunAsync(turnMessages, session: session, cancellationToken: cancellationToken);
 
                     resultText = reslut.Text;
                     if (reslut.Usage != default)
@@ -280,6 +356,21 @@ namespace kevin.AI.AgentFramework
                         HttpClientAutoInterceptor.StopInterception();
                     }
                     Ailogger?.LogWarning("模型调用已被客户端中止，模型：{Model}，第{Retries}次尝试。", aISetting.AIDefaultModel, retries);
+                    // 中止快照：throw 前把当前会话状态（Session JSON + 最新待办）经回调带出，
+                    // 调用方落库后下一轮可恢复已建待办与完成进度（执行到一半的任务不丢）
+                    if (aISetting.PlanAbortSessionCallback != default && withSession && session != null && todoProvider != null)
+                    {
+                        try
+                        {
+                            var abortSessionJson = (await aiAgent.SerializeSessionAsync(session)).GetRawText();
+                            var abortTodos = await todoProvider.GetAllTodosAsync(session);
+                            await aISetting.PlanAbortSessionCallback.Invoke(abortSessionJson, abortTodos ?? Array.Empty<TodoItem>());
+                        }
+                        catch (Exception abortEx)
+                        {
+                            Ailogger?.LogWarning("中止时带出会话状态失败：{Message}", abortEx.Message);
+                        }
+                    }
                     throw;
                 }
                 Ailogger?.LogError(ex, "模型调用失败，模型：{Model}，第{Retries}次尝试。", aISetting.AIDefaultModel, retries);
@@ -331,7 +422,23 @@ namespace kevin.AI.AgentFramework
                 HttpClientAutoInterceptor.StopInterception();
             }
 
-            return (aiAgent, resultText, tokenConsumptionInfo);
+            // 会话待办带出：withSession 且挂载了 TodoProvider 时读结构化待办供调用方落库（明细表），读取失败只影响待办展示不影响本轮结果
+            if (session != null)
+            {
+                if (todoProvider != null)
+                {
+                    try
+                    {
+                        todos = await todoProvider.GetAllTodosAsync(session);
+                    }
+                    catch (Exception ex)
+                    {
+                        Ailogger?.LogWarning("读取会话待办失败：{Message}", ex.Message);
+                    }
+                }
+            }
+
+            return (aiAgent, session, todos, resultText, tokenConsumptionInfo);
         }
 
         /// <summary>

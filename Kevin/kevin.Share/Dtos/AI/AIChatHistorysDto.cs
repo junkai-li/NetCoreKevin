@@ -166,18 +166,11 @@ namespace kevin.Domain.Share.Dtos.AI
         public string? ToolModeFunctionName { get; set; }
 
         /// <summary>
-        /// 会话工作模式（<see cref="AIChatWorkModeEnums"/>）：0.默认执行 1.计划（先出计划待确认） 2.仅问答（不执行）。
+        /// 会话工作模式：0.默认执行（官方 execute 模式） 1.计划（官方 plan 模式，先出计划待确认）。
         /// <para>会话级、仅作为本轮入参使用，不落库。</para>
         /// </summary>
-        [Description("会话工作模式 0.默认执行 1.计划 2.仅问答")]
-        public int AgentMode { get; set; } = (int)AIChatWorkModeEnums.Default;
-
-        /// <summary>
-        /// 已确认的执行计划（计划模式下用户点"开始执行"时回传）：非空时注入系统提示词，执行严格以该计划为依据。
-        /// <para>仅作为本轮入参使用，不落库。</para>
-        /// </summary>
-        [Description("已确认的执行计划")]
-        public string? ConfirmedPlan { get; set; }
+        [Description("会话工作模式 0.默认执行 1.计划")]
+        public int AgentMode { get; set; }
 
         /// <summary>
         /// 本轮追加挂载的知识库 Id 列表（字符串数字，非法忽略）：发送时临时叠加知识库检索工具，仅本轮生效，

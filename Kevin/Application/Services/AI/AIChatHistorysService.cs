@@ -70,6 +70,9 @@ namespace kevin.Application.Services.AI
         /// <summary>用户 AI 上下文服务：把个人中心的身份设定/用户偏好注入系统提示词</summary>
         private readonly IUserAIContextService _userAIContextService;
 
+        /// <summary>会话规划服务：官方规划/待办状态的落库、模式切换与待办查询</summary>
+        private readonly IAIChatPlanService _aIChatPlanService;
+
         public AIChatHistorysService(IHttpContextAccessor _httpContextAccessor, IAIChatHistorysRp _aIChatHistorysRp,
             IAIAgentService _aIAgentService, IAIModelsService _aIModelsService, IAIPromptsService _aIPromptsService,
             IAIChatsService _aIChatsService, IAIAppsService _aIAppsService, IKevinAIChatMessageStore _kevinAIChatMessageStore,
@@ -77,7 +80,7 @@ namespace kevin.Application.Services.AI
             IHttpClientFactory _httpClientFactory, IAIChatHistorysBindLogService _aIChatHistorysBindLogService,
             IAIChatMessageStoreCompactionService _aIChatMessageStoreCompactionService, IAIShareInfoService aIShareInfoService, IAIInputOutputSafetyService aIInputOutputSafetyService,
             IModalityContentBuilder modalityContentBuilder, IHubContext<ChatRoomHub> _chatRoomHub, IAITokenQuotaService aITokenQuotaService,
-            IUserAIContextService userAIContextService
+            IUserAIContextService userAIContextService, IAIChatPlanService aIChatPlanService
             ) : base(_httpContextAccessor)
         {
             this.aIChatHistorysRp = _aIChatHistorysRp;
@@ -96,6 +99,7 @@ namespace kevin.Application.Services.AI
             this._modalityContentBuilder = modalityContentBuilder;
             this._aITokenQuotaService = aITokenQuotaService;
             this._userAIContextService = userAIContextService;
+            this._aIChatPlanService = aIChatPlanService;
         }
 
         /// <summary>
@@ -407,15 +411,9 @@ namespace kevin.Application.Services.AI
             {
                 throw new UserFriendlyException("智能体权限不足，无法使用");
             }
-            // 仅问答模式：先按原始配置收集能力清单（下面会关闭执行开关，模型看不到挂载工具，只能靠清单文本了解自己的工具箱）
-            string? askCapabilityList = null;
-            if (par.AgentMode == (int)AIChatWorkModeEnums.Ask)
-            {
-                askCapabilityList = await aIAppsService.BuildAskCapabilityListAsync(aiapp, cancellationToken);
-            }
-            // 会话工作模式：计划（计划轮）与仅问答只保留知识库检索，关闭全部执行类能力（工具/技能/MCP/记忆/文生图）；
-            // 确认执行轮（AgentMode 默认 + ConfirmedPlan）与普通默认轮保持全部能力，不进入此分支
-            if (par.AgentMode != (int)AIChatWorkModeEnums.Default)
+            // 计划轮（AgentMode=1）：模型处于官方 plan 模式，只做规划不执行——关闭执行类能力（工具/技能/MCP/记忆/文生图），
+            // 保留知识库检索与官方 todos/mode 工具；执行轮（AgentMode=0）与普通轮保持全部能力
+            if (par.AgentMode == 1)
             {
                 aiapp.IsAITools = false;
                 aiapp.IsSkill = false;
@@ -489,6 +487,17 @@ namespace kevin.Application.Services.AI
             AISetting? aiSetting = default;
             // 本轮处理耗时起点：覆盖系统提示词构建、文件/联网/RAG、模型调用，回答完成时结算为秒数
             var turnStart = DateTime.UtcNow;
+            // 官方规划/待办轮内状态：提升到 try 外，客户端主动暂停（停止按钮）时也要把模型已完成规划的待办落库，
+            // 否则暂停后前端待办面板消失、刷新后从库恢复不出来、下一轮“继续执行”也接不上计划
+            AIAgent? runAgent = null;
+            AgentSession? runSession = null;
+            IReadOnlyList<TodoItem>? runTodos = null;
+            string? planCurrentMode = null;
+            // 模型已输出文本累积：客户端主动暂停时随失败记录落库，刷新后仍能看到执行到一半的成果
+            string? partialReplyText = null;
+            // 中止快照：框架层在抛出取消异常前经回调带出的会话状态（Session JSON + 最新待办），catch 收尾时落库恢复
+            string? abortSessionJson = null;
+            IReadOnlyList<TodoItem>? abortTodos = null;
             try
             {
                 string systemPrompt = SystemPrompt.SystemPromptText;
@@ -496,23 +505,7 @@ namespace kevin.Application.Services.AI
                 var userContextPrompt = await _userAIContextService.BuildUserContextPromptAsync(CurrentUser.UserId);
                 if (!string.IsNullOrWhiteSpace(userContextPrompt)) systemPrompt += "\n" + userContextPrompt;
                 systemPrompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
-                // 会话工作模式：仅问答/计划轮注入模式协议提示词；确认执行轮注入已确认计划（执行严格以计划为依据）
-                if (par.AgentMode == (int)AIChatWorkModeEnums.Ask)
-                {
-                    systemPrompt += "\n" + SystemPrompt.AskPromptText;
-                    if (!string.IsNullOrWhiteSpace(askCapabilityList))
-                    {
-                        systemPrompt += "\n" + SystemPrompt.AskCapabilityListHeader + "\n" + askCapabilityList;
-                    }
-                }
-                else if (par.AgentMode == (int)AIChatWorkModeEnums.Plan)
-                {
-                    systemPrompt += "\n" + SystemPrompt.PlanPromptText;
-                }
-                if (!string.IsNullOrWhiteSpace(par.ConfirmedPlan))
-                {
-                    systemPrompt += "\n" + SystemPrompt.ConfirmedPlanHeader + "\n" + par.ConfirmedPlan;
-                }
+                // 官方规划/待办：plan/execute 模式由 AgentModeProvider 每轮注入说明、todos 清单由 TodoProvider 注入，不在这里拼模式提示词
                 await _aIChatHistorysBindLogService.AddEdit(new TAIChatHistorysBindLog() { AIChatHistorysId = addAi.Id, LogContent = systemPrompt, LogType = AIChatHistorysBindLogEnums.SystemPrompt });
                 List<string> OtherContents = new List<string>();
 
@@ -606,6 +599,8 @@ namespace kevin.Application.Services.AI
                 {
                     recommendTask = GenerateRecommendedQuestionsAsync(aiapp, aIPrompts, aIModels, systemPrompt, par, add.Content ?? "", cancellationToken);
                 }
+                // 批次快照：轮开始查一次库内待办（含批次），实时推送回调据此为新增待办分配批次（与轮末落库同一规则）
+                var planTodoSnapshot = await _aIChatPlanService.GetTodoRowsAsync(add.AIChatsId);
                 switch (aIModels.AIType)
                 {
                     case Domain.Share.Enums.AIType.OpenAI:
@@ -633,6 +628,8 @@ namespace kevin.Application.Services.AI
                             StreameCallback = async (msg) =>
                             {
                                 await output.WriteAsync("aimsg", msg);
+                                // 同步累积模型已输出文本（与正常落库同上限）：客户端主动暂停时随失败记录落库
+                                partialReplyText = CharLimits.AppendWithCap(partialReplyText, msg, CharLimits.AnswerContent);
                             },
                             ToolStreameCallback = async (msg) =>
                             {
@@ -654,23 +651,52 @@ namespace kevin.Application.Services.AI
                                     await output.WriteAsync("aIReasoningContentMsg", reasoningLog);
                                 }
                             },
+                            // 待办实时推送：模型每完成一个 todos_* 工具调用即推送最新清单（与 GetChatPlan 的 todos 同构），
+                            // 执行轮边做边更新前端进度；推送失败只影响实时展示，轮末 loadChatPlan 仍会刷新最终状态
+                            PlanTodosStreameCallback = async (todos) =>
+                            {
+                                var assigned = AIChatPlanService.AssignTodoBatchIds(todos, planTodoSnapshot);
+                                var todoJson = System.Text.Json.JsonSerializer.Serialize(assigned.Select(a => new
+                                {
+                                    todoId = a.Item.Id,
+                                    title = a.Item.Title ?? "",
+                                    description = a.Item.Description,
+                                    isComplete = a.Item.IsComplete,
+                                    batchId = a.BatchId
+                                }));
+                                await output.WriteAsync("plantodosmsg", todoJson);
+                            },
+                            // 中止快照：框架层 throw 取消异常前回调一次，缓存会话状态供 catch 收尾落库（跨轮恢复执行到一半的任务）
+                            PlanAbortSessionCallback = async (sessionJson, todos) =>
+                            {
+                                abortSessionJson = sessionJson;
+                                abortTodos = todos;
+                                await Task.CompletedTask;
+                            },
                         };
                         // 工具续轮：调用方回传了工具结果时，本轮模型输入用工具结果消息替代普通用户消息（assistant 调用帧已随上一轮回复入库）
                         var turnMessages = BuildTurnMessages(par, mgs, aiapp.ContentLengthLimit);
-                        var reslut = (await aIAgentService.CreateOpenAIAgentAndSendMSG(aiSetting, chatAgOs, turnMessages, cancellationToken: cancellationToken));
-                        var reslutAiCheck = await _aIInputOutputSafetyService.CheckAIOutput(reslut.Item2);
+                        // 官方规划/待办会话状态：从库恢复 Session JSON；计划轮切 plan、计划确认轮切回 execute（框架层 Run 前写入 session）
+                        string? planSessionJson;
+                        (planSessionJson, planCurrentMode) = await _aIChatPlanService.GetPlanStateAsync(add.AIChatsId);
+                        var targetMode = par.AgentMode == 1 ? "plan"
+                            : (par.AgentMode == 0 && planCurrentMode == "plan" ? "execute" : null);
+                        string runText;
+                        TokenConsumptionInfo? runToken;
+                        (runAgent, runSession, runTodos, runText, runToken) = await aIAgentService.CreateOpenAIAgentAndSendMSG(aiSetting, chatAgOs, turnMessages, planSessionJson, targetMode, withSession: true, cancellationToken: cancellationToken);
+                        var reslutAiCheck = await _aIInputOutputSafetyService.CheckAIOutput(runText);
                         if (!reslutAiCheck.Item1)
                         {
                             throw new UserFriendlyException($"AI输出内容非法：{reslutAiCheck.Item2?.SafetyMessage}");
                         }
-                        addAi.Content = CharLimits.ShrinkForDb(reslut.Item2, CharLimits.AnswerContent);
-                        if (reslut.Item3 != default)
+                        addAi.Content = CharLimits.ShrinkForDb(runText, CharLimits.AnswerContent);
+                        if (runToken != default)
                         {
-                            addAi.CachedInputTokenCount = reslut.Item3.CachedInputTokenCount;
-                            addAi.InputTokenCount = reslut.Item3.InputTokenCount;
-                            addAi.OutputTokenCount = reslut.Item3.OutputTokenCount;
-                            addAi.TotalTokenCount = reslut.Item3.TotalTokenCount;
-                            addAi.ReasoningTokenCount = reslut.Item3.ReasoningTokenCount;
+                            addAi.CachedInputTokenCount = runToken.CachedInputTokenCount;
+                            addAi.InputTokenCount = runToken.InputTokenCount;
+                            addAi.OutputTokenCount = runToken.OutputTokenCount;
+                            addAi.TotalTokenCount = runToken.TotalTokenCount;
+                            addAi.ReasoningTokenCount = runToken.ReasoningTokenCount;
                         }
                         // 模型层的异常已经被转成“❌ 友好文案”当正文返回，HTTP 仍是 200，
                         // 只能靠 AISetting.LastError 区分“真回复”与“报错文案”，否则这条记录会被当成成功、永远出不来重试按钮
@@ -678,6 +704,21 @@ namespace kevin.Application.Services.AI
                         addAi.FailReason = sendFail ? BuildFailReason(aiSetting.LastError!, aiSetting, add.RetryCount) : null;
                         SetSendStatus(add, addAi, sendFail, addAi.FailReason);
                         addAi.DurationSeconds = Math.Round((DateTime.UtcNow - turnStart).TotalSeconds, 1);
+                        // 会话规划状态写回：官方序列化整份 Session + 结构化待办落明细表；
+                        // 模型异常轮同样写回：模型异常≠状态损坏，已建待办与完成进度仍是真实成果，下一轮从快照接续
+                        if (runAgent != null && runSession != null)
+                        {
+                            try
+                            {
+                                var serializedSession = await runAgent.SerializeSessionAsync(runSession);
+                                await _aIChatPlanService.SaveAsync(add.AIChatsId, serializedSession.GetRawText(), targetMode ?? planCurrentMode, runTodos ?? []);
+                            }
+                            catch (Exception planEx)
+                            {
+                                // 规划状态落库失败只影响待办跨轮恢复与展示，不影响本轮回答
+                                LogHelper.logger.Warn("会话规划状态落库失败（不影响本轮回答）：" + planEx.Message);
+                            }
+                        }
                         break;
                 }
             }
@@ -695,6 +736,25 @@ namespace kevin.Application.Services.AI
                 var failReason = BuildFailReason(ex, aiSetting, add.RetryCount);
                 await output.WriteAsync("processmsg", "发送失败，可点红色按钮重试");
                 SetSendStatus(add, addAi, true, failReason);
+                // 客户端主动暂停（停止按钮）不是模型失败：框架层已在中止前经回调带出会话快照，
+                // 落库后前端刷新能恢复待办与执行进度，下一轮“继续执行”也能从 Session 接上计划
+                if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested && !string.IsNullOrEmpty(abortSessionJson))
+                {
+                    try
+                    {
+                        await _aIChatPlanService.SaveAsync(add.AIChatsId, abortSessionJson, planCurrentMode ?? "execute", abortTodos ?? []);
+                    }
+                    catch (Exception planEx)
+                    {
+                        // 暂停落库失败只影响待办恢复展示，不覆盖暂停本身的失败收尾
+                        LogHelper.logger.Warn("暂停轮规划状态落库失败（不影响暂停收尾）：" + planEx.Message);
+                    }
+                }
+                // 模型已输出的半截文本随失败记录落库：刷新后能回看到执行到一半的成果（重试后整轮重跑覆盖）
+                if (!string.IsNullOrEmpty(partialReplyText))
+                {
+                    addAi.Content = CharLimits.ShrinkForDb(partialReplyText, CharLimits.AnswerContent);
+                }
                 addAi.DurationSeconds = Math.Round((DateTime.UtcNow - turnStart).TotalSeconds, 1);
                 aIChatHistorysRp.Add(addAi);
                 // 这里不能用 cancellationToken：客户端中止进来时它已被置位，用它写库会直接抛回异常
@@ -1236,7 +1296,7 @@ namespace kevin.Application.Services.AI
                 };
                 var result = await agentService.CreateOpenAIAgentAndSendMSG(recommendSetting, recommendOptions,
                     new ChatMessage(ChatRole.User, BuildRecommendedQuestionsPrompt(ask)), cancellationToken: cancellationToken);
-                return ExtractRecommendedQuestionsJson(result.Item2);
+                return ExtractRecommendedQuestionsJson(result.Item4);
             }
             catch (Exception ex)
             {
