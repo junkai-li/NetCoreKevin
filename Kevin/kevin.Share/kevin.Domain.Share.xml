@@ -1514,6 +1514,21 @@
             新密码
             </summary>
         </member>
+        <member name="T:kevin.Domain.Share.Dtos.User.dtoMyAIProfile">
+            <summary>
+            当前登录用户 AI 偏好与身份设定
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.User.dtoMyAIProfile.AIIdentity">
+            <summary>
+            AI 身份设定：告诉 AI 你是谁（职业、角色、工作背景等）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.User.dtoMyAIProfile.AIPreference">
+            <summary>
+            AI 用户偏好：希望 AI 始终遵循的偏好与规则（回答语言、风格、格式等）
+            </summary>
+        </member>
         <member name="P:kevin.Domain.Share.Dtos.User.dtoUser.Id">
             <summary>
             Id
@@ -1657,6 +1672,16 @@
         <member name="P:kevin.Domain.Share.Dtos.User.dtoUserInfo.QQ">
             <summary>
             QQ
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.User.dtoUserInfo.AIIdentity">
+            <summary>
+            AI 身份设定：告诉 AI 你是谁（职业、角色、工作背景等）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.User.dtoUserInfo.AIPreference">
+            <summary>
+            AI 用户偏好：希望 AI 始终遵循的偏好与规则（回答语言、风格、格式等）
             </summary>
         </member>
         <member name="P:kevin.Domain.Share.Dtos.User.dtoUserPar.PositionId">

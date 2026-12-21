@@ -934,6 +934,13 @@
             <param name="cancellationToken">cancellationToken</param>
             <returns></returns>
         </member>
+        <member name="M:Kevin.Web.Basics.Controllers.UserController.UpdateMyAIProfile(kevin.Domain.Share.Dtos.User.dtoMyAIProfile)">
+            <summary>
+            更新我的AI偏好与身份设定
+            </summary>
+            <param name="data"></param>
+            <returns></returns>
+        </member>
         <member name="M:Kevin.Web.Basics.Controllers.UserController.DeleteUser(System.Int64)">
             <summary>
             删除用户信息 

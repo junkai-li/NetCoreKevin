@@ -39,11 +39,13 @@ namespace kevin.Application.Services.AI.Tools
         private readonly IAIPromptsRp _aIPromptsRp;
         private readonly IAIShareInfoService _aIShareInfoService;
         private readonly IAITaskConfigRp _aITaskConfigRp;
+        /// <summary>用户 AI 上下文服务：把个人中心的身份设定/用户偏好注入定时任务系统提示词</summary>
+        private readonly IUserAIContextService _userAIContextService;
         private IDistributedLockProvider distLock { get; set; }
 
         public KevinAITasksService(IHttpContextAccessor _httpContextAccessor, IRecurringJobManager recurringJobManager, IBackgroundJobClient backgroundJobClient, JobStorage jobStorage, IMessageService messageService,
             IAIAgentService aIAgentService, IAIModelsRp aIModelsRp, IAIPromptsRp aIPromptsRp, IAIChatsRp aIChatsRp, IServiceProvider serviceProvider,
-            IDistributedLockProvider distLock, IAIShareInfoService aIShareInfoService, IAITaskConfigRp aITaskConfigRp) : base(_httpContextAccessor)
+            IDistributedLockProvider distLock, IAIShareInfoService aIShareInfoService, IAITaskConfigRp aITaskConfigRp, IUserAIContextService userAIContextService) : base(_httpContextAccessor)
         {
             _serviceProvider = serviceProvider;
             _recurringJobManager = recurringJobManager;
@@ -57,6 +59,7 @@ namespace kevin.Application.Services.AI.Tools
             this.distLock = distLock;
             this._aIShareInfoService = aIShareInfoService;
             this._aITaskConfigRp = aITaskConfigRp;
+            this._userAIContextService = userAIContextService;
         }
 
         /// <summary>
@@ -771,7 +774,11 @@ namespace kevin.Application.Services.AI.Tools
                             }
                             var aIModels = _aIModelsRp.FirstOrDefault(t => t.Id == aiapp.ChatModelID.ToTryInt64(), isDataPer: false, isTenant: false);
                             var aIPrompts = _aIPromptsRp.FirstOrDefault(t => t.Id == aiapp.AIPromptID, isDataPer: false, isTenant: false).MapTo<AIPromptsDto>();
-                            string systemPrompt = SystemPrompt.SystemPromptText + "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
+                            string systemPrompt = SystemPrompt.SystemPromptText;
+                            // 用户 AI 上下文（个人中心的身份设定/用户偏好）：定时任务按任务归属用户注入，无请求上下文仍可读库
+                            var userContextPrompt = await _userAIContextService.BuildUserContextPromptAsync(userId.ToTryInt64());
+                            if (!string.IsNullOrWhiteSpace(userContextPrompt)) systemPrompt += "\n" + userContextPrompt;
+                            systemPrompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
                             var chatAgOs = await _aIAppsService.GetAppAIAgentOptions(aiapp, aIPrompts, systemPrompt, new AIChatHistorysDto
                             {
                                 AIChatsId = SnowflakeIdService.GetNextId(),

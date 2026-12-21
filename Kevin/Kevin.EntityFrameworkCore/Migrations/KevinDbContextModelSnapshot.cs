@@ -5892,6 +5892,18 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnName("id")
                         .HasComment("主键标识ID");
 
+                    b.Property<string>("AIIdentity")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)")
+                        .HasColumnName("a_i_identity")
+                        .HasComment("AI 身份设定");
+
+                    b.Property<string>("AIPreference")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)")
+                        .HasColumnName("a_i_preference")
+                        .HasComment("AI 用户偏好");
+
                     b.Property<DateTime>("CreateTime")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("create_time")

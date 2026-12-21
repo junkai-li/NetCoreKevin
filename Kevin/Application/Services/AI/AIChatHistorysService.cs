@@ -67,13 +67,17 @@ namespace kevin.Application.Services.AI
         /// <summary>用户月度 Token 额度服务：聊天前置校验当月额度是否已用完</summary>
         private readonly IAITokenQuotaService _aITokenQuotaService;
 
+        /// <summary>用户 AI 上下文服务：把个人中心的身份设定/用户偏好注入系统提示词</summary>
+        private readonly IUserAIContextService _userAIContextService;
+
         public AIChatHistorysService(IHttpContextAccessor _httpContextAccessor, IAIChatHistorysRp _aIChatHistorysRp,
             IAIAgentService _aIAgentService, IAIModelsService _aIModelsService, IAIPromptsService _aIPromptsService,
             IAIChatsService _aIChatsService, IAIAppsService _aIAppsService, IKevinAIChatMessageStore _kevinAIChatMessageStore,
             ISignalRMsgService _signalRMsgService,
             IHttpClientFactory _httpClientFactory, IAIChatHistorysBindLogService _aIChatHistorysBindLogService,
             IAIChatMessageStoreCompactionService _aIChatMessageStoreCompactionService, IAIShareInfoService aIShareInfoService, IAIInputOutputSafetyService aIInputOutputSafetyService,
-            IModalityContentBuilder modalityContentBuilder, IHubContext<ChatRoomHub> _chatRoomHub, IAITokenQuotaService aITokenQuotaService
+            IModalityContentBuilder modalityContentBuilder, IHubContext<ChatRoomHub> _chatRoomHub, IAITokenQuotaService aITokenQuotaService,
+            IUserAIContextService userAIContextService
             ) : base(_httpContextAccessor)
         {
             this.aIChatHistorysRp = _aIChatHistorysRp;
@@ -91,6 +95,7 @@ namespace kevin.Application.Services.AI
             this._aIInputOutputSafetyService = aIInputOutputSafetyService;
             this._modalityContentBuilder = modalityContentBuilder;
             this._aITokenQuotaService = aITokenQuotaService;
+            this._userAIContextService = userAIContextService;
         }
 
         /// <summary>
@@ -486,7 +491,11 @@ namespace kevin.Application.Services.AI
             var turnStart = DateTime.UtcNow;
             try
             {
-                string systemPrompt = SystemPrompt.SystemPromptText + "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
+                string systemPrompt = SystemPrompt.SystemPromptText;
+                // 用户 AI 上下文（个人中心的身份设定/用户偏好）：用户级稳定内容，注入 system prompt 不影响跨轮提示词缓存
+                var userContextPrompt = await _userAIContextService.BuildUserContextPromptAsync(CurrentUser.UserId);
+                if (!string.IsNullOrWhiteSpace(userContextPrompt)) systemPrompt += "\n" + userContextPrompt;
+                systemPrompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
                 // 会话工作模式：仅问答/计划轮注入模式协议提示词；确认执行轮注入已确认计划（执行严格以计划为依据）
                 if (par.AgentMode == (int)AIChatWorkModeEnums.Ask)
                 {

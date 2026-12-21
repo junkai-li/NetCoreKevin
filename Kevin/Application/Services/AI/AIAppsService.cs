@@ -61,12 +61,16 @@ namespace kevin.Application.Services.AI
         /// </summary>
         private readonly IAIAgentMemoryService _aIAgentMemoryService;
 
+        /// <summary>用户 AI 上下文服务：把个人中心的身份设定/用户偏好注入子智能体系统提示词</summary>
+        private readonly IUserAIContextService _userAIContextService;
+
         public AIAppsService(IHttpContextAccessor _httpContextAccessor, IAIAppsRp _aIAppsRp,
             IAISkillToolManagementService aISkillToolManagementService, IAISkillToolBindIdService aISkillToolBindIdService, IAIAppsBindIdService aIAppsBindIdService,
             IKevinAIChatMessageStore kevinAIChatMessageStore, IAIAgentToolSkillService aIAgentToolSkillService, IAIModelsService aIModelsService, IAIPromptsService aIPromptsService,
             IAIAgentService aIAgentService, IAIChatMessageStoreRp aIChatMessageStoreRp, IAIChatMessageStoreCompactionRp aIChatMessageStoreCompactionRp,
             IAIChatMessageStoreCompactionService aIChatMessageStoreCompactionService, IPySubprocessScriptRunner pySubprocessScriptRunner,
-            IImageGenToolFactory imageGenToolFactory, IAKnowledgeSearchToolService knowledgeSearchToolService, IAIAgentMemoryService aIAgentMemoryService) : base(_httpContextAccessor)
+            IImageGenToolFactory imageGenToolFactory, IAKnowledgeSearchToolService knowledgeSearchToolService, IAIAgentMemoryService aIAgentMemoryService,
+            IUserAIContextService userAIContextService) : base(_httpContextAccessor)
         {
             this.aIAppsRp = _aIAppsRp;
             this.aISkillToolManagementService = aISkillToolManagementService;
@@ -84,6 +88,7 @@ namespace kevin.Application.Services.AI
             this._imageGenToolFactory = imageGenToolFactory;
             this._knowledgeSearchToolService = knowledgeSearchToolService;
             this._aIAgentMemoryService = aIAgentMemoryService;
+            this._userAIContextService = userAIContextService;
         }
 
         /// <summary>
@@ -566,6 +571,16 @@ namespace kevin.Application.Services.AI
                 chatAgOs.ChatOptions.Tools.AddRange(await _aIAgentToolSkillService.GetMemoryToolsAsync());
             }
             #endregion
+            #region 用户AI偏好工具（平台级：用户说“记住...”时写入个人中心的身份设定/用户偏好，与系统提示词注入的用户上下文配套）
+            {
+                chatAgOs.ChatOptions.Tools ??= new List<AITool>();
+                chatAgOs.ChatOptions.Tools.Add(AIFunctionFactory.Create(_userAIContextService.SaveUserAIPreferenceAsync, new AIFunctionFactoryOptions
+                {
+                    Name = "SaveUserAIPreference",
+                    Description = "仅当用户明确要求长期记住关于自己的身份或偏好（如“记住：…”“以后…”“我希望你总是…”）时调用，写入用户个人资料后所有智能体对话自动生效。type：identity=身份设定（用户是谁、职业/角色/工作背景）——长期稳定，仅在该字段为空时写入一次，已有内容时不要调用本工具，改为引导用户到个人中心修改；preference=用户偏好（回答语言/风格/格式等长期规则）——可追加新规则，调用前先对照系统提示词中已有的用户偏好，语义重复的不要重复记录。仅与当前智能体/当前项目相关的记忆请用 SaveMemory，不要用本工具。content 为精炼后的具体内容（一句话）。"
+                }));
+            }
+            #endregion
             #region 文生图工具（仅在开启 IsImageGeneration 时注入，独立于 IsAITools）
             await TryMountImageGenToolAsync(aiapp, chatAgOs);
             #endregion
@@ -723,7 +738,11 @@ namespace kevin.Application.Services.AI
             }
             var aIModels = await aIModelsService.GetNoPerDetails(aiapp.ChatModelID.ToTryInt64());
             var aIPrompts = await aIPromptsService.GetNoPerDetails(aiapp.AIPromptID);
-            string systemPrompt = SystemPrompt.SystemPromptText + "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
+            string systemPrompt = SystemPrompt.SystemPromptText;
+            // 用户 AI 上下文（个人中心的身份设定/用户偏好）：子智能体与主对话同会话同用户，注入同一份用户级上下文
+            var userContextPrompt = await _userAIContextService.BuildUserContextPromptAsync(CurrentUser?.UserId ?? 0);
+            if (!string.IsNullOrWhiteSpace(userContextPrompt)) systemPrompt += "\n" + userContextPrompt;
+            systemPrompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
             // 记忆管理协议提示词（仅在开启智能体记忆 IsMemory 时注入）
             if (aiapp.IsMemory)
             {
@@ -793,6 +812,16 @@ namespace kevin.Application.Services.AI
             {
                 chatAgOs.ChatOptions.Tools ??= new List<AITool>();
                 chatAgOs.ChatOptions.Tools.AddRange(await _aIAgentToolSkillService.GetMemoryToolsAsync());
+            }
+            #endregion
+            #region 用户AI偏好工具（平台级：用户说“记住...”时写入个人中心的身份设定/用户偏好，与系统提示词注入的用户上下文配套）
+            {
+                chatAgOs.ChatOptions.Tools ??= new List<AITool>();
+                chatAgOs.ChatOptions.Tools.Add(AIFunctionFactory.Create(_userAIContextService.SaveUserAIPreferenceAsync, new AIFunctionFactoryOptions
+                {
+                    Name = "SaveUserAIPreference",
+                    Description = "仅当用户明确要求长期记住关于自己的身份或偏好（如“记住：…”“以后…”“我希望你总是…”）时调用，写入用户个人资料后所有智能体对话自动生效。type：identity=身份设定（用户是谁、职业/角色/工作背景）——长期稳定，仅在该字段为空时写入一次，已有内容时不要调用本工具，改为引导用户到个人中心修改；preference=用户偏好（回答语言/风格/格式等长期规则）——可追加新规则，调用前先对照系统提示词中已有的用户偏好，语义重复的不要重复记录。仅与当前智能体/当前项目相关的记忆请用 SaveMemory，不要用本工具。content 为精炼后的具体内容（一句话）。"
+                }));
             }
             #endregion
             #region 文生图工具（仅在开启 IsImageGeneration 时注入，独立于 IsAITools）

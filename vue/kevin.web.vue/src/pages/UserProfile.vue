@@ -103,6 +103,40 @@
             :stroke-color="progressStrokeColor" trail-color="#f0f0f0" :size="12" class="quota-progress" />
           <div class="quota-tip">额度每月 1 日自动更新，用量按每轮对话的输入 + 输出 Token 累计</div>
         </div>
+
+        <!-- AI 偏好与身份设定 -->
+        <div class="ai-profile-section">
+          <div class="quota-header">
+            <div class="header-title">
+              <RobotOutlined class="title-icon" />
+              <span>AI 偏好与身份设定</span>
+            </div>
+            <span class="quota-month">注入所有智能体对话，让 AI 更懂你</span>
+          </div>
+          <a-form :label-col="{ span: 4 }" :wrapper-col="{ span: 20 }">
+            <a-form-item label="身份设定">
+              <a-textarea
+                v-model:value="aiProfileForm.aiIdentity"
+                :rows="4"
+                :maxlength="2000"
+                show-count
+                placeholder="告诉 AI 你是谁：职业、角色、工作背景等，例如：我是一名后端开发工程师，主要负责订单系统的开发与维护"
+              />
+            </a-form-item>
+            <a-form-item label="用户偏好">
+              <a-textarea
+                v-model:value="aiProfileForm.aiPreference"
+                :rows="4"
+                :maxlength="2000"
+                show-count
+                placeholder="希望 AI 始终遵循的偏好与规则，例如：回答使用中文，代码注释也用中文；回答简洁，直接给结论"
+              />
+            </a-form-item>
+          </a-form>
+          <div class="action-buttons">
+            <a-button type="primary" :loading="aiProfileSaving" @click="handleSaveAIProfile">保存</a-button>
+          </div>
+        </div>
       </div>
     </a-card> 
 
@@ -127,9 +161,9 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue';
-import { UserOutlined, ThunderboltOutlined } from '@ant-design/icons-vue';
+import { UserOutlined, ThunderboltOutlined, RobotOutlined } from '@ant-design/icons-vue';
 import { message } from 'ant-design-vue';
-import { changePassword } from '@/api/userapi';
+import { changePassword, getTokenUser, updateMyAIProfile } from '@/api/userapi';
 import { getMyTokenQuota } from '@/api/ai/aiTokenQuota';
 
 // 用户数据默认结构（后端 dtoUserInfo 等字段可为 null，模板取值前必须兜底）
@@ -196,6 +230,59 @@ const fetchTokenQuota = async () => {
     }
   } catch (error) {
     console.error('获取Token额度失败:', error);
+  }
+};
+
+const aiProfileSaving = ref(false);
+const aiProfileForm = reactive({
+  aiIdentity: '',
+  aiPreference: ''
+});
+
+// 获取当前用户的 AI 偏好与身份设定（GetUser 按 token 缓存 60s，首次进入以接口数据为准）
+const fetchAISetting = async () => {
+  try {
+    const res = await getTokenUser();
+    if (res && res.code === 200 && res.data) {
+      const info = res.data.dtoUserInfo || {};
+      aiProfileForm.aiIdentity = info.aiIdentity || '';
+      aiProfileForm.aiPreference = info.aiPreference || '';
+    }
+  } catch (error) {
+    console.error('获取AI偏好设定失败:', error);
+  }
+};
+
+// 保存 AI 偏好与身份设定
+const handleSaveAIProfile = async () => {
+  try {
+    aiProfileSaving.value = true;
+    const res = await updateMyAIProfile({
+      aiIdentity: aiProfileForm.aiIdentity,
+      aiPreference: aiProfileForm.aiPreference
+    });
+    if (res && res.code === 200) {
+      message.success('AI 偏好与身份设定已保存');
+      // GetUser 有 60s 缓存，保存后直接把新值写回 localStorage，避免回显旧值
+      try {
+        const cached = JSON.parse(localStorage.getItem('user') || 'null');
+        if (cached && typeof cached === 'object') {
+          cached.dtoUserInfo = cached.dtoUserInfo || {};
+          cached.dtoUserInfo.aiIdentity = aiProfileForm.aiIdentity;
+          cached.dtoUserInfo.aiPreference = aiProfileForm.aiPreference;
+          localStorage.setItem('user', JSON.stringify(cached));
+        }
+      } catch (e) {
+        console.error('更新本地用户缓存失败:', e);
+      }
+    } else {
+      message.error(res?.msg || '保存失败');
+    }
+  } catch (error) {
+    console.error('保存AI偏好设定失败:', error);
+    message.error('保存失败: ' + (error.message || '未知错误'));
+  } finally {
+    aiProfileSaving.value = false;
   }
 };
    
@@ -296,6 +383,7 @@ const cancelChangePassword = () => {
 onMounted(() => {
   fetchUserProfile();
   fetchTokenQuota();
+  fetchAISetting();
 });
 </script>
 
@@ -384,6 +472,14 @@ onMounted(() => {
 }
 
 .token-quota-section {
+  margin-top: 24px;
+  padding: 20px;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  background: #fafafa;
+}
+
+.ai-profile-section {
   margin-top: 24px;
   padding: 20px;
   border: 1px solid #f0f0f0;

@@ -191,7 +191,11 @@ namespace kevin.Application.Services.AI
                         AIDefaultModel = aIModels.ModelName,
                         EnableAudioInput = aIModels.AIModelType.HasFlag(Domain.Share.Enums.AIModelType.AudioUnderstanding)
                     });
-                    string systemPrompt = SystemPrompt.SystemPromptText + "\n 智能体提示词规则：\n" + aIPrompts.Prompt; 
+                    string systemPrompt = SystemPrompt.SystemPromptText;
+                    // 用户 AI 上下文（个人中心的身份设定/用户偏好）：预热与真实对话同口径，必须从新作用域解析服务
+                    var userContextPrompt = await provider.GetRequiredService<IUserAIContextService>().BuildUserContextPromptAsync(userId);
+                    if (!string.IsNullOrWhiteSpace(userContextPrompt)) systemPrompt += "\n" + userContextPrompt;
+                    systemPrompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt; 
                     var chatAgOs = await provider.GetRequiredService<IAIAppsService>().GetAppAIAgentOptions(aiapp, aIPrompts, systemPrompt,
                         new AIChatHistorysDto { Id = historyId, AIChatsId = aiChatsId, CreateTime = DateTime.Now });
                     var aiSetting = new AISetting

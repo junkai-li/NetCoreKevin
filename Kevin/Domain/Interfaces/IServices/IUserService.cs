@@ -172,5 +172,12 @@ namespace kevin.Domain.Interfaces.IServices
         /// <returns></returns>
         dtoUserInfo GetUserInfo(long UserId);
 
+        /// <summary>
+        /// 更新当前登录用户的 AI 偏好与身份设定
+        /// </summary>
+        /// <param name="data"></param>
+        /// <returns></returns>
+        Task<bool> UpdateMyAIProfile(dtoMyAIProfile data);
+
     }
 }

@@ -51,3 +51,8 @@ export const getAllUserCount = () => {
 export const switchLoginUser = (userId) => {
   return http.post(`/api/User/SwitchLoginUser?userId=${userId}`);
 };
+
+// 更新当前登录用户的 AI 偏好与身份设定（个人中心）
+export const updateMyAIProfile = (data) => {
+  return http.post('/api/User/UpdateMyAIProfile', data);
+};

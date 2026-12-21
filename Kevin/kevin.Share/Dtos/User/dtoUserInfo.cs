@@ -71,5 +71,21 @@ namespace kevin.Domain.Share.Dtos.User
         /// </summary>
         [StringLength(100)]
         public string? QQ { get; set; }
+
+
+        /// <summary>
+        /// AI 身份设定：告诉 AI 你是谁（职业、角色、工作背景等）
+        /// </summary>
+        [StringLength(2000)]
+        [Description("AI 身份设定")]
+        public string? AIIdentity { get; set; }
+
+
+        /// <summary>
+        /// AI 用户偏好：希望 AI 始终遵循的偏好与规则（回答语言、风格、格式等）
+        /// </summary>
+        [StringLength(2000)]
+        [Description("AI 用户偏好")]
+        public string? AIPreference { get; set; }
     }
 }

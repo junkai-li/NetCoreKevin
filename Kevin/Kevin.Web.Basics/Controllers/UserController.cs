@@ -190,6 +190,19 @@ namespace Kevin.Web.Basics.Controllers
         }
 
         /// <summary>
+        /// 更新我的AI偏好与身份设定
+        /// </summary>
+        /// <param name="data"></param>
+        /// <returns></returns>
+        [HttpPost("UpdateMyAIProfile")]
+        [ActionDescription("更新我的AI偏好与身份设定")]
+        [SkipAuthority]
+        public async Task<bool> UpdateMyAIProfile([FromBody] dtoMyAIProfile data)
+        {
+            return await _userService.UpdateMyAIProfile(data);
+        }
+
+        /// <summary>
         /// 删除用户信息 
         /// </summary>
         /// <param name="Id">Id</param>

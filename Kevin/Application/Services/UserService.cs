@@ -774,6 +774,47 @@ namespace kevin.Application
         }
 
         /// <summary>
+        /// 更新当前登录用户的 AI 偏好与身份设定：只动 TUserInfo 的两个 AI 字段，
+        /// 不影响员工状态、工号等其他用户资料（管理员 EditUser 走的是独立全量编辑链路）。
+        /// 用户还没有 TUserInfo 行时新建（与 EditUserInfo 的新建口径一致）。
+        /// </summary>
+        public async Task<bool> UpdateMyAIProfile(dtoMyAIProfile data)
+        {
+            var userId = CurrentUser?.UserId ?? 0;
+            if (userId <= 0)
+            {
+                throw new UserFriendlyException("未获取到当前登录用户");
+            }
+            // 空串按未填写处理落 null，避免注入提示词时出现空段
+            var identity = string.IsNullOrWhiteSpace(data.AIIdentity) ? null : data.AIIdentity.Trim();
+            var preference = string.IsNullOrWhiteSpace(data.AIPreference) ? null : data.AIPreference.Trim();
+            var info = await userInfoRp.Query().Where(t => t.UserId == userId && t.IsDelete == false).FirstOrDefaultAsync();
+            if (info != null)
+            {
+                info.AIIdentity = identity;
+                info.AIPreference = preference;
+                info.UpdateTime = DateTime.Now;
+                info.UpdateUserId = userId;
+                userInfoRp.Update(info);
+            }
+            else
+            {
+                var addinfo = new TUserInfo
+                {
+                    Id = SnowflakeIdService.GetNextId(),
+                    CreateTime = DateTime.Now,
+                    CreateUserId = userId,
+                    UserId = userId,
+                    AIIdentity = identity,
+                    AIPreference = preference
+                };
+                userInfoRp.Add(addinfo);
+            }
+            userInfoRp.SaveChanges();
+            return true;
+        }
+
+        /// <summary>
         /// 新增编辑用户角色信息 
         /// </summary>
         /// <param name="role">user</param>
