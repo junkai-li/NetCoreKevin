@@ -630,7 +630,7 @@ const handleTaskSave = async () => {
       cron,
       executeTime,
       // AI 上下文快照（AIShareInfoDto JSON）：与后端全局 JSON 约定一致（snake_case + long 字符串），只传绑定智能体ID，后端用智能体配置补全其余上下文
-      taskData: JSON.stringify({ a_i_apps_id: String(m.appId) }),
+      taskData: JSON.stringify({ ai_apps_id: String(m.appId) }),
       content: m.content.trim(),
     };
     const response = m.mode === "add" ? await addTask(payload) : await updateTask(payload);
@@ -753,35 +753,35 @@ onMounted(() => {
   text-align: center;
 }
 
-::deep(.ant-table-thead > tr > th) {
+:deep(.ant-table-thead > tr > th) {
   background: #fafafa;
   color: rgba(0, 0, 0, 0.88);
   border-bottom: 1px solid #f0f0f0;
 }
 
-::deep(.ant-table-tbody > tr:hover > td) {
+:deep(.ant-table-tbody > tr:hover > td) {
   background: rgba(22, 119, 255, 0.04);
 }
 
-::deep(.ant-btn-primary) {
+:deep(.ant-btn-primary) {
   background: var(--accent);
   border-color: var(--accent);
 }
 
 /* ghost 主按钮：全局 buttons.css 用 !important 把背景刷成主题色，与 antd ghost 的主题色文字同色导致文字隐形，这里恢复透明背景+主题色文字 */
-::deep(.ant-btn-background-ghost.ant-btn-primary) {
+:deep(.ant-btn-background-ghost.ant-btn-primary) {
   background: transparent !important;
   border-color: var(--accent) !important;
   color: var(--accent) !important;
 }
 
-::deep(.ant-btn-background-ghost.ant-btn-primary:hover),
-::deep(.ant-btn-background-ghost.ant-btn-primary:focus) {
+:deep(.ant-btn-background-ghost.ant-btn-primary:hover),
+:deep(.ant-btn-background-ghost.ant-btn-primary:focus) {
   background: var(--accent) !important;
   color: #fff !important;
 }
 
-::deep(.ant-btn-primary:hover) {
+:deep(.ant-btn-primary:hover) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
 }

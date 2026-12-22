@@ -916,7 +916,30 @@ namespace kevin.Application.Services.AI.Tools
             AIShareInfoDto taskdata;
             try
             {
-                taskdata = await BuildTaskSnapshotAsync(par.taskData);
+                // 更新时以旧快照为基底，只更新绑定智能体ID，保留 ai_chats_id / ai_chat_historys_id 等执行上下文字段
+                var baseSnapshot = string.IsNullOrWhiteSpace(config.TaskData)
+                    ? new AIShareInfoDto()
+                    : config.TaskData.ToObject<AIShareInfoDto>() ?? new AIShareInfoDto();
+                var incoming = string.IsNullOrWhiteSpace(par.taskData)
+                    ? new AIShareInfoDto()
+                    : par.taskData.ToObject<AIShareInfoDto>() ?? new AIShareInfoDto();
+                if (incoming.AIAppsId <= 0)
+                {
+                    throw new UserFriendlyException("请选择要执行任务的智能体");
+                }
+                if (baseSnapshot.AIAppsId <= 0)
+                {
+                    // 旧快照缺失或无效：用智能体配置补全整个快照
+                    taskdata = await BuildTaskSnapshotAsync(par.taskData);
+                }
+                else
+                {
+                    taskdata = baseSnapshot;
+                    taskdata.AIAppsId = incoming.AIAppsId;
+                    taskdata.TenantId = CurrentUser.TenantId;
+                    taskdata.UserId = CurrentUser.UserId;
+                    taskdata.UserName = CurrentUser.UserName;
+                }
             }
             catch (Exception ex)
             {
