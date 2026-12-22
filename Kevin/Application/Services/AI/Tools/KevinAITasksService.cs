@@ -309,6 +309,15 @@ namespace kevin.Application.Services.AI.Tools
         {
             try
             {
+                var userId = CurrentUser.UserId;
+                if (userId <= 0)
+                {
+                    userId = _aIShareInfoService.GetData().UserId;
+                }
+                if (IsAnyTaskRunning(userId))
+                {
+                    return "添加或更新定时任务失败：您有自动任务正在执行中，请等待执行完成后再操作";
+                }
                 if (content.Contains(name))
                 {
                     return "添加或更新定时任务失败：" + name + content + cronExpression + "，异常信息：cronExpression格式错误";
@@ -318,15 +327,16 @@ namespace kevin.Application.Services.AI.Tools
                 {
                     return "添加或更新定时任务失败：" + name + content + cronExpression + "，异常信息：cronExpression格式错误";
                 }
+               
                 _recurringJobManager.AddOrUpdate<IKevinAITaskService>(
-                         recurringJobId: CurrentUser.UserId + name,      // 唯一的 ID，用于后续修改或删除
-                         (s) => s.RunTask(CurrentUser.UserId.ToString(), name, content, _aIShareInfoService.GetData()),    // 要执行的任务
+                         recurringJobId: userId + name,      // 唯一的 ID，用于后续修改或删除
+                         (s) => s.RunTask(userId.ToString(), name, content, _aIShareInfoService.GetData()),    // 要执行的任务
                          cronExpression, new RecurringJobOptions
                          {
                              TimeZone = TimeZoneInfo.Local,        // 指定时区（默认UTC）
                          }
                      );
-                await UpsertTaskConfigAsync(CurrentUser.UserId, name, "cron", cronExpression, null, content, _aIShareInfoService.GetData());
+                await UpsertTaskConfigAsync(userId, name, "cron", cronExpression, null, content, _aIShareInfoService.GetData());
                 InvalidateRecurringIndexCache();
                 return "添加或更新定时任务成功：" + name + content + cronExpression;
             }
@@ -336,6 +346,26 @@ namespace kevin.Application.Services.AI.Tools
                 return "添加或更新定时任务失败：" + name + content + cronExpression + "，异常信息：" + ex.Message;
             }
 
+        }
+
+        /// <summary>
+        /// 当前用户是否有自动任务正在执行（Hangfire Processing 队列存在该用户的 RunTask 作业）
+        /// </summary>
+        private bool IsAnyTaskRunning(long userId)
+        {
+            var storage = _jobStorage ?? JobStorage.Current;
+            if (storage == null) return false;
+            try
+            {
+                return storage.GetMonitoringApi().ProcessingJobs(0, int.MaxValue)
+                    .Any(t => t.Value?.Job?.Type == typeof(IKevinAITaskService)
+                        && t.Value.Job.Args.FirstOrDefault()?.ToString() == userId.ToString());
+            }
+            catch
+            {
+                // 监控接口异常时放行，避免把写操作卡死
+                return false;
+            }
         }
 
         /// <summary>
@@ -370,6 +400,15 @@ namespace kevin.Application.Services.AI.Tools
         {
             try
             {
+                var userId = CurrentUser.UserId;
+                if (userId <= 0)
+                {
+                    userId = _aIShareInfoService.GetData().UserId;
+                }
+                if (IsAnyTaskRunning(userId))
+                {
+                    return "添加一次性任务失败：您有自动任务正在执行中，请等待执行完成后再操作";
+                }
                 // 解析执行时间字符串，支持多种格式
                 if (string.IsNullOrWhiteSpace(executeTime))
                 {
@@ -389,7 +428,7 @@ namespace kevin.Application.Services.AI.Tools
                 }
                 // 同名一次性任务视为"更新"：先移除旧的未执行任务再创建，与 AddOrUpdateCronTask 的同名覆盖语义保持一致
                 var updateCount = 0;
-                foreach (var job in GetMyOnceJobs(CurrentUser.UserId.ToString(), name))
+                foreach (var job in GetMyOnceJobs(userId.ToString(), name))
                 {
                     if (_backgroundJobClient.Delete(job.Key))
                     {
@@ -398,10 +437,10 @@ namespace kevin.Application.Services.AI.Tools
                 }
                 //使用 Hangfire 延迟作业（Scheduled Job）在指定时间点执行一次，执行完后 Hangfire 自动结束该任务，无需重复也无需移除
                 _backgroundJobClient.Schedule<IKevinAITaskService>(
-                         (s) => s.RunTask(CurrentUser.UserId.ToString(), name, content, _aIShareInfoService.GetData()),    // 要执行的任务
+                         (s) => s.RunTask(userId.ToString(), name, content, _aIShareInfoService.GetData()),    // 要执行的任务
                          parsedTime      // 指定本地时区的执行时间点
                      );
-                await UpsertTaskConfigAsync(CurrentUser.UserId, name, "once", "", parsedTime, content, _aIShareInfoService.GetData());
+                await UpsertTaskConfigAsync(userId, name, "once", "", parsedTime, content, _aIShareInfoService.GetData());
                 var updateMsg = updateCount > 0 ? $"，已覆盖同名旧任务 {updateCount} 个（等同更新执行时间）" : "";
                 return "添加一次性任务成功：" + name + "，执行时间：" + parsedTime.ToString("yyyy-MM-dd HH:mm") + updateMsg + "，该任务将在指定时间点执行一次后自动结束";
             }
@@ -415,6 +454,11 @@ namespace kevin.Application.Services.AI.Tools
         {
             try
             {
+                var userId = CurrentUser.UserId;
+                if (userId <= 0)
+                {
+                    userId = _aIShareInfoService.GetData().UserId;
+                }
                 // 优先使用注入的 JobStorage；若未注入则回退到静态 JobStorage.Current（需确保已初始化）
                 var storage = _jobStorage ?? JobStorage.Current;
                 if (storage == null)
@@ -425,14 +469,14 @@ namespace kevin.Application.Services.AI.Tools
                 var connection = storage.GetConnection();
                 var recurringJobs = connection.GetRecurringJobs(); // 返回 IList<RecurringJobDto>
 
-                var result = recurringJobs.Where(t => t.Id.StartsWith(CurrentUser.UserId.ToString())).Select(r =>
+                var result = recurringJobs.Where(t => t.Id.StartsWith(userId.ToString())).Select(r =>
                 {
                     var next = r.NextExecution?.ToLocalTime().ToString("u") ?? "null";
                     var last = r.LastExecution?.ToLocalTime().ToString("u") ?? "null";
-                    return $"name:{r.Id.Replace(CurrentUser.UserId.ToString(), "")} | Type:周期性任务 | Cron:{r.Cron} | Next:{next} | Last:{last} | TimeZone:{r.TimeZoneId}";
+                    return $"name:{r.Id.Replace(userId.ToString(), "")} | Type:周期性任务 | Cron:{r.Cron} | Next:{next} | Last:{last} | TimeZone:{r.TimeZoneId}";
                 }).ToList();
                 // 查询一次性任务（Scheduled 状态的延迟作业，执行完后会自动结束不再列表中）
-                var onceJobs = GetMyOnceJobs(CurrentUser.UserId.ToString()).Select(t =>
+                var onceJobs = GetMyOnceJobs(userId.ToString()).Select(t =>
                 {
                     var executeAt = t.Value.EnqueueAt.ToLocalTime().ToString("u");
                     var taskName = t.Value.Job.Args.Count > 1 ? t.Value.Job.Args[1]?.ToString() : "";
@@ -452,11 +496,21 @@ namespace kevin.Application.Services.AI.Tools
         {
             try
             {
+                var userId = CurrentUser.UserId;
+                if (userId <= 0)
+                {
+                    userId = _aIShareInfoService.GetData().UserId;
+                }
+
+                if (IsAnyTaskRunning(userId))
+                {
+                    return "移除定时任务失败：您有自动任务正在执行中，请等待执行完成后再操作";
+                }
                 // 1. 移除同名周期性任务（如存在，不存在也不抛异常）
-                _recurringJobManager.RemoveIfExists(CurrentUser.UserId + name);
+                _recurringJobManager.RemoveIfExists(userId + name);
                 // 2. 移除同名未执行的一次性任务（Scheduled 状态延迟作业）
                 var onceRemoved = 0;
-                foreach (var job in GetMyOnceJobs(CurrentUser.UserId.ToString(), name))
+                foreach (var job in GetMyOnceJobs(userId.ToString(), name))
                 {
                     if (_backgroundJobClient.Delete(job.Key))
                     {
@@ -465,7 +519,7 @@ namespace kevin.Application.Services.AI.Tools
                 }
                 var onceMsg = onceRemoved > 0 ? $"，并移除了 {onceRemoved} 个同名未执行的一次性任务" : "";
                 // 3. 软删任务配置（TAITaskConfig 为权威注册表，删除即从管理端列表消失且启动对账不再重建）
-                var config = await GetTaskConfigAsync(CurrentUser.UserId, name);
+                var config = await GetTaskConfigAsync(userId, name);
                 if (config != null)
                 {
                     config.IsDelete = true;
@@ -486,9 +540,14 @@ namespace kevin.Application.Services.AI.Tools
         {
             try
             {
+                var userId = CurrentUser.UserId;
+                if (userId <= 0)
+                {
+                    userId = _aIShareInfoService.GetData().UserId;
+                }
                 var triggered = new List<string>();
                 // 1. 立即触发同名未执行的一次性任务（Scheduled 状态延迟作业，Requeue 后立即执行且不会再在原定时间重复执行）
-                foreach (var job in GetMyOnceJobs(CurrentUser.UserId.ToString(), name))
+                foreach (var job in GetMyOnceJobs(userId.ToString(), name))
                 {
                     if (_backgroundJobClient.Requeue(job.Key))
                     {
@@ -497,7 +556,7 @@ namespace kevin.Application.Services.AI.Tools
                 }
                 // 2. 触发同名周期性任务——先确认作业真实存在再 Trigger：
                 // RecurringJobManager.Trigger 对不存在的 jobId 是空操作且不抛异常，无条件报成功会让"已执行完的一次性任务"也能返回成功（误导用户）
-                var recurringJobId = CurrentUser.UserId + name;
+                var recurringJobId = userId + name;
                 if (GetRecurringIndexCached().ContainsKey(recurringJobId))
                 {
                     _recurringJobManager.Trigger(recurringJobId);
@@ -506,7 +565,7 @@ namespace kevin.Application.Services.AI.Tools
                 if (triggered.Count == 0)
                 {
                     // 无任何作业可触发时给出精确原因，避免"假成功"
-                    var config = await GetTaskConfigAsync(CurrentUser.UserId, name);
+                    var config = await GetTaskConfigAsync(userId, name);
                     if (config != null && config.TaskType == "once" && config.IsPaused)
                     {
                         return "执行任务失败：" + name + "，异常信息：任务处于暂停状态，请先恢复后再执行";
@@ -519,7 +578,7 @@ namespace kevin.Application.Services.AI.Tools
                 }
                 // 3. 手动触发一次性任务成功后：把 ExecuteTime 置为触发时刻（视为已执行归档），
                 // 让任务从管理端列表消失，避免"作业已被消耗但任务还挂在列表里"的幽灵状态误导用户反复点击
-                var triggeredConfig = await GetTaskConfigAsync(CurrentUser.UserId, name);
+                var triggeredConfig = await GetTaskConfigAsync(userId, name);
                 if (triggeredConfig != null && triggeredConfig.TaskType == "once")
                 {
                     // 同样用原子 UPDATE：RunTask 收尾写 LastRunTime 与此处归档写 ExecuteTime 互相都是并发写，
@@ -542,7 +601,12 @@ namespace kevin.Application.Services.AI.Tools
         public async Task<dtoAITaskPage> GetMyTaskPage(dtoAITaskPagePar par)
         {
             // 管理端纯 HTTP 请求用 CurrentUser（AIShareInfoService 仅用于 AI 工具调用场景）
-            if (CurrentUser == null || CurrentUser.UserId <= 0)
+            var userId = CurrentUser?.UserId ?? 0;
+            if (userId <= 0)
+            {
+                userId = _aIShareInfoService.GetData().UserId;
+            }
+            if (userId <= 0)
             {
                 throw new UserFriendlyException("无法获取当前登录用户，请重新登录后再操作自动任务");
             }
@@ -551,7 +615,7 @@ namespace kevin.Application.Services.AI.Tools
             if (par.pageNum <= 0) par.pageNum = 1;
             var now = DateTime.Now;
             var query = _aITaskConfigRp.Query(isDataPer: false, isTenant: false)
-                .Where(t => t.IsDelete == false && t.UserId == CurrentUser.UserId);
+                .Where(t => t.IsDelete == false && t.UserId == userId);
             // 一次性任务执行结束后保留在列表：状态标记为已执行，执行记录仍可按任务主键查看
             if (!string.IsNullOrWhiteSpace(par.searchKey))
             {
@@ -616,7 +680,7 @@ namespace kevin.Application.Services.AI.Tools
                 {
                     item.next = FormatDisplayTime(config.ExecuteTime, isUtcSource: false);
                 }
-                else if (!config.IsPaused && recurringIndex != null && recurringIndex.TryGetValue(CurrentUser.UserId + config.Name, out var job))
+                else if (!config.IsPaused && recurringIndex != null && recurringIndex.TryGetValue(userId + config.Name, out var job))
                 {
                     // Hangfire dto 的 NextExecution/LastExecution 是真正的 UTC（Kind=Utc），需要 ToLocalTime 换算
                     item.next = FormatDisplayTime(job.NextExecution, isUtcSource: true);
@@ -801,6 +865,10 @@ namespace kevin.Application.Services.AI.Tools
             {
                 throw new UserFriendlyException("无法获取当前登录用户，请重新登录后再操作自动任务");
             }
+            if (IsAnyTaskRunning(CurrentUser.UserId))
+            {
+                return "添加任务失败：您有自动任务正在执行中，请等待执行完成后再操作";
+            }
             if (string.IsNullOrWhiteSpace(par?.name))
             {
                 return "添加任务失败：任务名称不能为空";
@@ -873,6 +941,10 @@ namespace kevin.Application.Services.AI.Tools
             if (CurrentUser == null || CurrentUser.UserId <= 0)
             {
                 throw new UserFriendlyException("无法获取当前登录用户，请重新登录后再操作自动任务");
+            }
+            if (IsAnyTaskRunning(CurrentUser.UserId))
+            {
+                return "更新任务失败：您有自动任务正在执行中，请等待执行完成后再操作";
             }
             if (string.IsNullOrWhiteSpace(par?.oldName))
             {
@@ -1271,7 +1343,7 @@ namespace kevin.Application.Services.AI.Tools
                         MessageContent = messageContent,
                         SysMsgType = MessageType.AI,
                         RecipientUserId = userId,
-                         // 关联本次执行的隐藏对话：从站内消息可直接定位到该次任务执行的全过程（消息存储/聊天记录）
+                        // 关联本次执行的隐藏对话：从站内消息可直接定位到该次任务执行的全过程（消息存储/聊天记录）
                         AssociatedId = chat.Id > 0 ? chat.Id.ToString() : "",
                         AssociatedTable = chat.Id > 0 ? "TAIChats" : ""
                     });

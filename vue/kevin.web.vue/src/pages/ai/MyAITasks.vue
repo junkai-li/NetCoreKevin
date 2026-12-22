@@ -490,7 +490,7 @@ const handleDelete = async (name) => {
       message.success("任务删除成功");
       await fetchTasks();
     } else {
-      message.error(response.message || "删除任务失败");
+      message.error((typeof response.data === "string" && response.data) || response.message || "删除任务失败");
     }
   } catch (error) {
     console.error("Failed to delete task:", error);
@@ -639,7 +639,7 @@ const handleTaskSave = async () => {
       taskModal.visible = false;
       await fetchTasks();
     } else {
-      message.error(response.message || (m.mode === "add" ? "添加任务失败" : "更新任务失败"));
+      message.error((typeof response.data === "string" && response.data) || response.message || (m.mode === "add" ? "添加任务失败" : "更新任务失败"));
     }
   } catch (error) {
     console.error("Failed to save task:", error);
