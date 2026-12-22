@@ -141,6 +141,47 @@
                     <div class="msg-text" v-if="message.isSend === false" v-html="renderMarkdown(message.content)"></div>
                     <div class="msg-text" v-else-if="message.isSend === true" v-html="message.content"></div>
                   </div>
+                  <!-- 思考过程/工具调用面板：与单聊同构，展示每位群聊成员发言背后的推理与工具轨迹 -->
+                  <a-collapse v-if="message.aiReasoningContent" class="message-collapse" ghost>
+                    <a-collapse-panel key="reasoning" header="思考过程">
+                      <div class="collapse-content">
+                        <div v-if="message.aiReasoningContent.length > 350">{{ truncateContent(message.aiReasoningContent) }}<a @click="showDetailModal('思考过程详情', message.aiReasoningContent)">点击查看详情</a></div>
+                        <div v-else>{{ message.aiReasoningContent }}</div>
+                      </div>
+                    </a-collapse-panel>
+                  </a-collapse>
+                  <a-collapse v-if="message.aiToolsContent" class="message-collapse" ghost>
+                    <a-collapse-panel key="tools" header="工具调用">
+                      <div class="collapse-content">
+                        <template v-if="toolLogs(message.aiToolsContent).length">
+                          <a-collapse ghost class="tool-log-collapse" :bordered="false">
+                            <template v-for="(item, i) in visibleToolLogs(message.aiToolsContent)" :key="'tool-' + i">
+                              <a-collapse-panel v-if="item.type === 'call'" :key="'tool-' + i">
+                                <template #header>
+                                  <span class="tool-log-index">{{ item.order }}</span>
+                                  <span class="tool-log-name">{{ item.name }}</span>
+                                  <span v-if="item.result !== null" class="tool-log-status ok">已返回</span>
+                                  <span v-else-if="item.error" class="tool-log-status error">调用异常</span>
+                                  <span v-else class="tool-log-status running">执行中…</span>
+                                </template>
+                                <div class="tool-log-row"><span class="tool-log-label">参数</span><span class="tool-log-value">{{ item.args || '（无）' }}</span></div>
+                                <div class="tool-log-row" v-if="item.result !== null">
+                                  <span class="tool-log-label">结果</span>
+                                  <span class="tool-log-value"><template v-if="item.result.length > 500">{{ truncateContent(item.result, 500) }}<a @click="showResultDetail(item.result)">点击查看详情</a></template><template v-else>{{ item.result }}</template></span>
+                                </div>
+                                <div class="tool-log-row" v-if="item.error || item.resultError"><span class="tool-log-label">异常</span><span class="tool-log-value tool-log-error">{{ item.error || item.resultError }}</span></div>
+                              </a-collapse-panel>
+                            </template>
+                          </a-collapse>
+                          <template v-for="(item, i) in visibleToolLogs(message.aiToolsContent)" :key="'text-' + i">
+                            <div v-if="item.type !== 'call'" class="tool-log-text">{{ item.content }}</div>
+                          </template>
+                          <a v-if="toolLogs(message.aiToolsContent).filter(it => it.type === 'call').length > 10" class="tool-log-detail-link" @click="showDetailModal('工具调用详情', message.aiToolsContent)">查看全部工具调用（共 {{ toolLogs(message.aiToolsContent).filter(it => it.type === 'call').length }} 个）</a>
+                        </template>
+                        <div v-else>{{ message.aiToolsContent }}</div>
+                      </div>
+                    </a-collapse-panel>
+                  </a-collapse>
                   <a-collapse v-if="message.fileNames && message.contentFileUrls" class="message-collapse" ghost>
                     <a-collapse-panel key="files" header="附件">
                       <div class="collapse-content file-list-content">
@@ -173,7 +214,7 @@
                   <a-collapse v-if="message.aIChatHistorysBindLogs && message.aIChatHistorysBindLogs.length > 0" class="message-collapse" ghost>
                     <a-collapse-panel key="logs" header="AI相关日志">
                       <div class="collapse-content">
-                        <div v-for="(log, index) in message.aIChatHistorysBindLogs" :key="index" class="log-item">
+                        <div v-for="(log, index) in message.aIChatHistorysBindLogs.filter(l => l.logType !== 6 && l.logType !== 7)" :key="index" class="log-item">
                           <span class="log-type-tag">{{ getLogTypeName(log.logType) }}</span>
                           <template v-if="log.logContent && log.logContent.length > 200">
                             {{ truncateContent(log.logContent) }}<a @click="showDetailModal('AI相关日志详情', log.logContent)">点击查看详情</a>
@@ -499,6 +540,8 @@ const groupChatOptions = computed(() =>
 // 群聊流式状态：start 事件重置，逐位发言人 turn_start/chunk/turn_end 驱动多气泡渲染
 const groupChatFlow = ref(null); // { groupChatId, groupChatName, turns: [{ key, authorAppId, authorName, round, isFinal, content, status }] }
 const groupCurrentSpeaker = ref(null); // { authorAppId, authorName }：当前正在发言的成员（流式占位区显示）
+const groupCurrentToolLog = ref(''); // 当前发言人的工具调用流式日志
+const groupCurrentReasonLog = ref(''); // 当前发言人的思考过程流式日志
 
 // 复制功能
 const copyMessageContent = async (content) => {
@@ -914,8 +957,9 @@ const loadChatHistory = async (chatId, page) => {
           conversationId: item.aIChatsId,
           isSend: item.isSend,
           content: item.content,
-          aiReasoningContent: item.aiReasoningContent,
-          aiToolsContent: item.aiToolsContent,
+          // 群聊工具/思考日志不落实体字段：历史回看从绑定日志（LogType 6/7）合成面板内容
+          aiReasoningContent: extractBindLog(item, 7),
+          aiToolsContent: extractBindLog(item, 6),
           fileNames: item.fileNames || '',
           contentFileUrls: item.contentFileUrls || '',
           aIChatHistorysBindLogs: item.aIChatHistorysBindLogs || [],
@@ -1410,9 +1454,16 @@ const getLogTypeName = (logType) => {
     1: '知识库',
     2: '网络搜索',
     3: '系统提示词',
-    4: '文件内容'
+    4: '文件内容',
+    5: '推荐问题'
   };
   return types[logType] || '未知';
+};
+
+// 从绑定日志提取群聊工具调用（LogType 6）/思考过程（LogType 7）文本，供“工具调用/思考过程”面板展示
+const extractBindLog = (item, logType) => {
+  const logs = (item.aIChatHistorysBindLogs || []).filter((l) => l.logType === logType);
+  return logs.map((l) => l.logContent || '').join('\n');
 };
 
 // ==== 流式分片 handler：SignalR 推送与 SSE 解析共用，保证两种模式的展示行为完全一致 ====
@@ -1449,6 +1500,8 @@ const handleGroupChatMsg = (raw) => {
       turns: [],
     };
     groupCurrentSpeaker.value = null;
+    groupCurrentToolLog.value = '';
+    groupCurrentReasonLog.value = '';
     aimessage.value = '群聊开始...';
     aimessage2.value = '';
     return;
@@ -1458,8 +1511,10 @@ const handleGroupChatMsg = (raw) => {
   if (!flow) return; // 没收到 start 的零星事件忽略
 
   if (evt.type === 'turn_start') {
-    // 新发言人开始：流式占位区切到该发言人，累积文本清零
+    // 新发言人开始：流式占位区切到该发言人，文本/工具/思考累积全部清零
     groupCurrentSpeaker.value = { authorAppId: evt.authorAppId, authorName: evt.authorName || '' };
+    groupCurrentToolLog.value = '';
+    groupCurrentReasonLog.value = '';
     aimessage2.value = '';
     aimessage.value = `${groupCurrentSpeaker.value.authorName || '成员'} 正在发言...`;
     flow.turns.push({
@@ -1488,6 +1543,22 @@ const handleGroupChatMsg = (raw) => {
     return;
   }
 
+  if (evt.type === 'chunk_tool') {
+    // 工具调用日志逐段累积到当前发言人（turn_end 时随该消息入列展示）
+    if (groupCurrentSpeaker.value && evt.authorAppId === groupCurrentSpeaker.value.authorAppId) {
+      groupCurrentToolLog.value += evt.delta || '';
+    }
+    return;
+  }
+
+  if (evt.type === 'chunk_reason') {
+    // 思考过程逐段累积到当前发言人
+    if (groupCurrentSpeaker.value && evt.authorAppId === groupCurrentSpeaker.value.authorAppId) {
+      groupCurrentReasonLog.value += evt.delta || '';
+    }
+    return;
+  }
+
   if (evt.type === 'turn_end') {
     // 发言人结束：把该轮完整内容定稿成一条 AI 消息入列（失败发言也入列并标记失败态）
     const turn = flow.turns.length ? flow.turns[flow.turns.length - 1] : null;
@@ -1501,8 +1572,8 @@ const handleGroupChatMsg = (raw) => {
       conversationId: activeConversationId.value,
       isSend: false,
       content: evt.content || aimessage2.value || '',
-      aiToolsContent: '',
-      aiReasoningContent: '',
+      aiToolsContent: groupCurrentToolLog.value,
+      aiReasoningContent: groupCurrentReasonLog.value,
       createdAt: new Date().toISOString(),
       totalTokenCount: 0,
       dbId: evt.dbId || null,
@@ -1518,6 +1589,8 @@ const handleGroupChatMsg = (raw) => {
     messages.value.push(aiMessage);
     // 流式占位区清空，等待下一位发言人
     groupCurrentSpeaker.value = null;
+    groupCurrentToolLog.value = '';
+    groupCurrentReasonLog.value = '';
     aimessage2.value = '';
     aimessage.value = '等待下一位成员发言...';
     scrollToBottom();
@@ -1525,12 +1598,17 @@ const handleGroupChatMsg = (raw) => {
   }
 
   if (evt.type === 'gate') {
-    // 主持人（终结者）门控判断：讨论充分则提前收尾，否则继续下一轮；以轻量提示行入列
+    // 主持人（终结者）门控判断：总结收尾 / 点名下一位优先发言成员 / 继续按序讨论；以轻量提示行入列
+    const gateText = evt.finalize
+      ? '讨论已充分，主持人开始总结'
+      : evt.nominatedName
+        ? `主持人点名【${evt.nominatedName}】优先发言`
+        : '主持人判断：需要继续讨论';
     messages.value.push({
       id: `gate-${evt.round || 0}-${Date.now()}`,
       conversationId: activeConversationId.value,
       isSend: false,
-      content: evt.finalize ? '讨论已充分，主持人开始总结' : '主持人判断：需要继续讨论',
+      content: gateText,
       gateNotice: true,
       createdAt: new Date().toISOString(),
     });
@@ -1691,8 +1769,8 @@ const finalizeAiReply = (data, userMessage, content, snowflakeId) => {
     conversationId: activeConversationId.value,
     isSend: data.isSend,
     content: data.content,
-    aiToolsContent: data.aiToolsContent,
-    aiReasoningContent: data.aiReasoningContent,
+    aiToolsContent: extractBindLog(data, 6),
+    aiReasoningContent: extractBindLog(data, 7),
     createdAt: data.createTime,
     durationSeconds: data.durationSeconds || 0,
     aIChatHistorysBindLogs: data.aIChatHistorysBindLogs || [],

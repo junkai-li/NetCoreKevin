@@ -53,6 +53,8 @@ namespace kevin.Application.Services.AI
 
         public IAIChatHistorysRp aIChatHistorysRp { get; set; }
 
+        private readonly IAIChatHistorysBindLogService _aIChatHistorysBindLogService;
+
         private readonly IAIShareInfoService _aIShareInfoService;
 
         private readonly IAIInputOutputSafetyService _aIInputOutputSafetyService;
@@ -65,7 +67,7 @@ namespace kevin.Application.Services.AI
             IAIAppsService _aIAppsService, IAIPromptsService _aIPromptsService, IAIModelsService _aIModelsService, IAIAgentService _aIAgentService,
             IKevinAIChatMessageStore _kevinAIChatMessageStore, IAIChatsService _aIChatsService, IAIChatsRp _aIChatsRp, IAIChatHistorysRp _aIChatHistorysRp,
             IAIShareInfoService aIShareInfoService, IAIInputOutputSafetyService aIInputOutputSafetyService, IUserAIContextService userAIContextService,
-            IModalityContentBuilder modalityContentBuilder) : base(_httpContextAccessor)
+            IModalityContentBuilder modalityContentBuilder, IAIChatHistorysBindLogService aIChatHistorysBindLogService) : base(_httpContextAccessor)
         {
             this.aIGroupChatsRp = _aIGroupChatsRp;
             this.aIGroupChatMembersRp = _aIGroupChatMembersRp;
@@ -81,6 +83,7 @@ namespace kevin.Application.Services.AI
             this._aIInputOutputSafetyService = aIInputOutputSafetyService;
             this._userAIContextService = userAIContextService;
             this._modalityContentBuilder = modalityContentBuilder;
+            this._aIChatHistorysBindLogService = aIChatHistorysBindLogService;
         }
 
         #region 群聊配置 CRUD
@@ -435,33 +438,39 @@ namespace kevin.Application.Services.AI
                 terminator = null;
             }
             var maxRounds = Math.Max(1, groupChat.MaxRounds);
+            // 成员名单与职责清单：注入每位成员发言与终结者门控/总结提示词，让成员互相知道存在与分工
+            var memberProfile = BuildGroupProfileText(members, terminator);
             TAIChatHistorys? lastReply = null;
             var anySuccess = false;
             try
             {
+                // 主持人点名优先级：门控判定继续时可点名下一位优先发言成员，下一轮把被点名者调整到最前
+                TAIGroupChatMembers? nominated = null;
                 for (int round = 1; round <= maxRounds; round++)
                 {
-                    foreach (var speaker in speakers)
+                    foreach (var speaker in BuildRoundSpeakers(speakers, nominated))
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        var reply = await SpeakMemberAsync(speaker, round, maxRounds, false, chat, par, userFileText, output, cancellationToken);
+                        var reply = await SpeakMemberAsync(speaker, round, maxRounds, false, chat, par, userFileText, memberProfile, output, cancellationToken);
                         if (reply != default)
                         {
                             lastReply = reply;
                             if (reply.SendStatus == AIChatHistorysSendStatusEnums.Success) anySuccess = true;
                         }
                     }
-                    // 提前终止门控：非最后一轮时由终结者判断讨论是否已充分，充分则跳出轮次循环提前收尾
+                    // 提前终止门控：非最后一轮时由终结者判断讨论是否已充分，充分则提前收尾；继续时可点名优先发言成员
                     if (round < maxRounds && terminator != default)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        if (await AskTerminatorGateAsync(terminator, round, maxRounds, chat, par, output, cancellationToken)) break;
+                        var (finalize, nextNominated) = await AskTerminatorGateAsync(terminator, round, maxRounds, members, chat, par, memberProfile, output, cancellationToken);
+                        if (finalize) break;
+                        nominated = nextNominated;
                     }
                 }
                 if (terminator != default)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var reply = await SpeakMemberAsync(terminator, maxRounds + 1, maxRounds, true, chat, par, userFileText, output, cancellationToken);
+                    var reply = await SpeakMemberAsync(terminator, maxRounds + 1, maxRounds, true, chat, par, userFileText, memberProfile, output, cancellationToken);
                     if (reply != default)
                     {
                         lastReply = reply;
@@ -546,7 +555,7 @@ namespace kevin.Application.Services.AI
         /// 单个成员的一次发言：构建该智能体的系统提示词与能力集 → 流式调用 → 文本写回共享历史 → 落库发言记录。
         /// <para>成员级异常不中断整个群聊：发言失败按失败记录落库并广播，协调循环继续下一位。</para>
         /// </summary>
-        private async Task<TAIChatHistorys?> SpeakMemberAsync(TAIGroupChatMembers member, int round, int maxRounds, bool isFinal, TAIChats chat, AIChatHistorysDto par, string userFileText, IChatStreamOutput output, CancellationToken ct)
+        private async Task<TAIChatHistorys?> SpeakMemberAsync(TAIGroupChatMembers member, int round, int maxRounds, bool isFinal, TAIChats chat, AIChatHistorysDto par, string userFileText, string memberProfile, IChatStreamOutput output, CancellationToken ct)
         {
             AIAppsDto aiapp;
             try
@@ -596,6 +605,8 @@ namespace kevin.Application.Services.AI
 
             var sb = new StringBuilder();
             AISetting? aiSetting = default;
+            string? toolsLogBuffer = null;
+            string? reasoningLogBuffer = null;
             var turnStart = DateTime.UtcNow;
             try
             {
@@ -628,7 +639,7 @@ namespace kevin.Application.Services.AI
                 });
 
                 // 群聊协作提示词：通用规则 + 该成员角色定位（RolePrompt）按角色动态生成
-                var systemPrompt = await BuildGroupSystemPromptAsync(aiapp, aIPrompts, member, isFinal, round, maxRounds);
+                var systemPrompt = await BuildGroupSystemPromptAsync(aiapp, aIPrompts, member, isFinal, round, maxRounds, memberProfile);
                 // 关键：readOnlyHistory=true —— 成员发言由本引擎手动写回共享历史（带 AuthorName），框架不再自动写
                 var chatAgOs = await aIAppsService.GetAppAIAgentOptions(aiapp, aIPrompts, systemPrompt, par, ct,
                     readOnlyHistory: true, userQuery: null, aIChatHistorysId: reply.Id);
@@ -655,6 +666,34 @@ namespace kevin.Application.Services.AI
                             ["authorAppId"] = member.AppId,
                             ["delta"] = msg,
                         });
+                    },
+                    ToolStreameCallback = async (msg) =>
+                    {
+                        // 工具调用日志：缓冲落库始终保存，按智能体开关决定是否实时推送（与单聊同口径）
+                        var toolLog = CharLimits.Truncate(msg, aiapp.ContentLengthLimit);
+                        toolsLogBuffer = CharLimits.AppendWithCap(toolsLogBuffer, toolLog, CharLimits.ToolsLog);
+                        if (aiapp.IsToolLog)
+                        {
+                            await WriteGroupEventAsync(output, "chunk_tool", new Dictionary<string, object?>
+                            {
+                                ["authorAppId"] = member.AppId,
+                                ["delta"] = toolLog,
+                            });
+                        }
+                    },
+                    ReasoningStreameCallback = async (msg) =>
+                    {
+                        // 思考过程：缓冲落库始终保存，按智能体开关决定是否实时推送
+                        var reasoningLog = CharLimits.Truncate(msg, aiapp.ContentLengthLimit);
+                        reasoningLogBuffer = CharLimits.AppendWithCap(reasoningLogBuffer, reasoningLog, CharLimits.ReasoningLog);
+                        if (aiapp.IsThinkingLog)
+                        {
+                            await WriteGroupEventAsync(output, "chunk_reason", new Dictionary<string, object?>
+                            {
+                                ["authorAppId"] = member.AppId,
+                                ["delta"] = reasoningLog,
+                            });
+                        }
                     },
                 };
                 // 只传本轮用户提问（含附件解析文本）：完整共享历史由 ChatHistoryProvider（KevinChatMessageStore）按群聊会话读出
@@ -714,6 +753,9 @@ namespace kevin.Application.Services.AI
                 await aIChatHistorysRp.SaveChangesAsync(CancellationToken.None);
             }
 
+            // 工具调用/思考过程日志写绑定日志表：共享历史不能进成员上下文，历史回看从绑定日志还原面板
+            await SaveGroupTurnLogsAsync(reply.Id, toolsLogBuffer, reasoningLogBuffer);
+
             // 发言完成广播：前端据此把流式气泡定稿
             await WriteGroupEventAsync(output, "turn_end", new Dictionary<string, object?>
             {
@@ -729,11 +771,11 @@ namespace kevin.Application.Services.AI
         }
 
         /// <summary>
-        /// 终结者门控：每轮讨论结束后由终结者判断讨论是否已充分（只输出 FINALIZE/CONTINUE 单词），
-        /// 充分则提前收尾进入总结；判断不落库、不进共享历史，仅广播 gate 事件供前端提示。
-        /// 门控调用失败一律按继续处理（不因判断失败中断群聊）。
+        /// 终结者门控：每轮讨论结束后由终结者判断讨论是否已充分（FINALIZE / CONTINUE / CONTINUE:成员名），
+        /// 充分则提前收尾进入总结；继续时可点名下一位优先发言成员（名称模糊匹配，匹配不到回退固定顺序）。
+        /// 判断不落库、不进共享历史，仅广播 gate 事件供前端提示。门控调用失败一律按继续处理（不因判断失败中断群聊）。
         /// </summary>
-        private async Task<bool> AskTerminatorGateAsync(TAIGroupChatMembers terminator, int round, int maxRounds, TAIChats chat, AIChatHistorysDto par, IChatStreamOutput output, CancellationToken ct)
+        private async Task<(bool Finalize, TAIGroupChatMembers? Nominated)> AskTerminatorGateAsync(TAIGroupChatMembers terminator, int round, int maxRounds, List<TAIGroupChatMembers> members, TAIChats chat, AIChatHistorysDto par, string memberProfile, IChatStreamOutput output, CancellationToken ct)
         {
             var sb = new StringBuilder();
             try
@@ -743,7 +785,7 @@ namespace kevin.Application.Services.AI
                 if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
                 {
                     var allModels = await aIModelsService.GetNoPerALLList(1);
-                    if (allModels.Count == 0) return false;
+                    if (allModels.Count == 0) return (false, null);
                     aiapp.ChatModelID = AIAppsService.ResolveAutoChatModelId(allModels, chat.Id.ToString() + "_gc_gate_" + terminator.AppId.ToString());
                 }
                 var aIModels = await aIModelsService.GetDetails(aiapp.ChatModelID.ToTryInt64());
@@ -773,10 +815,13 @@ namespace kevin.Application.Services.AI
                 gatePrompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
                 gatePrompt += $@"
 
-你是本群聊的主持人（终结者）。第 {round}/{maxRounds} 轮讨论已结束，你已看到全部发言历史。请判断讨论是否已充分：
+你是本群聊的主持人（终结者）。本群聊成员与职责分工：
+{memberProfile}
+第 {round}/{maxRounds} 轮讨论已结束，你已看到全部发言历史。请判断讨论是否已充分，决定后续走向：
 - 若关键问题已有明确结论、成员观点趋于一致，或继续讨论不会有实质进展 → 只回复：FINALIZE
-- 若仍存在明显分歧、信息不足或需要进一步迭代改进 → 只回复：CONTINUE
-你的回复必须且只能包含 FINALIZE 或 CONTINUE 其中一个单词，不要输出任何其他内容。";
+- 若讨论还不充分，且你认为指定某位成员优先发言能更快达成结论（按其职责点名） → 只回复：CONTINUE:成员名
+- 若讨论还不充分，但按现有顺序继续即可 → 只回复：CONTINUE
+你的回复必须且只能是上述三种输出之一（FINALIZE、CONTINUE:成员名或 CONTINUE），不要输出任何其他内容。";
 
                 // readOnlyHistory=true：只读共享历史，门控判断不写回；aIChatHistorysId 传 null 表示不落发言记录
                 var chatAgOs = await aIAppsService.GetAppAIAgentOptions(aiapp, aIPrompts, gatePrompt, par, ct,
@@ -803,45 +848,68 @@ namespace kevin.Application.Services.AI
 
                 var decision = (runText ?? "").Trim();
                 var finalize = decision.StartsWith("FINALIZE", StringComparison.OrdinalIgnoreCase);
+                // 解析点名：CONTINUE:成员名，按名称包含匹配成员；匹配不到保持 null（回退固定顺序）
+                TAIGroupChatMembers? nominated = null;
+                if (!finalize && decision.Contains(':'))
+                {
+                    var name = decision.Substring(decision.IndexOf(':') + 1).Trim();
+                    nominated = members.FirstOrDefault(m =>
+                        !string.IsNullOrWhiteSpace(m.App?.Name) &&
+                        (m.App!.Name.Contains(name, StringComparison.OrdinalIgnoreCase) || name.Contains(m.App.Name, StringComparison.OrdinalIgnoreCase)));
+                }
                 await WriteGroupEventAsync(output, "gate", new Dictionary<string, object?>
                 {
                     ["round"] = round,
                     ["finalize"] = finalize,
+                    ["nominatedName"] = nominated == default ? null : nominated.App?.Name ?? ("#" + nominated.AppId),
                     ["summary"] = decision.Length > 200 ? decision.Substring(0, 200) : decision,
                 });
-                return finalize;
+                return (finalize, nominated);
             }
             catch (Exception ex)
             {
                 // 门控判断失败不阻断群聊：按继续讨论处理
                 LogHelper.logger.Error("群聊终结者门控判断失败:", ex);
-                return false;
+                return (false, null);
             }
+        }
+
+        /// <summary>
+        /// 组装本轮发言顺序：主持人点名了优先发言成员时，把该成员调整到本轮最前
+        /// </summary>
+        private static List<TAIGroupChatMembers> BuildRoundSpeakers(List<TAIGroupChatMembers> speakers, TAIGroupChatMembers? nominated)
+        {
+            if (nominated == default || speakers.Count <= 1 || speakers.Any(s => s.Id == nominated.Id) == false) return speakers;
+            var ordered = speakers.Where(s => s.Id != nominated.Id).ToList();
+            ordered.Insert(0, nominated);
+            return ordered;
         }
 
         /// <summary>
         /// 组装群聊成员的系统提示词：基础提示词 + 用户 AI 上下文 + 智能体提示词 + 群聊协作规则 + 成员角色定位；
         /// 终结者收尾轮追加总结职责说明。
         /// </summary>
-        private async Task<string> BuildGroupSystemPromptAsync(AIAppsDto aiapp, AIPromptsDto aIPrompts, TAIGroupChatMembers member, bool isFinal, int round, int maxRounds)
+        private async Task<string> BuildGroupSystemPromptAsync(AIAppsDto aiapp, AIPromptsDto aIPrompts, TAIGroupChatMembers member, bool isFinal, int round, int maxRounds, string memberProfile)
         {
             var prompt = SystemPrompt.SystemPromptText;
             var userContextPrompt = await _userAIContextService.BuildUserContextPromptAsync(CurrentUser.UserId);
             if (!string.IsNullOrWhiteSpace(userContextPrompt)) prompt += "\n" + userContextPrompt;
             prompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
-            // 群聊协作规则：成员看到完整共享历史，要求借鉴前序观点、迭代改进
+            // 群聊协作规则：先亮出成员名单与各自职责，让成员知道彼此存在与分工，再约束协作方式
             prompt += $@"
 
 你正在一个多智能体群聊中协作回答用户问题（第 {round}/{maxRounds} 轮讨论）。群聊协作规则：
-1. 你拥有此前所有成员（含你自己）的完整发言历史，请充分参考并借鉴其中有效的观点、数据与结论，迭代改进自己的回答；避免简单重复他人已讲过的内容。
-2. 发言开头先简短点评你认为值得借鉴的前序观点（如有），再给出你自己的分析与补充。
-3. 你的发言应推动最终答案逐步完善，把新信息、新角度或纠错留给下一位成员。
-4. 保持专业、客观，尊重前序成员已有贡献，不要否定他人贡献本身。";
+1. 群聊成员与职责分工如下：
+{memberProfile}
+2. 你拥有此前所有成员（含你自己）的完整发言历史，请充分参考并借鉴其中有效的观点、数据与结论，迭代改进自己的回答；避免简单重复他人已讲过的内容。
+3. 发言开头先简短点评你认为值得借鉴的前序观点（如有），再给出你自己的分析与补充。
+4. 你的发言应推动最终答案逐步完善，把新信息、新角度或纠错留给下一位成员；需要其他成员接力时，直接点名该成员并明确要对方做什么（如“请【数据分析专家】验证该结论”），对方发言时能看到你的点名。
+5. 保持专业、客观，尊重前序成员已有贡献，不要否定他人贡献本身。";
             if (isFinal)
             {
                 prompt += $@"
 
-这是你的总结发言：请综合此前所有成员的发言，去重、纠错、补齐，给出完整、可靠的最终答案。
+你是本群聊的主持人（终结者），已看到成员名单与各自职责。这是你的总结发言：请综合此前所有成员的发言，去重、纠错、补齐，给出完整、可靠的最终答案；可结合成员职责简要说明分工结果（如“任务规划：…；数据分析：…”）。
 要求：直接面向用户输出最终答案，不要再点评讨论过程，也不要引入群聊讨论中未出现过的新论据。";
             }
             if (!string.IsNullOrWhiteSpace(member.RolePrompt))
@@ -849,6 +917,51 @@ namespace kevin.Application.Services.AI
                 prompt += "\n 你在本次群聊中的角色定位：\n" + member.RolePrompt;
             }
             return prompt;
+        }
+
+        /// <summary>
+        /// 拼装群聊成员名单与职责清单：注入成员发言与终结者判断提示词，成员据此知道彼此存在、主持人据此分工
+        /// </summary>
+        private static string BuildGroupProfileText(List<TAIGroupChatMembers> members, TAIGroupChatMembers? terminator)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"本群聊共 {members.Count} 位智能体成员，按发言顺序：");
+            for (int i = 0; i < members.Count; i++)
+            {
+                var m = members[i];
+                var name = m.App?.Name ?? ("#" + m.AppId);
+                sb.Append($"{i + 1}. {name}");
+                var role = (m.RolePrompt ?? "").Trim();
+                if (role.Length > 0) sb.Append($"（职责：{(role.Length > 80 ? role.Substring(0, 80) + "…" : role)}）");
+                if (terminator != default && m.Id == terminator.Id) sb.Append("（主持人/终结者：不参与轮次发言，负责最后总结）");
+                sb.AppendLine($"（发言优先级 {m.Priority}）");
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// 群聊成员发言的工具/思考日志写绑定日志表（ToolsLog/ReasoningLog）：共享历史不进上下文，历史回看由此还原
+        /// </summary>
+        private async Task SaveGroupTurnLogsAsync(long replyId, string? toolsLog, string? reasoningLog)
+        {
+            if (!string.IsNullOrWhiteSpace(toolsLog))
+            {
+                await _aIChatHistorysBindLogService.AddEdit(new TAIChatHistorysBindLog
+                {
+                    AIChatHistorysId = replyId,
+                    LogContent = toolsLog,
+                    LogType = AIChatHistorysBindLogEnums.ToolsLog,
+                });
+            }
+            if (!string.IsNullOrWhiteSpace(reasoningLog))
+            {
+                await _aIChatHistorysBindLogService.AddEdit(new TAIChatHistorysBindLog
+                {
+                    AIChatHistorysId = replyId,
+                    LogContent = reasoningLog,
+                    LogType = AIChatHistorysBindLogEnums.ReasoningLog,
+                });
+            }
         }
 
         /// <summary>

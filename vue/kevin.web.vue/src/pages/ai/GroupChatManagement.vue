@@ -96,7 +96,7 @@
       v-model:open="modalVisible"
       :title="modalType === 'add' ? '新建群聊' : '编辑群聊'"
       :confirm-loading="confirmLoading"
-      width="760px"
+      width="1040px"
       @ok="handleSubmit"
       @cancel="modalVisible = false"
     >
@@ -127,7 +127,7 @@
               <a-tooltip title="发言顺序：数字越小越先发言，每轮按 0 → 1 → 2… 轮流；建议间隔 10 留插入余地">
                 <span class="gc-member-label">优先级(越小越先)</span>
               </a-tooltip>
-              <a-input-number v-model:value="m.priority" :min="0" :max="99" style="width: 76px" />
+              <a-input-number v-model:value="m.priority" :min="0" :max="99" style="width: 100px" />
               <a-tooltip title="最多勾选一位：不参与轮次循环，在所有成员讨论结束后做最终总结发言；设大优先级(如 99)使其显示在列表末尾">
                 <span class="gc-member-label">终结者</span>
               </a-tooltip>
