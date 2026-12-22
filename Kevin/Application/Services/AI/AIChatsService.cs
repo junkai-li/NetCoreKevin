@@ -58,7 +58,7 @@ namespace kevin.Application.Services.AI
         {
             var result = new dtoPageData<AIChatsDto>();
             int skip = dtoPage.GetSkip();
-            var data = aIChatsRp.Query().Where(t => t.IsDelete == false && t.UserId == CurrentUser.UserId && t.TenantId == CurrentUser.TenantId && t.IsHidden == false);
+            var data = aIChatsRp.Query().Include(t => t.GroupChat).Where(t => t.IsDelete == false && t.UserId == CurrentUser.UserId && t.TenantId == CurrentUser.TenantId && t.IsHidden == false);
             if (!string.IsNullOrEmpty(dtoPage.searchKey))
             {
                 data = data.Where(t => (t.Name ?? "").Contains(dtoPage.searchKey));
@@ -97,6 +97,7 @@ namespace kevin.Application.Services.AI
             var aIPrompts = await aIPromptsService.GetDetails(aiapp.AIPromptID);
             add.IsDelete = false;
             add.CreateTime = DateTime.Now;
+            add.UpdateTime = DateTime.Now;
             add.CreateUserId = CurrentUser.UserId;
             add.TenantId = CurrentUser.TenantId;
             add.UserId = CurrentUser.UserId;
@@ -273,7 +274,7 @@ namespace kevin.Application.Services.AI
         /// <returns></returns> 
         public async Task<AIChatsDto> GetDetails(long id)
         {
-            var data = (await aIChatsRp.Query().FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId && t.Id == id)).MapTo<AIChatsDto>();
+            var data = (await aIChatsRp.Query().Include(t => t.GroupChat).FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId && t.Id == id)).MapTo<AIChatsDto>();
             if (data == default)
             {
                 throw new UserFriendlyException("获取ai聊天对话不存在或已删除");
@@ -288,7 +289,7 @@ namespace kevin.Application.Services.AI
         /// <returns></returns>
         public async Task<AIChatsDto> GetDetail(long id)
         {
-            var data = await aIChatsRp.Query().Where(t => t.IsDelete == false && t.Id == id && t.UserId == CurrentUser.UserId && t.TenantId == CurrentUser.TenantId).FirstOrDefaultAsync();
+            var data = await aIChatsRp.Query().Include(t => t.GroupChat).Where(t => t.IsDelete == false && t.Id == id && t.UserId == CurrentUser.UserId && t.TenantId == CurrentUser.TenantId).FirstOrDefaultAsync();
             if (data == null)
             {
                 throw new UserFriendlyException("对话不存在或无权查看");

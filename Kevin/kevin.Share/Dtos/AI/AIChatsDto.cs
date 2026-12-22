@@ -36,6 +36,16 @@ namespace kevin.Domain.Share.Dtos.AI
         public bool IsHidden { get; set; } = false;
 
         /// <summary>
+        /// 群聊Id（智能体群聊会话关联：非空表示该会话由多智能体群聊驱动）
+        /// </summary>
+        public long? GroupChatId { get; set; }
+
+        /// <summary>
+        /// 群聊名称（列表展示用）
+        /// </summary>
+        public string? GroupChatName { get; set; }
+
+        /// <summary>
         /// 最后一条聊天记录
         /// </summary>
         public String LastMessage { get; set; }

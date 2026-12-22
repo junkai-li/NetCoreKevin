@@ -160,6 +160,52 @@
             <param name="Id"></param>
             <returns></returns>
         </member>
+        <member name="T:Kevin.Web.Basics.AI.AIGroupChatsController">
+            <summary>
+            智能体群聊管理
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AIGroupChatsController.GetPageData(kevin.Domain.Share.Dtos.dtoPagePar{System.String})">
+            <summary>
+            分页获取群聊配置（管理页）
+            </summary>
+            <param name="par"></param>
+            <returns></returns>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AIGroupChatsController.GetMyGroupChats">
+            <summary>
+            获取当前租户全部可用群聊（聊天页选择器用）
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AIGroupChatsController.GetDetails(System.Int64)">
+            <summary>
+            获取群聊详情（含成员）
+            </summary>
+            <param name="Id"></param>
+            <returns></returns>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AIGroupChatsController.AddEdit(kevin.Domain.Share.Dtos.AI.AIGroupChatsDto)">
+            <summary>
+            新增或编辑群聊（成员整体提交，服务端全量重建）
+            </summary>
+            <param name="par"></param>
+            <returns></returns>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AIGroupChatsController.Delete(System.Int64)">
+            <summary>
+            删除群聊（系统预置群聊不可删除）
+            </summary>
+            <param name="Id"></param>
+            <returns></returns>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AIGroupChatsController.AddChat(System.Int64)">
+            <summary>
+            创建群聊会话（供聊天页发起群聊）
+            </summary>
+            <param name="GroupChatId">群聊Id</param>
+            <returns></returns>
+        </member>
         <member name="T:Kevin.Web.Basics.AI.AIKmssController">
             <summary>
             AI知识库管理

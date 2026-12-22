@@ -318,8 +318,10 @@ import AiPromptsMg from "./ai/PromptManagement.vue";
 import AiKmssMg from "./ai/KnowledgeBaseManagement.vue";
 import AiModelMg from "./ai/ModelManagement.vue";
 import AiSkillToolMg from "./ai/SkillToolManagement.vue";
+import AiGroupChatMg from "./ai/GroupChatManagement.vue";
 import MyMessages from "./MyMessages.vue";
 import MyAIChat from "./ai/MyAIChat.vue";
+import MyGroupChat from "./ai/MyGroupChat.vue";
 import MyAITasks from "./ai/MyAITasks.vue";
 import MyAgentList from "./ai/MyAgentList.vue";
 import MyAgentMemories from "./ai/MyAgentMemories.vue";
@@ -359,8 +361,10 @@ const routeComponentMap = {
   'ai-kmssmg': AiKmssMg,
   'ai-modelmg': AiModelMg,
   'ai-skilltoolmg': AiSkillToolMg,
+  'ai-groupchatmg': AiGroupChatMg,
   'my-message': MyMessages,
   'my-ai-chat': MyAIChat,
+  'my-group-chat': MyGroupChat,
   'my-ai-chat-room': ChatRoom,
   'my-ai-tasks': MyAITasks,
   'my-ai-agents': MyAgentList,
@@ -383,9 +387,12 @@ const getComponentByKey = (key) => {
   return routeComponentMap[key] || null;
 };
 
-// 获取组件props
+// 获取组件props：key 取标签页 refreshKey（刷新按钮生效且父组件无关重渲染不重挂子组件）
 const getComponentProps = (key) => {
-  return { key: `tab_${key}_${Date.now()}` };
+  const tab = openTabs.value.find((t) => t.key === key);
+  return {
+    key: `tab_${key}_${tab ? tab.refreshKey : Date.now()}`,
+  };
 };
 
 // 页面标题映射
@@ -402,8 +409,10 @@ const pageTitleMap = {
   'ai-kmssmg': '知识库管理',
   'ai-modelmg': '模型配置管理',
   'ai-skilltoolmg': 'AI技能工具管理',
+  'ai-groupchatmg': '智能体群聊管理',
   'my-message': '我的消息',
   'my-ai-chat': '我的AI对话',
+  'my-group-chat': '我的群聊',
   'my-ai-tasks': '我的AI自动任务',
   'my-ai-chat-room': '智能体聊天室',
   'my-ai-agents': '我的可用智能体',
@@ -475,8 +484,10 @@ const routePathMap = {
   'ai-kmssmg': '/home/aimanagement/aikmssmg',
   'ai-modelmg': '/home/aimanagement/aimodelmg',
   'ai-skilltoolmg': '/home/aimanagement/aiskilltoolmg',
+  'ai-groupchatmg': '/home/aimanagement/aigroupchatmg',
   'my-message': '/home/my/message',
   'my-ai-chat': '/home/my/ai-chat',
+  'my-group-chat': '/home/my/group-chat',
   'my-ai-tasks': '/home/my/ai-tasks',
   'my-ai-agents': '/home/my/ai-agents',
   'my-ai-memories': '/home/my/ai-memories',
@@ -672,6 +683,7 @@ const menuList = ref([
     children: [
       { key: 'my-message', title: '我的消息', permission: 'Menu/MyMenu/MyMessage', icon: MessageOutlined },
       { key: 'my-ai-chat', title: '我的AI对话', permission: 'Menu/MyMenu/MyAiChat', icon: RobotOutlined },
+      { key: 'my-group-chat', title: '我的群聊', permission: 'Menu/MyMenu/MyGroupChats', icon: TeamOutlined },
       { key: 'my-ai-chat-room', title: '智能体聊天室', permission: 'Menu/MyMenu/MyAiChat', icon: MessageOutlined },
       { key: 'my-ai-tasks', title: '我的AI自动任务', permission: 'Menu/MyMenu/MyAiTasks', icon: ScheduleOutlined },
       { key: 'my-ai-agents', title: '我的可用智能体', permission: 'Menu/MyMenu/MyAiAgents', icon: AppstoreOutlined },
@@ -689,7 +701,8 @@ const menuList = ref([
       { key: 'ai-promptsmg', title: '提示词管理', permission: 'Menu/AIManagement/AIPromptsManagement', icon: FileTextOutlined },
       { key: 'ai-kmssmg', title: '知识库管理', permission: 'Menu/AIManagement/AIKmssManagement', icon: BookOutlined },
       { key: 'ai-modelmg', title: '模型配置管理', permission: 'Menu/AIManagement/AIModelManagement', icon: SettingOutlined },
-      { key: 'ai-skilltoolmg', title: 'AI技能工具管理', permission: 'Menu/AIManagement/AISkillToolManagement', icon: ToolOutlined }
+      { key: 'ai-skilltoolmg', title: 'AI技能工具管理', permission: 'Menu/AIManagement/AISkillToolManagement', icon: ToolOutlined },
+      { key: 'ai-groupchatmg', title: '智能体群聊管理', permission: 'Menu/AIManagement/AIGroupChatManagement', icon: TeamOutlined }
     ]
   },
   {

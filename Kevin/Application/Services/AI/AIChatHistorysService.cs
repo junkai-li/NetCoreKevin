@@ -73,6 +73,9 @@ namespace kevin.Application.Services.AI
         /// <summary>会话规划服务：官方规划/待办状态的落库、模式切换与待办查询</summary>
         private readonly IAIChatPlanService _aIChatPlanService;
 
+        /// <summary>智能体群聊服务：群聊会话（TAIChats.GroupChatId 非空）的提问经 AddCoreAsync 分流到其协调引擎</summary>
+        private readonly IAIGroupChatsService _aIGroupChatsService;
+
         public AIChatHistorysService(IHttpContextAccessor _httpContextAccessor, IAIChatHistorysRp _aIChatHistorysRp,
             IAIAgentService _aIAgentService, IAIModelsService _aIModelsService, IAIPromptsService _aIPromptsService,
             IAIChatsService _aIChatsService, IAIAppsService _aIAppsService, IKevinAIChatMessageStore _kevinAIChatMessageStore,
@@ -80,7 +83,7 @@ namespace kevin.Application.Services.AI
             IHttpClientFactory _httpClientFactory, IAIChatHistorysBindLogService _aIChatHistorysBindLogService,
             IAIChatMessageStoreCompactionService _aIChatMessageStoreCompactionService, IAIShareInfoService aIShareInfoService, IAIInputOutputSafetyService aIInputOutputSafetyService,
             IModalityContentBuilder modalityContentBuilder, IHubContext<ChatRoomHub> _chatRoomHub, IAITokenQuotaService aITokenQuotaService,
-            IUserAIContextService userAIContextService, IAIChatPlanService aIChatPlanService
+            IUserAIContextService userAIContextService, IAIChatPlanService aIChatPlanService, IAIGroupChatsService aIGroupChatsService
             ) : base(_httpContextAccessor)
         {
             this.aIChatHistorysRp = _aIChatHistorysRp;
@@ -100,6 +103,7 @@ namespace kevin.Application.Services.AI
             this._aITokenQuotaService = aITokenQuotaService;
             this._userAIContextService = userAIContextService;
             this._aIChatPlanService = aIChatPlanService;
+            this._aIGroupChatsService = aIGroupChatsService;
         }
 
         /// <summary>
@@ -366,6 +370,12 @@ namespace kevin.Application.Services.AI
                 throw new UserFriendlyException($"输入内容非法：{reslutUserCheck.Item2?.SafetyMessage}");
             }
             var aichas = await aIChatsService.GetDetails(par.AIChatsId);
+            // 群聊会话分流：TAIChats.GroupChatId 非空表示该会话由多智能体群聊驱动，
+            // 提问/回复记录与流式输出全部交给群聊协调引擎（优先级 + 终结者），复用同一输出通道协议
+            if (aichas.GroupChatId.HasValue)
+            {
+                return await _aIGroupChatsService.SendToGroupAsync(par, outputFactory, cancellationToken);
+            }
             var aiapp = await aIAppsService.GetDetails(aichas.AppId);
 
             #region 重试：先废弃上次失败的问答，避免历史里出现两条相同提问

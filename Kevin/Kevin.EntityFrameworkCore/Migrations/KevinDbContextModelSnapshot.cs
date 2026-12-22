@@ -842,6 +842,17 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnName("a_i_chats_id")
                         .HasComment("a_i_chats_id");
 
+                    b.Property<long?>("AuthorAppId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("author_app_id")
+                        .HasComment("发言智能体Id");
+
+                    b.Property<string>("AuthorName")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("author_name")
+                        .HasComment("发言人名称");
+
                     b.Property<long?>("CachedInputTokenCount")
                         .HasColumnType("bigint")
                         .HasColumnName("cached_input_token_count")
@@ -952,6 +963,8 @@ namespace Kevin.EntityFrameworkCore.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AIChatsId");
+
+                    b.HasIndex("AuthorAppId");
 
                     b.HasIndex("CreateTime");
 
@@ -1465,7 +1478,7 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnName("id")
                         .HasComment("主键标识ID");
 
-                    b.Property<long>("AppId")
+                    b.Property<long?>("AppId")
                         .HasColumnType("bigint")
                         .HasColumnName("app_id")
                         .HasComment("应用ID");
@@ -1489,6 +1502,11 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("delete_user_id")
                         .HasComment("删除人ID");
+
+                    b.Property<long?>("GroupChatId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("group_chat_id")
+                        .HasComment("群聊Id");
 
                     b.Property<ulong>("IsDelete")
                         .HasColumnType("bit")
@@ -1556,6 +1574,8 @@ namespace Kevin.EntityFrameworkCore.Migrations
 
                     b.HasIndex("DeleteUserId");
 
+                    b.HasIndex("GroupChatId");
+
                     b.HasIndex("TenantId");
 
                     b.HasIndex("UpdateTime");
@@ -1567,6 +1587,235 @@ namespace Kevin.EntityFrameworkCore.Migrations
                     b.ToTable("t_a_i_chats", null, t =>
                         {
                             t.HasComment("AI对话记录");
+                        });
+                });
+
+            modelBuilder.Entity("kevin.Domain.Entities.AI.TAIGroupChatMembers", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasComment("主键标识ID");
+
+                    b.Property<long>("AppId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("app_id")
+                        .HasComment("参与的智能体Id");
+
+                    b.Property<DateTime>("CreateTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("create_time")
+                        .HasComment("创建时间");
+
+                    b.Property<long>("CreateUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("create_user_id")
+                        .HasComment("创建人ID");
+
+                    b.Property<DateTime?>("DeleteTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("delete_time")
+                        .HasComment("删除时间");
+
+                    b.Property<long?>("DeleteUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("delete_user_id")
+                        .HasComment("删除人ID");
+
+                    b.Property<long>("GroupChatId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("group_chat_id")
+                        .HasComment("所属群聊Id");
+
+                    b.Property<ulong>("IsDelete")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_delete")
+                        .HasComment("是否删除");
+
+                    b.Property<ulong>("IsTerminator")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(0ul)
+                        .HasColumnName("is_terminator")
+                        .HasComment("是否终结者，最后汇总发言并终止群聊");
+
+                    b.Property<int>("Priority")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("priority")
+                        .HasComment("发言优先级，数值越小越先发言");
+
+                    b.Property<string>("RolePrompt")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)")
+                        .HasColumnName("role_prompt")
+                        .HasComment("成员群聊角色提示词");
+
+                    b.Property<Guid?>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("char(36)")
+                        .HasColumnName("row_version")
+                        .HasComment("行版本标记");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int")
+                        .HasColumnName("tenant_id")
+                        .HasComment("租户ID_Code");
+
+                    b.Property<DateTime?>("UpdateTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("update_time")
+                        .HasComment("更新时间");
+
+                    b.Property<long?>("UpdateUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("update_user_id")
+                        .HasComment("编辑人ID");
+
+                    b.Property<uint>("xmin")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("xmin")
+                        .HasComment("行版本标记");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AppId");
+
+                    b.HasIndex("CreateTime");
+
+                    b.HasIndex("CreateUserId");
+
+                    b.HasIndex("DeleteTime");
+
+                    b.HasIndex("DeleteUserId");
+
+                    b.HasIndex("GroupChatId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("UpdateTime");
+
+                    b.HasIndex("UpdateUserId");
+
+                    b.ToTable("t_a_i_group_chat_members", null, t =>
+                        {
+                            t.HasComment("智能体群聊成员");
+                        });
+                });
+
+            modelBuilder.Entity("kevin.Domain.Entities.AI.TAIGroupChats", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasComment("主键标识ID");
+
+                    b.Property<DateTime>("CreateTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("create_time")
+                        .HasComment("创建时间");
+
+                    b.Property<long>("CreateUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("create_user_id")
+                        .HasComment("创建人ID");
+
+                    b.Property<DateTime?>("DeleteTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("delete_time")
+                        .HasComment("删除时间");
+
+                    b.Property<long?>("DeleteUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("delete_user_id")
+                        .HasComment("删除人ID");
+
+                    b.Property<string>("Describe")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)")
+                        .HasColumnName("describe")
+                        .HasComment("群聊描述");
+
+                    b.Property<string>("Icon")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)")
+                        .HasColumnName("icon")
+                        .HasComment("群聊图标");
+
+                    b.Property<ulong>("IsDelete")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_delete")
+                        .HasComment("是否删除");
+
+                    b.Property<ulong>("IsSystem")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(0ul)
+                        .HasColumnName("is_system")
+                        .HasComment("是否系统预置");
+
+                    b.Property<int>("MaxRounds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(6)
+                        .HasColumnName("max_rounds")
+                        .HasComment("最大发言轮数");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("name")
+                        .HasComment("群聊名称");
+
+                    b.Property<Guid?>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("char(36)")
+                        .HasColumnName("row_version")
+                        .HasComment("行版本标记");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int")
+                        .HasColumnName("tenant_id")
+                        .HasComment("租户ID_Code");
+
+                    b.Property<DateTime?>("UpdateTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("update_time")
+                        .HasComment("更新时间");
+
+                    b.Property<long?>("UpdateUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("update_user_id")
+                        .HasComment("编辑人ID");
+
+                    b.Property<uint>("xmin")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("xmin")
+                        .HasComment("行版本标记");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreateTime");
+
+                    b.HasIndex("CreateUserId");
+
+                    b.HasIndex("DeleteTime");
+
+                    b.HasIndex("DeleteUserId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("UpdateTime");
+
+                    b.HasIndex("UpdateUserId");
+
+                    b.ToTable("t_a_i_group_chats", null, t =>
+                        {
+                            t.HasComment("智能体群聊配置");
                         });
                 });
 
@@ -4852,6 +5101,23 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         },
                         new
                         {
+                            Id = "1000/Menu/MyMenu/MyGroupChats",
+                            Action = "MyGroupChats",
+                            ActionName = "我的群聊",
+                            Area = "Menu",
+                            AreaName = "菜单",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            FullName = "菜单/我的/我的群聊",
+                            IsDelete = 0ul,
+                            IsManual = 1ul,
+                            Module = "MyMenu",
+                            ModuleName = "我的",
+                            PermissionType = 1,
+                            TenantId = 1000
+                        },
+                        new
+                        {
                             Id = "1000/Menu/MyMenu/MyAiTasks",
                             Action = "MyAiTasks",
                             ActionName = "我的AI自动任务",
@@ -5013,6 +5279,23 @@ namespace Kevin.EntityFrameworkCore.Migrations
                             CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
                             CreateUserId = 4514140314251222771L,
                             FullName = "菜单/AI管理/AI技能工具管理",
+                            IsDelete = 0ul,
+                            IsManual = 1ul,
+                            Module = "AIManagement",
+                            ModuleName = "AI管理",
+                            PermissionType = 1,
+                            TenantId = 1000
+                        },
+                        new
+                        {
+                            Id = "1000/Menu/AIManagement/AIGroupChatManagement",
+                            Action = "AIGroupChatManagement",
+                            ActionName = "智能体群聊管理",
+                            Area = "Menu",
+                            AreaName = "菜单",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            FullName = "菜单/AI管理/智能体群聊管理",
                             IsDelete = 0ul,
                             IsManual = 1ul,
                             Module = "AIManagement",
@@ -6605,6 +6888,11 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("kevin.Domain.Entities.AI.TAIApps", "AuthorApp")
+                        .WithMany()
+                        .HasForeignKey("AuthorAppId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("kevin.Domain.Entities.TUser", "CreateUser")
                         .WithMany()
                         .HasForeignKey("CreateUserId")
@@ -6617,6 +6905,8 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("AIChats");
+
+                    b.Navigation("AuthorApp");
 
                     b.Navigation("CreateUser");
 
@@ -6682,8 +6972,7 @@ namespace Kevin.EntityFrameworkCore.Migrations
                     b.HasOne("kevin.Domain.Entities.AI.TAIApps", "App")
                         .WithMany()
                         .HasForeignKey("AppId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("kevin.Domain.Entities.TUser", "CreateUser")
                         .WithMany()
@@ -6694,6 +6983,11 @@ namespace Kevin.EntityFrameworkCore.Migrations
                     b.HasOne("kevin.Domain.Entities.TUser", "DeleteUser")
                         .WithMany()
                         .HasForeignKey("DeleteUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("kevin.Domain.Entities.AI.TAIGroupChats", "GroupChat")
+                        .WithMany()
+                        .HasForeignKey("GroupChatId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("kevin.Domain.Entities.TUser", "UpdateUser")
@@ -6713,9 +7007,77 @@ namespace Kevin.EntityFrameworkCore.Migrations
 
                     b.Navigation("DeleteUser");
 
+                    b.Navigation("GroupChat");
+
                     b.Navigation("UpdateUser");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("kevin.Domain.Entities.AI.TAIGroupChatMembers", b =>
+                {
+                    b.HasOne("kevin.Domain.Entities.AI.TAIApps", "App")
+                        .WithMany()
+                        .HasForeignKey("AppId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("kevin.Domain.Entities.TUser", "CreateUser")
+                        .WithMany()
+                        .HasForeignKey("CreateUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("kevin.Domain.Entities.TUser", "DeleteUser")
+                        .WithMany()
+                        .HasForeignKey("DeleteUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("kevin.Domain.Entities.AI.TAIGroupChats", "GroupChat")
+                        .WithMany("Members")
+                        .HasForeignKey("GroupChatId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("kevin.Domain.Entities.TUser", "UpdateUser")
+                        .WithMany()
+                        .HasForeignKey("UpdateUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("App");
+
+                    b.Navigation("CreateUser");
+
+                    b.Navigation("DeleteUser");
+
+                    b.Navigation("GroupChat");
+
+                    b.Navigation("UpdateUser");
+                });
+
+            modelBuilder.Entity("kevin.Domain.Entities.AI.TAIGroupChats", b =>
+                {
+                    b.HasOne("kevin.Domain.Entities.TUser", "CreateUser")
+                        .WithMany()
+                        .HasForeignKey("CreateUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("kevin.Domain.Entities.TUser", "DeleteUser")
+                        .WithMany()
+                        .HasForeignKey("DeleteUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("kevin.Domain.Entities.TUser", "UpdateUser")
+                        .WithMany()
+                        .HasForeignKey("UpdateUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CreateUser");
+
+                    b.Navigation("DeleteUser");
+
+                    b.Navigation("UpdateUser");
                 });
 
             modelBuilder.Entity("kevin.Domain.Entities.AI.TAIKmsDetails", b =>
@@ -7306,6 +7668,11 @@ namespace Kevin.EntityFrameworkCore.Migrations
             modelBuilder.Entity("kevin.Domain.Entities.AI.TAIChats", b =>
                 {
                     b.Navigation("TAIChatHistorys");
+                });
+
+            modelBuilder.Entity("kevin.Domain.Entities.AI.TAIGroupChats", b =>
+                {
+                    b.Navigation("Members");
                 });
 
             modelBuilder.Entity("kevin.Domain.Entities.TRegionArea", b =>

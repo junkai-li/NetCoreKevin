@@ -35,13 +35,22 @@
         public virtual TUser? User { get; set; }
 
         /// <summary>
-        /// 应用ID
+        /// 应用ID（群聊会话为 null：由群聊驱动而非单智能体）
         /// </summary>
         [Description("应用ID")]
-        public long AppId { get; set; }
+        public long? AppId { get; set; }
 
         [ForeignKey("AppId")]
         public virtual TAIApps? App { get; set; }
+
+        /// <summary>
+        /// 群聊Id（智能体群聊会话关联：非空表示该会话由多智能体群聊驱动）
+        /// </summary>
+        [Description("群聊Id")]
+        public long? GroupChatId { get; set; }
+
+        [ForeignKey("GroupChatId")]
+        public virtual TAIGroupChats? GroupChat { get; set; }
 
         /// <summary>
         /// 对话下的所有聊天记录

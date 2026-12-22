@@ -22,7 +22,9 @@ import AiPromptsMg from '@/pages/ai/PromptManagement.vue';
 import AiKmssMg from '@/pages/ai/KnowledgeBaseManagement.vue';
 import AiModelMg from '@/pages/ai/ModelManagement.vue';
 import AiSkillToolMg from '@/pages/ai/SkillToolManagement.vue';
+import AiGroupChatMg from '@/pages/ai/GroupChatManagement.vue';
 import MyAIChat from '@/pages/ai/MyAIChat.vue';
+import MyGroupChat from '@/pages/ai/MyGroupChat.vue';
 import MyAITasks from '@/pages/ai/MyAITasks.vue';
 import MyAgentList from '@/pages/ai/MyAgentList.vue';
 import MyAgentMemories from '@/pages/ai/MyAgentMemories.vue';
@@ -115,6 +117,11 @@ const routes = [
         component: MyAIChat
       },
       {
+        path: 'my/group-chat',
+        name: 'MyGroupChat',
+        component: MyGroupChat
+      },
+      {
         path: 'my/ai-chat-room',
         name: 'ChatRoom',
         component: ChatRoom
@@ -173,6 +180,11 @@ const routes = [
         path: 'aimanagement/aiskilltoolmg',
         name: 'aiskilltoolmg',
         component: AiSkillToolMg
+      },
+      {
+        path: 'aimanagement/aigroupchatmg',
+        name: 'aigroupchatmg',
+        component: AiGroupChatMg
       },
       {
         path: 'position/management',

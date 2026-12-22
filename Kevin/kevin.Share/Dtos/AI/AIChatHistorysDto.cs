@@ -209,6 +209,16 @@ namespace kevin.Domain.Share.Dtos.AI
         /// </summary>
         [Description("忽略智能体默认技能，仅入参不落库")]
         public bool ExcludeDefaultSkills { get; set; }
+
+        /// <summary>
+        /// 发言智能体Id（群聊场景下 AI 回复对应的智能体，单智能体对话为空）
+        /// </summary>
+        public long? AuthorAppId { get; set; }
+
+        /// <summary>
+        /// 发言人名称（群聊场景下用于前端区分是哪位智能体在发言）
+        /// </summary>
+        public string? AuthorName { get; set; }
     }
 
     /// <summary>外部客户端声明的工具定义（白名单匹配用：以 Name 为匹配键）</summary>

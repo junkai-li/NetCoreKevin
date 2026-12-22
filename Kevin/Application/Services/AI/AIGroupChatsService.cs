@@ -1,0 +1,886 @@
+using Common;
+using kevin.AI.AgentFramework.Const;
+using kevin.AI.AgentFramework.Dto;
+using kevin.AI.AgentFramework.Interfaces;
+using kevin.AI.AgentFramework.Interfaces.Safety;
+using kevin.AI.AgentFramework.Modality;
+using kevin.AI.AgentFramework.TextLimits;
+using kevin.Domain.Entities.AI;
+using kevin.Domain.EventBus;
+using kevin.Domain.Events;
+using kevin.Domain.Interfaces.IRepositories;
+using kevin.Domain.Interfaces.IRepositories.AI;
+using kevin.Domain.Interfaces.IServices.AI;
+using kevin.Domain.Share.Dtos;
+using kevin.Domain.Share.Dtos.AI;
+using kevin.Domain.Share.Enums;
+using Kevin.AI.Dto;
+using Kevin.log4Net;
+using Microsoft.Extensions.AI;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
+namespace kevin.Application.Services.AI
+{
+    /// <summary>
+    /// 智能体群聊服务：群聊配置 CRUD + 群聊会话创建 + 多智能体协调执行引擎。
+    /// <para>
+    /// 协调策略（优先级 + 终结者）：成员按 Priority 升序发言；每轮所有非终结者依次发言，
+    /// 发言前经共享历史看到此前所有成员的完整发言（共享上下文、互相借鉴迭代改进）；
+    /// 循环 MaxRounds 轮后由终结者最后汇总发言并终止；无终结者时最后一轮最后一位成员即最终回答。
+    /// </para>
+    /// </summary>
+    public class AIGroupChatsService : BaseService, IAIGroupChatsService
+    {
+        public IAIGroupChatsRp aIGroupChatsRp { get; set; }
+
+        public IAIGroupChatMembersRp aIGroupChatMembersRp { get; set; }
+
+        public IAIAppsService aIAppsService { get; set; }
+
+        public IAIPromptsService aIPromptsService { get; set; }
+
+        public IAIModelsService aIModelsService { get; set; }
+
+        public IAIAgentService aIAgentService { get; set; }
+
+        public IKevinAIChatMessageStore kevinAIChatMessageStore { get; set; }
+
+        public IAIChatsService aIChatsService { get; set; }
+
+        public IAIChatsRp aIChatsRp { get; set; }
+
+        public IAIChatHistorysRp aIChatHistorysRp { get; set; }
+
+        private readonly IAIShareInfoService _aIShareInfoService;
+
+        private readonly IAIInputOutputSafetyService _aIInputOutputSafetyService;
+
+        private readonly IUserAIContextService _userAIContextService;
+
+        private readonly IModalityContentBuilder _modalityContentBuilder;
+
+        public AIGroupChatsService(IHttpContextAccessor _httpContextAccessor, IAIGroupChatsRp _aIGroupChatsRp, IAIGroupChatMembersRp _aIGroupChatMembersRp,
+            IAIAppsService _aIAppsService, IAIPromptsService _aIPromptsService, IAIModelsService _aIModelsService, IAIAgentService _aIAgentService,
+            IKevinAIChatMessageStore _kevinAIChatMessageStore, IAIChatsService _aIChatsService, IAIChatsRp _aIChatsRp, IAIChatHistorysRp _aIChatHistorysRp,
+            IAIShareInfoService aIShareInfoService, IAIInputOutputSafetyService aIInputOutputSafetyService, IUserAIContextService userAIContextService,
+            IModalityContentBuilder modalityContentBuilder) : base(_httpContextAccessor)
+        {
+            this.aIGroupChatsRp = _aIGroupChatsRp;
+            this.aIGroupChatMembersRp = _aIGroupChatMembersRp;
+            this.aIAppsService = _aIAppsService;
+            this.aIPromptsService = _aIPromptsService;
+            this.aIModelsService = _aIModelsService;
+            this.aIAgentService = _aIAgentService;
+            this.kevinAIChatMessageStore = _kevinAIChatMessageStore;
+            this.aIChatsService = _aIChatsService;
+            this.aIChatsRp = _aIChatsRp;
+            this.aIChatHistorysRp = _aIChatHistorysRp;
+            this._aIShareInfoService = aIShareInfoService;
+            this._aIInputOutputSafetyService = aIInputOutputSafetyService;
+            this._userAIContextService = userAIContextService;
+            this._modalityContentBuilder = modalityContentBuilder;
+        }
+
+        #region 群聊配置 CRUD
+
+        /// <summary>
+        /// 分页获取群聊配置（管理页，含成员）
+        /// </summary>
+        public async Task<dtoPageData<AIGroupChatsDto>> GetPageData(dtoPagePar<string> dtoPage)
+        {
+            var result = new dtoPageData<AIGroupChatsDto>();
+            int skip = dtoPage.GetSkip();
+            var data = aIGroupChatsRp.Query(isTenant: true, isDataPer: true).Where(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId);
+            if (!string.IsNullOrEmpty(dtoPage.searchKey))
+            {
+                data = data.Where(t => t.Name.Contains(dtoPage.searchKey) || (t.Describe ?? "").Contains(dtoPage.searchKey));
+            }
+            result.total = await data.CountAsync();
+            var dbdata = await data.OrderByDescending(x => x.CreateTime).Skip(skip).Take(dtoPage.pageSize)
+                .Include(t => t.Members).ThenInclude(m => m.App).Include(t => t.CreateUser).Include(t => t.UpdateUser).ToListAsync();
+            // Members 嵌套映射不参与 AutoMapper 自动映射（缺少元素级 TypeMap），随后由 BuildMembersDtos 重建
+            result.data = dbdata.MapToList<AIGroupChatsDto>(cfg =>
+            {
+                cfg.CreateMap<TAIGroupChats, AIGroupChatsDto>()
+                    .ForMember(d => d.Members, o => o.Ignore());
+            });
+            foreach (var dto in result.data)
+            {
+                var entity = dbdata.FirstOrDefault(d => d.Id == dto.Id);
+                dto.CreateUser = entity?.CreateUser?.Name;
+                dto.UpdateUser = entity?.UpdateUser?.Name;
+                dto.Members = BuildMembersDtos(entity);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 获取当前租户全部可用群聊（成员数 > 0，聊天页选择器用）
+        /// </summary>
+        public async Task<List<AIGroupChatsDto>> GetMyGroupChats()
+        {
+            var list = await aIGroupChatsRp.Query(isTenant: true, isDataPer: false)
+                .Where(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId)
+                .Include(t => t.Members).ThenInclude(m => m.App)
+                .OrderByDescending(t => t.CreateTime)
+                .ToListAsync();
+            var result = new List<AIGroupChatsDto>();
+            foreach (var item in list)
+            {
+                if (item.Members == null || !item.Members.Any(m => m.IsDelete == false)) continue;
+                var dto = item.MapTo<AIGroupChatsDto>();
+                dto.Members = BuildMembersDtos(item);
+                result.Add(dto);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 获取群聊详情（含成员）
+        /// </summary>
+        public async Task<AIGroupChatsDto> GetDetails(long id)
+        {
+            var item = await aIGroupChatsRp.Query(isTenant: true, isDataPer: false)
+                .Include(t => t.Members).ThenInclude(m => m.App)
+                .FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId && t.Id == id);
+            if (item == default) throw new UserFriendlyException("群聊不存在或已删除");
+            var dto = item.MapTo<AIGroupChatsDto>();
+            dto.Members = BuildMembersDtos(item);
+            return dto;
+        }
+
+        /// <summary>
+        /// 新增或编辑群聊：成员整体提交，编辑时按 GroupChatId 软删旧成员后全量重建
+        /// </summary>
+        public async Task<bool> AddEdit(AIGroupChatsDto par)
+        {
+            if (string.IsNullOrWhiteSpace(par.Name)) throw new UserFriendlyException("群聊名称不能为空");
+            if (par.Members == null || par.Members.Count == 0) throw new UserFriendlyException("群聊至少需要一个成员");
+            if (par.Members.GroupBy(t => t.AppId).Any(g => g.Count() > 1)) throw new UserFriendlyException("群聊成员不能重复");
+            if (await aIGroupChatsRp.Query(isTenant: true, isDataPer: true)
+                .AnyAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId && t.Name == par.Name && t.Id != par.Id))
+            {
+                throw new UserFriendlyException("群聊名称已存在");
+            }
+            var availableApps = await aIAppsService.GetMyALLList();
+            foreach (var m in par.Members)
+            {
+                if (availableApps.Any(t => t.Id == m.AppId) == false) throw new UserFriendlyException($"智能体 {m.AppName ?? m.AppId.ToString()} 不存在或不可用");
+            }
+
+            TAIGroupChats add;
+            if (par.Id > 0)
+            {
+                add = await aIGroupChatsRp.Query(isTenant: true, isDataPer: true).Include(t => t.Members)
+                    .FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId && t.Id == par.Id)
+                    ?? throw new UserFriendlyException("群聊不存在或已删除");
+                add.UpdateTime = DateTime.Now;
+                add.UpdateUserId = CurrentUser.UserId;
+            }
+            else
+            {
+                add = new TAIGroupChats
+                {
+                    Id = SnowflakeIdService.GetNextId(),
+                    IsDelete = false,
+                    CreateTime = DateTime.Now,
+                    CreateUserId = CurrentUser.UserId,
+                    TenantId = CurrentUser.TenantId,
+                };
+                aIGroupChatsRp.Add(add);
+            }
+            add.Name = par.Name;
+            add.Describe = par.Describe;
+            add.Icon = par.Icon;
+            add.MaxRounds = Math.Clamp(par.MaxRounds <= 0 ? 1 : par.MaxRounds, 1, 20);
+            // 系统预置标记仅允许由平台侧维护（接口不回传则保持原值，新增默认 false）
+            if (par.Id <= 0) add.IsSystem = false;
+
+            // 编辑：软删全部旧成员后按提交清单重建，保证成员与顺序和前端所见一致
+            if (par.Id > 0)
+            {
+                foreach (var old in add.Members.Where(t => t.IsDelete == false))
+                {
+                    old.IsDelete = true;
+                    old.DeleteTime = DateTime.Now;
+                }
+            }
+            foreach (var m in par.Members)
+            {
+                aIGroupChatMembersRp.Add(new TAIGroupChatMembers
+                {
+                    Id = SnowflakeIdService.GetNextId(),
+                    GroupChatId = add.Id,
+                    AppId = m.AppId,
+                    Priority = m.Priority,
+                    IsTerminator = m.IsTerminator,
+                    RolePrompt = m.RolePrompt,
+                    IsDelete = false,
+                    CreateTime = DateTime.Now,
+                    CreateUserId = CurrentUser.UserId,
+                    TenantId = CurrentUser.TenantId,
+                });
+            }
+            await aIGroupChatsRp.SaveChangesAsync();
+            return true;
+        }
+
+        /// <summary>
+        /// 删除群聊：系统预置群聊不可删除；已有会话引用不级联处理（会话保留，后续发言时提示群聊已删除）
+        /// </summary>
+        public async Task<bool> Delete(long id)
+        {
+            var item = await aIGroupChatsRp.Query(isTenant: true, isDataPer: true)
+                .Include(t => t.Members)
+                .FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId && t.Id == id);
+            if (item == default) throw new UserFriendlyException("数据不存在或已删除");
+            if (item.IsSystem) throw new UserFriendlyException("系统预置群聊不可删除");
+            item.IsDelete = true;
+            item.DeleteTime = DateTime.Now;
+            item.DeleteUserId = CurrentUser.UserId;
+            foreach (var m in item.Members.Where(t => t.IsDelete == false))
+            {
+                m.IsDelete = true;
+                m.DeleteTime = DateTime.Now;
+            }
+            await aIGroupChatsRp.SaveChangesAsync();
+            return true;
+        }
+
+        /// <summary>
+        /// 创建群聊会话：TAIChats 挂 GroupChatId（AppId=null 表示非单智能体会话），落欢迎语
+        /// </summary>
+        public async Task<AIChatsDto> AddChat(long groupChatId)
+        {
+            var groupChat = await aIGroupChatsRp.Query(isTenant: true, isDataPer: false)
+                .Include(t => t.Members).ThenInclude(m => m.App)
+                .FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId && t.Id == groupChatId);
+            if (groupChat == default) throw new UserFriendlyException("群聊不存在或已删除");
+            var members = groupChat.Members?.Where(t => t.IsDelete == false).OrderBy(t => t.Priority).ThenBy(t => t.Id).ToList() ?? new List<TAIGroupChatMembers>();
+            if (members.Count == 0) throw new UserFriendlyException("该群聊没有可用成员，请先配置群聊成员");
+
+            var add = new TAIChats
+            {
+                Id = SnowflakeIdService.GetNextId(),
+                IsDelete = false,
+                CreateTime = DateTime.Now,
+                UpdateTime = DateTime.Now,
+                CreateUserId = CurrentUser.UserId,
+                TenantId = CurrentUser.TenantId,
+                UserId = CurrentUser.UserId,
+                AppId = null,
+                GroupChatId = groupChat.Id,
+                Name = groupChat.Name,
+                IsHidden = false,
+            };
+            aIChatsRp.Add(add);
+            await aIChatsRp.SaveChangesAsync();
+
+            var memberNames = string.Join("、", members.Select(m => m.App?.Name ?? ("#" + m.AppId)));
+            var welcome = new TAIChatHistorys
+            {
+                Id = SnowflakeIdService.GetNextId(),
+                IsDelete = false,
+                CreateTime = DateTime.Now,
+                CreateUserId = CurrentUser.UserId,
+                TenantId = CurrentUser.TenantId,
+                IsSend = false,
+                AIChatsId = add.Id,
+                Content = $"群聊已就绪：{memberNames} 将协作回答你的问题，请开始提问..."
+            };
+            aIChatHistorysRp.Add(welcome);
+            await aIChatHistorysRp.SaveChangesAsync();
+            return add.MapTo<AIChatsDto>();
+        }
+
+        /// <summary>
+        /// 成员 DTO 组装：按优先级升序、补 AppName/AppIcon（智能体名做兜底展示）
+        /// </summary>
+        private List<AIGroupChatMembersDto>? BuildMembersDtos(TAIGroupChats? entity)
+        {
+            if (entity?.Members == null) return null;
+            return entity.Members.Where(t => t.IsDelete == false)
+                .OrderBy(t => t.Priority).ThenBy(t => t.Id)
+                .MapToList<TAIGroupChatMembers, AIGroupChatMembersDto>()
+                .Select(t =>
+                {
+                    t.AppName = entity.Members.FirstOrDefault(m => m.Id == t.Id)?.App?.Name ?? ("#" + t.AppId);
+                    t.AppIcon = entity.Members.FirstOrDefault(m => m.Id == t.Id)?.App?.Icon;
+                    return t;
+                })
+                .ToList();
+        }
+
+        #endregion
+
+        #region 群聊执行引擎
+
+        /// <summary>提问落库时的默认失败原因：本轮收尾若仍是这个值，说明没有成员产出有效回复</summary>
+        private const string SendInterruptedReason = "群聊未产出有效回复，可点击重试";
+
+        /// <summary>
+        /// 群聊消息存储序列化选项：与 KevinChatMessageStore 入库口径一致（不转义中文），保证共享历史可被正常反序列化
+        /// </summary>
+        private static readonly JsonSerializerOptions GroupStoreJsonOptions = new()
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            WriteIndented = false,
+        };
+
+        /// <summary>
+        /// 群聊执行引擎：装配群聊与成员 → 提问落库并写入共享历史 → 优先级+终结者协调循环 → 收尾
+        /// </summary>
+        public async Task<AIChatHistorysDto> SendToGroupAsync(AIChatHistorysDto par, Func<string, IChatStreamOutput> outputFactory, CancellationToken cancellationToken)
+        {
+            #region 会话与群聊装配
+            var chat = await aIChatsRp.Query(isTenant: true, isDataPer: false)
+                .FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId && t.Id == par.AIChatsId && t.GroupChatId != null, cancellationToken);
+            if (chat == default) throw new UserFriendlyException("群聊会话不存在或已删除");
+            if (chat.UserId != CurrentUser.UserId) throw new UserFriendlyException("无权使用该会话");
+            var groupChat = await aIGroupChatsRp.Query(isTenant: true, isDataPer: false)
+                .Include(t => t.Members).ThenInclude(m => m.App)
+                .FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId && t.Id == chat.GroupChatId, cancellationToken);
+            if (groupChat == default) throw new UserFriendlyException("群聊不存在或已删除，请新建群聊会话");
+            var members = groupChat.Members?.Where(t => t.IsDelete == false).OrderBy(t => t.Priority).ThenBy(t => t.Id).ToList() ?? new List<TAIGroupChatMembers>();
+            if (members.Count == 0) throw new UserFriendlyException("该群聊没有可用成员，请先配置群聊成员");
+            #endregion
+
+            #region 重试废弃（与单聊同口径：废弃上次失败提问及其后回复）
+            var retryCount = 0;
+            if (par.RetryOfId != default)
+            {
+                var oldAsk = await aIChatHistorysRp.Query(isTenant: true, isDataPer: false).FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId
+                    && t.AIChatsId == par.AIChatsId && t.Id == par.RetryOfId && t.IsSend == true, cancellationToken);
+                if (oldAsk != default)
+                {
+                    var oldAnswers = await aIChatHistorysRp.Query(isTenant: true, isDataPer: false).Where(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId
+                            && t.AIChatsId == par.AIChatsId && t.IsSend == false && t.CreateTime >= oldAsk.CreateTime).ToListAsync(cancellationToken);
+                    oldAsk.IsDelete = true;
+                    oldAsk.DeleteTime = DateTime.Now;
+                    foreach (var oldAnswer in oldAnswers)
+                    {
+                        oldAnswer.IsDelete = true;
+                        oldAnswer.DeleteTime = DateTime.Now;
+                    }
+                    retryCount = oldAsk.RetryCount + 1;
+                    await aIChatHistorysRp.SaveChangesAsync(cancellationToken);
+                }
+            }
+            #endregion
+
+            // 提问长度守卫（与单聊同上限）
+            var askLength = par.Content?.Length ?? 0;
+            if (askLength > CharLimits.AskContent)
+            {
+                throw new UserFriendlyException($"单条消息内容过长（{askLength} 字符，上限 {CharLimits.AskContent} 字符），请精简或分批发送。");
+            }
+            if (string.IsNullOrWhiteSpace(par.Content)) throw new UserFriendlyException("请输入要咨询的内容后再发送。");
+
+            // 提问落库（失败态先行，收尾改回）
+            var count = await aIChatHistorysRp.Query(isTenant: true, isDataPer: false).Where(t => t.IsDelete == false && t.AIChatsId == par.AIChatsId).CountAsync(cancellationToken);
+            var add = par.MapTo<TAIChatHistorys>();
+            add.Id = par.Id == default ? SnowflakeIdService.GetNextId() : par.Id;
+            add.IsDelete = false;
+            add.CreateTime = DateTime.Now;
+            add.CreateUserId = CurrentUser.UserId;
+            add.TenantId = CurrentUser.TenantId;
+            add.IsSend = true;
+            add.RetryCount = retryCount;
+            add.SendStatus = retryCount > 0 ? AIChatHistorysSendStatusEnums.Retrying : AIChatHistorysSendStatusEnums.Fail;
+            add.FailReason = SendInterruptedReason;
+            aIChatHistorysRp.Add(add);
+            await aIChatHistorysRp.SaveChangesAsync(cancellationToken);
+
+            // 输出通道与"群聊开始"广播（成员名单：前端据此渲染参与成员与发言顺序）
+            var output = outputFactory(add.Id.ToString());
+            await WriteGroupEventAsync(output, "start", new Dictionary<string, object?>
+            {
+                ["groupChatId"] = groupChat.Id,
+                ["groupChatName"] = groupChat.Name,
+                ["maxRounds"] = Math.Max(1, groupChat.MaxRounds),
+                ["members"] = members.Select(m => (object)new Dictionary<string, object?>
+                {
+                    ["appId"] = m.AppId,
+                    ["appName"] = m.App?.Name ?? ("#" + m.AppId),
+                    ["priority"] = m.Priority,
+                    ["isTerminator"] = m.IsTerminator,
+                }).ToList(),
+            });
+
+            // 附件解析（与单聊共用 IModalityContentBuilder）：文档解析文本拼进共享历史，让每位成员都能看到文件内容；
+            // 图片/音频等媒体附件写文件名与地址提示（成员可经远程文件解析工具自行读取）
+            var userFileText = await BuildGroupFileContextAsync(par, cancellationToken);
+
+            // 用户提问写入群聊共享历史（AuthorName="用户"，后续成员经历史提供器读出）
+            try
+            {
+                await AppendToGroupHistoryAsync(par.AIChatsId, new ChatMessage(ChatRole.User, (par.Content ?? "") + userFileText) { AuthorName = "用户" }, add.Id, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                // 共享历史写入失败会让成员看不到本轮提问，直接终止并保留失败提问记录
+                LogHelper.logger.Error("群聊用户提问写入共享历史失败:", ex);
+                throw new UserFriendlyException("群聊共享上下文写入失败，请稍后重试");
+            }
+
+            #region 协调循环（优先级 + 终结者）
+            var speakers = members.Where(t => t.IsTerminator == false).ToList();
+            var terminator = members.FirstOrDefault(t => t.IsTerminator);
+            // 全部成员都标了终结者等异常配置下兜底：取优先级最高的成员作唯一发言者
+            if (speakers.Count == 0)
+            {
+                speakers = new List<TAIGroupChatMembers> { terminator ?? members[0] };
+                terminator = null;
+            }
+            var maxRounds = Math.Max(1, groupChat.MaxRounds);
+            TAIChatHistorys? lastReply = null;
+            var anySuccess = false;
+            try
+            {
+                for (int round = 1; round <= maxRounds; round++)
+                {
+                    foreach (var speaker in speakers)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var reply = await SpeakMemberAsync(speaker, round, maxRounds, false, chat, par, userFileText, output, cancellationToken);
+                        if (reply != default)
+                        {
+                            lastReply = reply;
+                            if (reply.SendStatus == AIChatHistorysSendStatusEnums.Success) anySuccess = true;
+                        }
+                    }
+                    // 提前终止门控：非最后一轮时由终结者判断讨论是否已充分，充分则跳出轮次循环提前收尾
+                    if (round < maxRounds && terminator != default)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (await AskTerminatorGateAsync(terminator, round, maxRounds, chat, par, output, cancellationToken)) break;
+                    }
+                }
+                if (terminator != default)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var reply = await SpeakMemberAsync(terminator, maxRounds + 1, maxRounds, true, chat, par, userFileText, output, cancellationToken);
+                    if (reply != default)
+                    {
+                        lastReply = reply;
+                        if (reply.SendStatus == AIChatHistorysSendStatusEnums.Success) anySuccess = true;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // 客户端中止：提问按失败收尾（固定不带请求 token，避免写入时被置位的 token 直接抛回）
+                add.SendStatus = AIChatHistorysSendStatusEnums.Fail;
+                add.FailReason = "发送已中止（客户端取消或请求超时）";
+                await aIChatHistorysRp.SaveChangesAsync(CancellationToken.None);
+                return add.MapTo<AIChatHistorysDto>();
+            }
+            #endregion
+
+            // 收尾：提问状态定稿 + 会话摘要更新
+            add.SendStatus = anySuccess ? AIChatHistorysSendStatusEnums.Success : AIChatHistorysSendStatusEnums.Fail;
+            if (!anySuccess) add.FailReason = SendInterruptedReason;
+            await aIChatHistorysRp.SaveChangesAsync(cancellationToken);
+            await aIChatsService.UpdateNameAndMsg(chat.Id, count <= 1 ? (par.Content ?? "") : "", lastReply?.Content ?? "");
+
+            var result = (lastReply ?? add).MapTo<AIChatHistorysDto>();
+            return result;
+        }
+
+        /// <summary>
+        /// 解析用户上传附件（与单聊共用 IModalityContentBuilder）：文档解析文本直接拼进共享历史，
+        /// 图片/音频等媒体附件写文件名与地址提示（共享历史纯文本传递，媒体二进制不进成员上下文，
+        /// 成员可经远程文件解析工具自行读取）；返回以 UploadedFileContextHeader 开头的文本段，
+        /// 该前缀同时让 KevinChatMessageStore 的 Token 裁剪把这条提问识别为文件消息优先保护。
+        /// </summary>
+        private async Task<string> BuildGroupFileContextAsync(AIChatHistorysDto par, CancellationToken ct)
+        {
+            if (string.IsNullOrWhiteSpace(par.ContentFileUrls)) return "";
+            var fileUrls = par.ContentFileUrls.Split(',', StringSplitOptions.RemoveEmptyEntries);
+            var fileNames = !string.IsNullOrWhiteSpace(par.FileNames)
+                ? par.FileNames.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                : new string[fileUrls.Length];
+
+            var tasks = new List<Task<ModalityContentResult>>(fileUrls.Length);
+            for (int i = 0; i < fileUrls.Length; i++)
+            {
+                var url = fileUrls[i].Trim();
+                var name = i < fileNames.Length ? fileNames[i].Trim() : null;
+                tasks.Add(_modalityContentBuilder.BuildAsync(url, string.IsNullOrWhiteSpace(name) ? null : name, ct));
+            }
+            var results = await Task.WhenAll(tasks);
+
+            var sb = new StringBuilder();
+            sb.Append("\n" + SystemPrompt.UploadedFileContextHeader);
+            for (int i = 0; i < results.Length; i++)
+            {
+                var r = results[i];
+                var originalUrl = fileUrls[i].Trim();
+                var originalName = i < fileNames.Length && !string.IsNullOrWhiteSpace(fileNames[i])
+                    ? fileNames[i].Trim()
+                    : r.FileName;
+                if (!string.IsNullOrEmpty(r.Error))
+                {
+                    sb.AppendLine($"\n文件名：【{originalName}】\n文件地址：【{originalUrl}】\n({r.Error})");
+                }
+                else if (r.Kind == ModalityKind.Image || r.Kind == ModalityKind.Audio)
+                {
+                    sb.AppendLine($"\n文件名：【{originalName}】\n文件地址：【{originalUrl}】\n({(r.Kind == ModalityKind.Image ? "图片" : "音频")}附件，如需要请用远程文件解析工具读取该地址)");
+                }
+                else if (!string.IsNullOrEmpty(r.ExtractedText))
+                {
+                    sb.AppendLine($"\n文件名：【{originalName}】\n文件地址：【{originalUrl}】\n文件内容如下：");
+                    sb.AppendLine(r.ExtractedText);
+                }
+                else
+                {
+                    sb.AppendLine($"\n文件名：【{originalName}】\n文件地址：【{originalUrl}】");
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// 单个成员的一次发言：构建该智能体的系统提示词与能力集 → 流式调用 → 文本写回共享历史 → 落库发言记录。
+        /// <para>成员级异常不中断整个群聊：发言失败按失败记录落库并广播，协调循环继续下一位。</para>
+        /// </summary>
+        private async Task<TAIChatHistorys?> SpeakMemberAsync(TAIGroupChatMembers member, int round, int maxRounds, bool isFinal, TAIChats chat, AIChatHistorysDto par, string userFileText, IChatStreamOutput output, CancellationToken ct)
+        {
+            AIAppsDto aiapp;
+            try
+            {
+                aiapp = await aIAppsService.GetDetails(member.AppId);
+            }
+            catch (Exception ex)
+            {
+                await WriteGroupEventAsync(output, "turn_end", new Dictionary<string, object?>
+                {
+                    ["authorAppId"] = member.AppId,
+                    ["authorName"] = "#" + member.AppId,
+                    ["content"] = $"成员智能体加载失败：{ex.Message}",
+                    ["isSuccess"] = false,
+                    ["round"] = round,
+                });
+                return null;
+            }
+            var authorName = aiapp.Name ?? ("#" + member.AppId);
+
+            await WriteGroupEventAsync(output, "turn_start", new Dictionary<string, object?>
+            {
+                ["authorAppId"] = member.AppId,
+                ["authorName"] = authorName,
+                ["round"] = round,
+                ["priority"] = member.Priority,
+                ["isFinal"] = isFinal,
+            });
+
+            // 发言记录先行落库（失败态），流式过程只更新内存，收尾再改回
+            var reply = new TAIChatHistorys
+            {
+                Id = SnowflakeIdService.GetNextId(),
+                IsDelete = false,
+                CreateTime = DateTime.Now,
+                CreateUserId = CurrentUser.UserId,
+                TenantId = CurrentUser.TenantId,
+                IsSend = false,
+                AIChatsId = chat.Id,
+                AuthorAppId = member.AppId,
+                AuthorName = authorName,
+                SendStatus = AIChatHistorysSendStatusEnums.Fail,
+                FailReason = SendInterruptedReason,
+            };
+            aIChatHistorysRp.Add(reply);
+            await aIChatHistorysRp.SaveChangesAsync(ct);
+
+            var sb = new StringBuilder();
+            AISetting? aiSetting = default;
+            var turnStart = DateTime.UtcNow;
+            try
+            {
+                // Auto 模式解析：种子按“群聊会话 + 成员”固定，同一成员跨轮模型稳定（命中提示词缓存）
+                if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
+                {
+                    var allModels = await aIModelsService.GetNoPerALLList(1);
+                    if (allModels.Count == 0) throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
+                    aiapp.ChatModelID = AIAppsService.ResolveAutoChatModelId(allModels, chat.Id.ToString() + "_gc_" + member.AppId.ToString());
+                }
+                var aIModels = await aIModelsService.GetDetails(aiapp.ChatModelID.ToTryInt64());
+                var aIPrompts = await aIPromptsService.GetDetails(aiapp.AIPromptID);
+
+                // 共享会话信息：工具（媒体解析等）复用本成员智能体的模型连接
+                _aIShareInfoService.InitData(new AIShareInfoDto
+                {
+                    AIAppsId = aiapp.Id,
+                    AIChatsId = chat.Id,
+                    UserId = CurrentUser.UserId,
+                    UserName = CurrentUser.UserName,
+                    TenantId = CurrentUser.TenantId,
+                    AuthorizedDomains = aiapp.AuthorizedDomains,
+                    ContentLengthLimit = aiapp.ContentLengthLimit,
+                    IsSecurityIntercept = aiapp.IsSecurityIntercept,
+                    ChatMessageLimit = aiapp.ChatMessageLimit,
+                    AIUrl = aIModels.EndPoint,
+                    AIKeySecret = aIModels.ModelKey,
+                    AIDefaultModel = aIModels.ModelName,
+                    EnableAudioInput = aIModels.AIModelType.HasFlag(AIModelType.AudioUnderstanding),
+                });
+
+                // 群聊协作提示词：通用规则 + 该成员角色定位（RolePrompt）按角色动态生成
+                var systemPrompt = await BuildGroupSystemPromptAsync(aiapp, aIPrompts, member, isFinal, round, maxRounds);
+                // 关键：readOnlyHistory=true —— 成员发言由本引擎手动写回共享历史（带 AuthorName），框架不再自动写
+                var chatAgOs = await aIAppsService.GetAppAIAgentOptions(aiapp, aIPrompts, systemPrompt, par, ct,
+                    readOnlyHistory: true, userQuery: null, aIChatHistorysId: reply.Id);
+                aiSetting = new AISetting
+                {
+                    AIUrl = aIModels.EndPoint,
+                    AIKeySecret = aIModels.ModelKey,
+                    AIDefaultModel = aIModels.ModelName,
+                    // 群聊统一流式：前端需要实时看到"谁在发言"
+                    IsStreame = true,
+                    IsHttpLog = aiapp.IsHttpLog,
+                    MaxRetries = aiapp.MaxRetries,
+                    NetworkTimeout = aiapp.NetworkTimeout,
+                    IsAISkills = aiapp.IsSkill,
+                    IsAITools = aiapp.IsAITools,
+                    IsMcpTools = aiapp.IsMcp,
+                    IsMemory = aiapp.IsMemory,
+                    IsKnowledgeBase = aiapp.KmsId.HasValue && aiapp.KmsId.Value > 0,
+                    StreameCallback = async (msg) =>
+                    {
+                        sb.Append(msg);
+                        await WriteGroupEventAsync(output, "chunk", new Dictionary<string, object?>
+                        {
+                            ["authorAppId"] = member.AppId,
+                            ["delta"] = msg,
+                        });
+                    },
+                };
+                // 只传本轮用户提问（含附件解析文本）：完整共享历史由 ChatHistoryProvider（KevinChatMessageStore）按群聊会话读出
+                var (_, _, _, runText, runToken) = await aIAgentService.CreateOpenAIAgentAndSendMSG(aiSetting, chatAgOs,
+                    new List<ChatMessage> { new ChatMessage(ChatRole.User, (par.Content ?? "") + userFileText) }, null, null, false, ct);
+
+                // 输出安全审查（与单聊同口径）
+                var reslutAiCheck = await _aIInputOutputSafetyService.CheckAIOutput(runText);
+                if (!reslutAiCheck.Item1)
+                {
+                    throw new UserFriendlyException($"AI输出内容非法：{reslutAiCheck.Item2?.SafetyMessage}");
+                }
+
+                reply.Content = CharLimits.ShrinkForDb(runText, CharLimits.AnswerContent);
+                if (runToken != default)
+                {
+                    reply.CachedInputTokenCount = runToken.CachedInputTokenCount;
+                    reply.InputTokenCount = runToken.InputTokenCount;
+                    reply.OutputTokenCount = runToken.OutputTokenCount;
+                    reply.TotalTokenCount = runToken.TotalTokenCount;
+                    reply.ReasoningTokenCount = runToken.ReasoningTokenCount;
+                }
+                var sendFail = aiSetting.LastError != default;
+                reply.FailReason = sendFail ? $"发言失败：{aiSetting.LastError!.Message}" : null;
+                reply.SendStatus = sendFail ? AIChatHistorysSendStatusEnums.Fail : AIChatHistorysSendStatusEnums.Success;
+                if (!sendFail)
+                {
+                    // 发言写回共享历史（带发言人名称）：后续成员经历史提供器看到本轮完整发言
+                    await AppendToGroupHistoryAsync(chat.Id, new ChatMessage(ChatRole.Assistant, reply.Content) { AuthorName = authorName }, reply.Id, ct);
+                    // Token 额度领域事件：与单聊同路径记录用量
+                    if ((reply.InputTokenCount ?? 0) + (reply.OutputTokenCount ?? 0) > 0)
+                    {
+                        reply.AddDomainEvent(new TAIChatHistorysCreatedEvent(reply), EventBusEnums.Add);
+                    }
+                }
+                reply.DurationSeconds = Math.Round((DateTime.UtcNow - turnStart).TotalSeconds, 1);
+            }
+            catch (OperationCanceledException)
+            {
+                reply.FailReason = "已中止";
+                if (sb.Length > 0) reply.Content = CharLimits.ShrinkForDb(sb.ToString(), CharLimits.AnswerContent);
+                reply.DurationSeconds = Math.Round((DateTime.UtcNow - turnStart).TotalSeconds, 1);
+                await aIChatHistorysRp.SaveChangesAsync(CancellationToken.None);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // 成员级异常不中断群聊：按失败发言落库并广播，下一位成员继续
+                reply.FailReason = $"发言失败：{ex.GetType().Name}: {ex.InnerException?.Message ?? ex.Message}";
+                if (sb.Length > 0) reply.Content = CharLimits.ShrinkForDb(sb.ToString(), CharLimits.AnswerContent);
+                reply.DurationSeconds = Math.Round((DateTime.UtcNow - turnStart).TotalSeconds, 1);
+                await aIChatHistorysRp.SaveChangesAsync(CancellationToken.None);
+            }
+            finally
+            {
+                // 正常路径下把成功/失败状态定稿（保存固定不带请求 token）
+                await aIChatHistorysRp.SaveChangesAsync(CancellationToken.None);
+            }
+
+            // 发言完成广播：前端据此把流式气泡定稿
+            await WriteGroupEventAsync(output, "turn_end", new Dictionary<string, object?>
+            {
+                ["authorAppId"] = member.AppId,
+                ["authorName"] = authorName,
+                ["content"] = reply.Content,
+                ["dbId"] = reply.Id.ToString(),
+                ["isSuccess"] = reply.SendStatus == AIChatHistorysSendStatusEnums.Success,
+                ["round"] = round,
+                ["durationSeconds"] = reply.DurationSeconds,
+            });
+            return reply;
+        }
+
+        /// <summary>
+        /// 终结者门控：每轮讨论结束后由终结者判断讨论是否已充分（只输出 FINALIZE/CONTINUE 单词），
+        /// 充分则提前收尾进入总结；判断不落库、不进共享历史，仅广播 gate 事件供前端提示。
+        /// 门控调用失败一律按继续处理（不因判断失败中断群聊）。
+        /// </summary>
+        private async Task<bool> AskTerminatorGateAsync(TAIGroupChatMembers terminator, int round, int maxRounds, TAIChats chat, AIChatHistorysDto par, IChatStreamOutput output, CancellationToken ct)
+        {
+            var sb = new StringBuilder();
+            try
+            {
+                var aiapp = await aIAppsService.GetDetails(terminator.AppId);
+                // Auto 模式解析：独立种子（不与他人共用），同群聊门控跨轮模型稳定
+                if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
+                {
+                    var allModels = await aIModelsService.GetNoPerALLList(1);
+                    if (allModels.Count == 0) return false;
+                    aiapp.ChatModelID = AIAppsService.ResolveAutoChatModelId(allModels, chat.Id.ToString() + "_gc_gate_" + terminator.AppId.ToString());
+                }
+                var aIModels = await aIModelsService.GetDetails(aiapp.ChatModelID.ToTryInt64());
+                var aIPrompts = await aIPromptsService.GetDetails(aiapp.AIPromptID);
+
+                _aIShareInfoService.InitData(new AIShareInfoDto
+                {
+                    AIAppsId = aiapp.Id,
+                    AIChatsId = chat.Id,
+                    UserId = CurrentUser.UserId,
+                    UserName = CurrentUser.UserName,
+                    TenantId = CurrentUser.TenantId,
+                    AuthorizedDomains = aiapp.AuthorizedDomains,
+                    ContentLengthLimit = aiapp.ContentLengthLimit,
+                    IsSecurityIntercept = aiapp.IsSecurityIntercept,
+                    ChatMessageLimit = aiapp.ChatMessageLimit,
+                    AIUrl = aIModels.EndPoint,
+                    AIKeySecret = aIModels.ModelKey,
+                    AIDefaultModel = aIModels.ModelName,
+                    EnableAudioInput = aIModels.AIModelType.HasFlag(AIModelType.AudioUnderstanding),
+                });
+
+                // 门控提示词：只要求输出单个词，解析稳定（前缀匹配容错模型多余输出）
+                var gatePrompt = SystemPrompt.SystemPromptText;
+                var userContextPrompt = await _userAIContextService.BuildUserContextPromptAsync(CurrentUser.UserId);
+                if (!string.IsNullOrWhiteSpace(userContextPrompt)) gatePrompt += "\n" + userContextPrompt;
+                gatePrompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
+                gatePrompt += $@"
+
+你是本群聊的主持人（终结者）。第 {round}/{maxRounds} 轮讨论已结束，你已看到全部发言历史。请判断讨论是否已充分：
+- 若关键问题已有明确结论、成员观点趋于一致，或继续讨论不会有实质进展 → 只回复：FINALIZE
+- 若仍存在明显分歧、信息不足或需要进一步迭代改进 → 只回复：CONTINUE
+你的回复必须且只能包含 FINALIZE 或 CONTINUE 其中一个单词，不要输出任何其他内容。";
+
+                // readOnlyHistory=true：只读共享历史，门控判断不写回；aIChatHistorysId 传 null 表示不落发言记录
+                var chatAgOs = await aIAppsService.GetAppAIAgentOptions(aiapp, aIPrompts, gatePrompt, par, ct,
+                    readOnlyHistory: true, userQuery: null, aIChatHistorysId: null);
+                var aiSetting = new AISetting
+                {
+                    AIUrl = aIModels.EndPoint,
+                    AIKeySecret = aIModels.ModelKey,
+                    AIDefaultModel = aIModels.ModelName,
+                    IsStreame = true,
+                    IsHttpLog = aiapp.IsHttpLog,
+                    MaxRetries = aiapp.MaxRetries,
+                    NetworkTimeout = aiapp.NetworkTimeout,
+                    // 门控只做判断，不挂载工具/技能/MCP，轻量快速
+                    IsAISkills = false,
+                    IsAITools = false,
+                    IsMcpTools = false,
+                    IsMemory = aiapp.IsMemory,
+                    IsKnowledgeBase = aiapp.KmsId.HasValue && aiapp.KmsId.Value > 0,
+                    StreameCallback = async (msg) => { sb.Append(msg); },
+                };
+                var (_, _, _, runText, _) = await aIAgentService.CreateOpenAIAgentAndSendMSG(aiSetting, chatAgOs,
+                    new List<ChatMessage> { new ChatMessage(ChatRole.User, par.Content ?? "") }, null, null, false, ct);
+
+                var decision = (runText ?? "").Trim();
+                var finalize = decision.StartsWith("FINALIZE", StringComparison.OrdinalIgnoreCase);
+                await WriteGroupEventAsync(output, "gate", new Dictionary<string, object?>
+                {
+                    ["round"] = round,
+                    ["finalize"] = finalize,
+                    ["summary"] = decision.Length > 200 ? decision.Substring(0, 200) : decision,
+                });
+                return finalize;
+            }
+            catch (Exception ex)
+            {
+                // 门控判断失败不阻断群聊：按继续讨论处理
+                LogHelper.logger.Error("群聊终结者门控判断失败:", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 组装群聊成员的系统提示词：基础提示词 + 用户 AI 上下文 + 智能体提示词 + 群聊协作规则 + 成员角色定位；
+        /// 终结者收尾轮追加总结职责说明。
+        /// </summary>
+        private async Task<string> BuildGroupSystemPromptAsync(AIAppsDto aiapp, AIPromptsDto aIPrompts, TAIGroupChatMembers member, bool isFinal, int round, int maxRounds)
+        {
+            var prompt = SystemPrompt.SystemPromptText;
+            var userContextPrompt = await _userAIContextService.BuildUserContextPromptAsync(CurrentUser.UserId);
+            if (!string.IsNullOrWhiteSpace(userContextPrompt)) prompt += "\n" + userContextPrompt;
+            prompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
+            // 群聊协作规则：成员看到完整共享历史，要求借鉴前序观点、迭代改进
+            prompt += $@"
+
+你正在一个多智能体群聊中协作回答用户问题（第 {round}/{maxRounds} 轮讨论）。群聊协作规则：
+1. 你拥有此前所有成员（含你自己）的完整发言历史，请充分参考并借鉴其中有效的观点、数据与结论，迭代改进自己的回答；避免简单重复他人已讲过的内容。
+2. 发言开头先简短点评你认为值得借鉴的前序观点（如有），再给出你自己的分析与补充。
+3. 你的发言应推动最终答案逐步完善，把新信息、新角度或纠错留给下一位成员。
+4. 保持专业、客观，尊重前序成员已有贡献，不要否定他人贡献本身。";
+            if (isFinal)
+            {
+                prompt += $@"
+
+这是你的总结发言：请综合此前所有成员的发言，去重、纠错、补齐，给出完整、可靠的最终答案。
+要求：直接面向用户输出最终答案，不要再点评讨论过程，也不要引入群聊讨论中未出现过的新论据。";
+            }
+            if (!string.IsNullOrWhiteSpace(member.RolePrompt))
+            {
+                prompt += "\n 你在本次群聊中的角色定位：\n" + member.RolePrompt;
+            }
+            return prompt;
+        }
+
+        /// <summary>
+        /// 把一条消息写入群聊共享历史（消息存储）：SerializedMessage 保留 AuthorName，
+        /// 反序列化后各成员经历史提供器能看到"是谁说的"。
+        /// </summary>
+        private async Task AppendToGroupHistoryAsync(long chatId, ChatMessage message, long? aIChatHistorysId, CancellationToken ct)
+        {
+            var item = new ChatHistoryItemDto
+            {
+                Key = chatId.ToString() + "-" + SnowflakeIdService.GetNextId(),
+                ThreadId = chatId.ToString(),
+                Timestamp = DateTimeOffset.Now,
+                Role = message.Role.Value,
+                SerializedMessage = JsonSerializer.Serialize(message, GroupStoreJsonOptions),
+                MessageText = message.Text,
+                MessageId = SnowflakeIdService.GetNextId().ToString(),
+                CreateTime = DateTime.Now,
+                AIChatHistorysId = aIChatHistorysId,
+            };
+            await kevinAIChatMessageStore.AddMessagesAsync(new List<ChatHistoryItemDto> { item }, ct);
+        }
+
+        /// <summary>
+        /// 群聊流式事件：统一以 groupchatmsg 通道下发 JSON（type + 字段），SignalR 与 SSE 适配器透传无需改动
+        /// </summary>
+        private static Task WriteGroupEventAsync(IChatStreamOutput output, string type, Dictionary<string, object?> fields)
+        {
+            fields["type"] = type;
+            return output.WriteAsync("groupchatmsg", JsonSerializer.Serialize(fields));
+        }
+
+        #endregion
+    }
+}

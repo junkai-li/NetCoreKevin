@@ -96,5 +96,21 @@ namespace kevin.Domain.Entities.AI
         /// </summary>
         [Description("已重试次数")]
         public int RetryCount { get; set; }
+
+        /// <summary>
+        /// 发言智能体Id（群聊场景下 AI 回复对应的智能体，单智能体对话为空）
+        /// </summary>
+        [Description("发言智能体Id")]
+        public long? AuthorAppId { get; set; }
+
+        [ForeignKey("AuthorAppId")]
+        public virtual TAIApps? AuthorApp { get; set; }
+
+        /// <summary>
+        /// 发言人名称（群聊场景下用于前端区分是哪位智能体在发言）
+        /// </summary>
+        [MaxLength(200)]
+        [Description("发言人名称")]
+        public String? AuthorName { get; set; }
     }
 }

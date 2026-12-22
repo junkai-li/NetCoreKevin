@@ -52,9 +52,13 @@ namespace Kevin.Api.Versioning
                 // 为每个接口生成唯一 operationId：控制器名_动作名
                 options.CustomOperationIds(apiDesc =>
                 {
-                    var controller = apiDesc.ActionDescriptor.RouteValues["controller"];
-                    var action = apiDesc.ActionDescriptor.RouteValues["action"];
-                    return $"{controller}_{action}";
+                    // 非 MVC 端点（如官方 OpenAI 托管端点）无 controller/action，回退使用相对路径
+                    if (apiDesc.ActionDescriptor.RouteValues.TryGetValue("controller", out var controller)
+                        && apiDesc.ActionDescriptor.RouteValues.TryGetValue("action", out var action))
+                    {
+                        return $"{controller}_{action}";
+                    }
+                    return apiDesc.RelativePath?.Replace('/', '_') ?? "endpoint";
                 });
             });
 

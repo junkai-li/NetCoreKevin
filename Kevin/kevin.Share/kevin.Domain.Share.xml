@@ -469,6 +469,16 @@
             <para>仅作为本轮入参使用，不落库。</para>
             </summary>
         </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIChatHistorysDto.AuthorAppId">
+            <summary>
+            发言智能体Id（群聊场景下 AI 回复对应的智能体，单智能体对话为空）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIChatHistorysDto.AuthorName">
+            <summary>
+            发言人名称（群聊场景下用于前端区分是哪位智能体在发言）
+            </summary>
+        </member>
         <member name="T:kevin.Domain.Share.Dtos.AI.AIExternalToolDto">
             <summary>外部客户端声明的工具定义（白名单匹配用：以 Name 为匹配键）</summary>
         </member>
@@ -516,6 +526,16 @@
         <member name="P:kevin.Domain.Share.Dtos.AI.AIChatsDto.IsHidden">
             <summary>
             是否隐藏
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIChatsDto.GroupChatId">
+            <summary>
+            群聊Id（智能体群聊会话关联：非空表示该会话由多智能体群聊驱动）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIChatsDto.GroupChatName">
+            <summary>
+            群聊名称（列表展示用）
             </summary>
         </member>
         <member name="P:kevin.Domain.Share.Dtos.AI.AIChatsDto.LastMessage">
@@ -571,6 +591,81 @@
         <member name="P:kevin.Domain.Share.Dtos.AI.AIContextUsageDto.TriggerRatio">
             <summary>
             自动压缩触发比例（未开启压缩时为 0）
+            </summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.AI.AIGroupChatMembersDto">
+            <summary>
+            智能体群聊成员
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIGroupChatMembersDto.GroupChatId">
+            <summary>
+            所属群聊Id
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIGroupChatMembersDto.AppId">
+            <summary>
+            参与的智能体Id
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIGroupChatMembersDto.AppName">
+            <summary>
+            智能体名称（列表展示用，不入库）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIGroupChatMembersDto.AppIcon">
+            <summary>
+            智能体图标（列表展示用，不入库）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIGroupChatMembersDto.Priority">
+            <summary>
+            发言优先级（升序：数值越小越先发言）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIGroupChatMembersDto.IsTerminator">
+            <summary>
+            是否终结者：最后汇总发言并终止群聊
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIGroupChatMembersDto.RolePrompt">
+            <summary>
+            成员群聊角色提示词（可选）
+            </summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.AI.AIGroupChatsDto">
+            <summary>
+            智能体群聊
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIGroupChatsDto.Name">
+            <summary>
+            群聊名称
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIGroupChatsDto.Describe">
+            <summary>
+            群聊描述
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIGroupChatsDto.Icon">
+            <summary>
+            群聊图标（emoji 或图片地址）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIGroupChatsDto.MaxRounds">
+            <summary>
+            最大发言轮数（协调循环兜底上限）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIGroupChatsDto.IsSystem">
+            <summary>
+            是否系统预置（系统预置群聊不可删除）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIGroupChatsDto.Members">
+            <summary>
+            群聊成员（保存时整体提交，服务端按 GroupChatId 全量重建）
             </summary>
         </member>
         <member name="P:kevin.Domain.Share.Dtos.AI.AIKmsDetailsDto.FileId">

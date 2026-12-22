@@ -55,7 +55,7 @@
               </template>
             </div>
             </div>
-            <div v-if="conversations.length === 0" class="session-empty">暂无对话，点右上角 + 开始</div>
+            <div v-if="visibleConversations.length === 0" class="session-empty">暂无对话，点右上角 + 开始</div>
           </template>
         </div>
       </div>
@@ -69,7 +69,7 @@
               <button v-if="!isReadonly" class="chat-title-edit-btn" title="重命名（仅本地生效，刷新后恢复服务端标题）" @click="startTitleEdit">
                 <EditOutlined />
               </button>
-              <span class="chat-title-agent" v-if="activeConversation.appId">{{ getAiAppName(activeConversation.appId) }}</span>
+              <span v-if="activeConversation.appId" class="chat-title-agent">{{ getAiAppName(activeConversation.appId) }}</span>
               <a-tag v-if="isReadonly" color="orange">只读</a-tag>
             </template>
             <input
@@ -822,7 +822,7 @@ import ChatKmsSkillSelector from "../../components/ai/ChatKmsSkillSelector.vue";
 import { message, Modal, Select } from "ant-design-vue";
 import { getMyAIAppsALLList } from "../../api/ai/aiapps.js";
 import { getAIChatsMyPageData, addAIChats, deleteAIChats, getAIChatsDetail } from "../../api/ai/aichats.js";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import {
   getAIChatHistorysPageData,
   addAIChatHistorys,
@@ -874,6 +874,7 @@ const handleMessageImgClick = (e) => {
 
 // 模拟数据
 const route = useRoute();
+const router = useRouter();
 const conversations = ref([]);
 const activeConversationId = ref(null);
 const activeConversation = ref(null);
@@ -2583,10 +2584,15 @@ const loadConversations = async () => {
           createdAt: item.createTime,
           updatedAt: item.updateTime,
           appId: item.appId,
+          // groupChatId 非空为群聊会话（由“我的群聊”页负责，本页过滤）
+          groupChatId: item.groupChatId || null,
+          groupChatName: item.groupChatName || '',
         }));
         // 带 chatId 跳入（查看对话）时由 openReadonlyChat 接管选中，这里不再默认选第一条
         if (!route.query.chatId) {
-          selectConversation(conversations.value[0]);
+          // 选第一条可见会话
+          const firstVisible = visibleConversations.value[0];
+          if (firstVisible) selectConversation(firstVisible);
         }
       } else {
         conversations.value = [];
@@ -2626,9 +2632,10 @@ const showAgentSelectionModal = (defaultAppId = null) => {
 
   // 创建模态框
   const modal = Modal.confirm({
-    title: "选择智能体",
+    title: "新建对话",
     content: () =>
       h("div", { class: "agent-selection-modal" }, [
+        h("div", { class: "modal-section-title" }, "选择智能体"),
         h(Select, {
           placeholder: "请选择智能体",
           options: aiApps.value,
@@ -2696,6 +2703,9 @@ const createNewConversation = async (appId) => {
 
     if (response && response.code === 200 && response.data) {
       await loadConversations();
+      // 新建后直接选中新会话：响应是欢迎语记录，aIChatsId 即新会话 Id（雪花Id按字符串比较）
+      const conv = conversations.value.find((c) => c.id === response.data.aIChatsId);
+      if (conv) await selectConversation(conv);
     } else {
       throw new Error(response?.msg || "创建对话失败");
     }
@@ -2754,6 +2764,8 @@ const openReadonlyChat = async (chatId) => {
         title: response.data.name || "任务对话",
         lastMessage: response.data.lastMessage || "",
         appId: response.data.appId,
+        groupChatId: response.data.groupChatId || null,
+        groupChatName: response.data.groupChatName || '',
       };
       // 隐藏对话不在会话列表里，插入顶部以便左侧高亮显示
       if (!conversations.value.some((c) => c.id === conv.id)) {
@@ -2973,14 +2985,14 @@ const retryMessage = async (failed) => {
   // 先本地占位成“重试中”，挡住连点；最终状态以服务端返回为准
   target.sendStatus = 2;
   target.failReason = '';
-  // 上次失败留下的那条回复（多半是“❌ …”文案）先摘掉，避免同一个问题下挂着两条回复
-  if (target.aiMsgId) {
-    const aiIndex = messages.value.findIndex((m) => m.id === target.aiMsgId);
-    if (aiIndex !== -1) {
-      messages.value.splice(aiIndex, 1);
+  // 上次失败留下的回复全部摘掉，避免同一个问题下挂着旧回复
+  const targetIdx = messages.value.findIndex((m) => m.id === failed.id);
+  for (let i = messages.value.length - 1; i > targetIdx; i--) {
+    if (messages.value[i].isSend === false) {
+      messages.value.splice(i, 1);
     }
-    target.aiMsgId = null;
   }
+  target.aiMsgId = null;
   retryingMsgId.value = target.id;
   try {
     await postChatMessage(target, {
@@ -3566,6 +3578,7 @@ const finalizeAiReply = (data, userMessage, content, snowflakeId) => {
   userMessage.sendStatus = sendFail ? 1 : 0;
   userMessage.failReason = data.failReason || '';
   userMessage.retryCount = data.retryCount || 0;
+
   const recFromLogs = extractRecommendLogs(data.aIChatHistorysBindLogs);
   const aiMessage = {
     id: data.id,
@@ -3898,6 +3911,10 @@ const sortedConversations = computed(() =>
     return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
   })
 );
+// 只显示普通对话会话（群聊会话由“我的群聊”页负责）
+const visibleConversations = computed(() =>
+  sortedConversations.value.filter((it) => !it.groupChatId)
+);
 
 // 按时间分组：置顶单独一组排最上，其余按 updatedAt 落在滚动窗口桶里
 // 今天 / 昨天 / 过去 7 天 / 过去 30 天 / 更早
@@ -3921,7 +3938,7 @@ const bucketOf = (iso) => {
 const GROUP_ORDER = ["置顶", "今天", "昨天", "过去 7 天", "过去 30 天", "更早"];
 const groupedConversations = computed(() => {
   const buckets = {};
-  for (const it of sortedConversations.value) {
+  for (const it of visibleConversations.value) {
     const key = pinnedIds.value.includes(it.id) ? "置顶" : bucketOf(it.updatedAt);
     (buckets[key] ||= []).push(it);
   }
@@ -3983,15 +4000,20 @@ const commitTitleRename = () => {
   titleEditing.value = false;
 };
 
-// 重新生成：最后一条 AI 回复就地去掉它，再重试配对的那条提问（复用 retryMessage 的 retryOfId 链路）
+// 重新生成：把最后一条提问之后的所有 AI 回复摘掉，再重试配对的那条提问
 const regenerateLast = () => {
   if (isSending.value || retryingMsgId.value) return;
-  const idx = messages.value.length - 1;
-  const aiMsg = messages.value[idx];
-  if (!aiMsg || aiMsg.isSend !== false) return;
-  const userMsg = messages.value[idx - 1];
-  if (!userMsg || userMsg.isSend !== true) return;
-  messages.value.splice(idx, 1);
+  // 从最后一条开始向前摘 AI 回复，直到遇到提问行为止
+  let userIdx = -1;
+  for (let i = messages.value.length - 1; i >= 0; i--) {
+    if (messages.value[i].isSend === true) {
+      userIdx = i;
+      break;
+    }
+    messages.value.splice(i, 1);
+  }
+  if (userIdx === -1) return;
+  const userMsg = messages.value[userIdx];
   retryMessage(userMsg);
 };
 
@@ -4106,5 +4128,14 @@ const deleteConversation = async (conversationId, event) => {
 .kms-skill-trigger-btn.active {
   color: #1677ff;
   border-color: rgba(22, 119, 255, 0.4);
+}
+
+.modal-section-title {
+  margin: 2px 0 6px;
+  font-size: 12px;
+  color: #999;
+}
+.modal-section-title:not(:first-child) {
+  margin-top: 14px;
 }
 </style>
