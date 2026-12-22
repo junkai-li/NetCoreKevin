@@ -3094,6 +3094,113 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         });
                 });
 
+            modelBuilder.Entity("kevin.Domain.Entities.AI.TAITaskRunLog", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasComment("主键标识ID");
+
+                    b.Property<long>("ChatId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("chat_id")
+                        .HasComment("本次执行新建的隐藏对话ID");
+
+                    b.Property<DateTime>("CreateTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("create_time")
+                        .HasComment("创建时间");
+
+                    b.Property<DateTime?>("DeleteTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("delete_time")
+                        .HasComment("删除时间");
+
+                    b.Property<double?>("DurationSeconds")
+                        .HasColumnType("double")
+                        .HasColumnName("duration_seconds")
+                        .HasComment("执行耗时（秒）");
+
+                    b.Property<ulong>("IsDelete")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_delete")
+                        .HasComment("是否删除");
+
+                    b.Property<string>("ResultContent")
+                        .HasColumnType("longtext")
+                        .HasColumnName("result_content")
+                        .HasComment("执行结果摘要");
+
+                    b.Property<Guid?>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("char(36)")
+                        .HasColumnName("row_version")
+                        .HasComment("行版本标记");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("status")
+                        .HasComment("执行状态");
+
+                    b.Property<long>("TaskConfigId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("task_config_id")
+                        .HasComment("任务配置主键");
+
+                    b.Property<string>("TaskContent")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("task_content")
+                        .HasComment("本次执行的任务内容快照");
+
+                    b.Property<string>("TaskName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("task_name")
+                        .HasComment("执行时的任务名称快照");
+
+                    b.Property<string>("TaskType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("task_type")
+                        .HasComment("任务类型");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int")
+                        .HasColumnName("tenant_id")
+                        .HasComment("租户ID_Code");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id")
+                        .HasComment("任务归属用户Id");
+
+                    b.Property<uint>("xmin")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("xmin")
+                        .HasComment("行版本标记");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreateTime");
+
+                    b.HasIndex("DeleteTime");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("UserId", "TaskConfigId");
+
+                    b.ToTable("t_a_i_task_run_log", null, t =>
+                        {
+                            t.HasComment("AI 自动任务执行记录");
+                        });
+                });
+
             modelBuilder.Entity("kevin.Domain.Entities.AI.TAIUserTokenQuota", b =>
                 {
                     b.Property<long>("Id")

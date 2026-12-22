@@ -7,6 +7,7 @@ using kevin.AI.AgentFramework.Dto;
 using kevin.AI.AgentFramework.Interfaces;
 using kevin.AI.AgentFramework.Interfaces.Tasks;
 using kevin.AI.AgentFramework.ScriptRunners;
+using kevin.AI.AgentFramework.TextLimits;
 using kevin.AI.AgentFramework.Tools;
 using kevin.Domain.Entities.AI;
 using kevin.Domain.Interfaces.IRepositories.AI;
@@ -35,17 +36,19 @@ namespace kevin.Application.Services.AI.Tools
 
         private readonly IAIAgentService _aIAgentService;
         private readonly IAIChatsRp aIChatsRp;
+        private readonly IAIChatHistorysRp aIChatHistorysRp;
         private readonly IAIModelsRp _aIModelsRp;
         private readonly IAIPromptsRp _aIPromptsRp;
         private readonly IAIShareInfoService _aIShareInfoService;
         private readonly IAITaskConfigRp _aITaskConfigRp;
+        private readonly IAITaskRunLogRp _aITaskRunLogRp;
         /// <summary>用户 AI 上下文服务：把个人中心的身份设定/用户偏好注入定时任务系统提示词</summary>
         private readonly IUserAIContextService _userAIContextService;
         private IDistributedLockProvider distLock { get; set; }
 
         public KevinAITasksService(IHttpContextAccessor _httpContextAccessor, IRecurringJobManager recurringJobManager, IBackgroundJobClient backgroundJobClient, JobStorage jobStorage, IMessageService messageService,
-            IAIAgentService aIAgentService, IAIModelsRp aIModelsRp, IAIPromptsRp aIPromptsRp, IAIChatsRp aIChatsRp, IServiceProvider serviceProvider,
-            IDistributedLockProvider distLock, IAIShareInfoService aIShareInfoService, IAITaskConfigRp aITaskConfigRp, IUserAIContextService userAIContextService) : base(_httpContextAccessor)
+            IAIAgentService aIAgentService, IAIModelsRp aIModelsRp, IAIPromptsRp aIPromptsRp, IAIChatsRp aIChatsRp, IAIChatHistorysRp aIChatHistorysRp, IServiceProvider serviceProvider,
+            IDistributedLockProvider distLock, IAIShareInfoService aIShareInfoService, IAITaskConfigRp aITaskConfigRp, IAITaskRunLogRp aITaskRunLogRp, IUserAIContextService userAIContextService) : base(_httpContextAccessor)
         {
             _serviceProvider = serviceProvider;
             _recurringJobManager = recurringJobManager;
@@ -56,9 +59,11 @@ namespace kevin.Application.Services.AI.Tools
             this._aIModelsRp = aIModelsRp;
             this._aIPromptsRp = aIPromptsRp;
             this.aIChatsRp = aIChatsRp;
+            this.aIChatHistorysRp = aIChatHistorysRp;
             this.distLock = distLock;
             this._aIShareInfoService = aIShareInfoService;
             this._aITaskConfigRp = aITaskConfigRp;
+            this._aITaskRunLogRp = aITaskRunLogRp;
             this._userAIContextService = userAIContextService;
         }
 
@@ -547,8 +552,7 @@ namespace kevin.Application.Services.AI.Tools
             var now = DateTime.Now;
             var query = _aITaskConfigRp.Query(isDataPer: false, isTenant: false)
                 .Where(t => t.IsDelete == false && t.UserId == CurrentUser.UserId);
-            // 一次性任务：已到期执行过（未暂停）的不出现在列表；周期性任务与暂停任务始终展示
-            query = query.Where(t => t.TaskType == "cron" || t.IsPaused || (t.ExecuteTime != null && t.ExecuteTime > now));
+            // 一次性任务执行结束后保留在列表：状态标记为已执行，执行记录仍可按任务主键查看
             if (!string.IsNullOrWhiteSpace(par.searchKey))
             {
                 query = query.Where(t => t.Name.Contains(par.searchKey.Trim()));
@@ -585,13 +589,26 @@ namespace kevin.Application.Services.AI.Tools
             }
             foreach (var config in pageData)
             {
+                // 从 AI 上下文快照解析绑定智能体ID（供前端回显智能体名称）
+                long appId = 0;
+                try
+                {
+                    appId = (string.IsNullOrWhiteSpace(config.TaskData) ? null : config.TaskData.ToObject<AIShareInfoDto>())?.AIAppsId ?? 0;
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.logger.Warn("任务列表解析 AI 上下文快照失败（智能体列展示为空）：" + config.Name + "，" + ex.Message);
+                }
                 var item = new dtoAITaskItem
                 {
+                    id = config.Id,
                     name = config.Name,
+                    appId = appId,
                     taskType = config.TaskType,
                     cron = config.TaskType == "cron" ? config.CronExpression : "一次性任务",
                     content = config.TaskContent,
                     isPaused = config.IsPaused,
+                    isExecuted = config.TaskType == "once" && !config.IsPaused && config.ExecuteTime != null && config.ExecuteTime <= now,
                     last = FormatDisplayTime(config.LastRunTime, isUtcSource: false),
                     timeZone = TimeZoneInfo.Local.Id
                 };
@@ -718,6 +735,335 @@ namespace kevin.Application.Services.AI.Tools
         }
 
         /// <summary>
+        /// 解析执行时间字符串（yyyy-MM-dd HH:mm 等常见格式），失败返回 null
+        /// </summary>
+        private static DateTime? TryParseExecuteTime(string executeTime)
+        {
+            if (string.IsNullOrWhiteSpace(executeTime)) return null;
+            string[] formats = { "yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss" };
+            if (DateTime.TryParseExact(executeTime.Trim(), formats, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsed))
+            {
+                return parsed;
+            }
+            if (DateTime.TryParse(executeTime.Trim(), out parsed))
+            {
+                return parsed;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 解析并补全 AI 上下文快照：前端只传绑定智能体ID（AIAppsId），其余上下文（授权域名/内容限制/安全拦截等）用智能体配置补全，
+        /// 与聊天链路创建快照同口径，保证执行时工具护栏、消息限制等行为一致
+        /// </summary>
+        private async Task<AIShareInfoDto> BuildTaskSnapshotAsync(string taskDataJson)
+        {
+            AIShareInfoDto taskdata;
+            try
+            {
+                // 快照按全局 JSON 约定（JsonExtension 默认 SnakeCase）解析，前端同步按 snake_case 生成
+                taskdata = string.IsNullOrWhiteSpace(taskDataJson) ? new AIShareInfoDto() : taskDataJson.ToObject<AIShareInfoDto>() ?? new AIShareInfoDto();
+            }
+            catch
+            {
+                taskdata = new AIShareInfoDto();
+            }
+            if (taskdata.AIAppsId <= 0)
+            {
+                throw new UserFriendlyException("请选择要执行任务的智能体");
+            }
+            var _aIAppsService = _serviceProvider?.GetService<IAIAppsService>();
+            if (_aIAppsService == null)
+            {
+                throw new UserFriendlyException("智能体服务不可用，请稍后再试");
+            }
+            var aiapp = await _aIAppsService.GetNoPerDetails(taskdata.AIAppsId);
+            if (aiapp == null)
+            {
+                throw new UserFriendlyException("所选智能体不存在或已被删除");
+            }
+            taskdata.TenantId = CurrentUser.TenantId;
+            taskdata.UserId = CurrentUser.UserId;
+            taskdata.UserName = CurrentUser.UserName;
+            taskdata.AuthorizedDomains = aiapp.AuthorizedDomains;
+            taskdata.ContentLengthLimit = aiapp.ContentLengthLimit;
+            taskdata.IsSecurityIntercept = aiapp.IsSecurityIntercept;
+            taskdata.ChatMessageLimit = aiapp.ChatMessageLimit;
+            return taskdata;
+        }
+
+        /// <summary>
+        /// 管理端：新增自动任务——选择执行时间/智能体/任务描述，落 TAITaskConfig（含 AI 上下文快照）并注册到 Hangfire
+        /// </summary>
+        public async Task<string> AddTask(dtoAITaskSave par)
+        {
+            if (CurrentUser == null || CurrentUser.UserId <= 0)
+            {
+                throw new UserFriendlyException("无法获取当前登录用户，请重新登录后再操作自动任务");
+            }
+            if (string.IsNullOrWhiteSpace(par?.name))
+            {
+                return "添加任务失败：任务名称不能为空";
+            }
+            if (string.IsNullOrWhiteSpace(par.content))
+            {
+                return "添加任务失败：任务内容不能为空，请描述让智能体做什么";
+            }
+            if (await GetTaskConfigAsync(CurrentUser.UserId, par.name) != null)
+            {
+                return $"添加任务失败：已存在同名任务「{par.name}」，可直接编辑该任务或换一个名称";
+            }
+            AIShareInfoDto taskdata;
+            try
+            {
+                taskdata = await BuildTaskSnapshotAsync(par.taskData);
+            }
+            catch (Exception ex)
+            {
+                return "添加任务失败：" + ex.Message;
+            }
+            try
+            {
+                if (par.taskType == "once")
+                {
+                    var parsedTime = TryParseExecuteTime(par.executeTime);
+                    if (parsedTime == null)
+                    {
+                        return "添加任务失败：执行时间格式无法识别，请使用格式如：2026-08-27 09:00";
+                    }
+                    if (parsedTime.Value <= DateTime.Now)
+                    {
+                        return "添加任务失败：执行时间必须大于当前时间";
+                    }
+                    _backgroundJobClient.Schedule<IKevinAITaskService>(
+                        (s) => s.RunTask(CurrentUser.UserId.ToString(), par.name, par.content, taskdata),
+                        DateTime.SpecifyKind(parsedTime.Value, DateTimeKind.Local));
+                    await UpsertTaskConfigAsync(CurrentUser.UserId, par.name, "once", "", parsedTime, par.content, taskdata);
+                }
+                else
+                {
+                    if (IsValidCronExpression(par.cron) == false)
+                    {
+                        return "添加任务失败：cron表达式格式错误：" + par.cron;
+                    }
+                    _recurringJobManager.AddOrUpdate<IKevinAITaskService>(
+                        recurringJobId: CurrentUser.UserId + par.name,
+                        (s) => s.RunTask(CurrentUser.UserId.ToString(), par.name, par.content, taskdata),
+                        par.cron, new RecurringJobOptions
+                        {
+                            TimeZone = TimeZoneInfo.Local,
+                        });
+                    await UpsertTaskConfigAsync(CurrentUser.UserId, par.name, "cron", par.cron, null, par.content, taskdata);
+                }
+                InvalidateRecurringIndexCache();
+                return "添加任务成功：" + par.name;
+            }
+            catch (Exception ex)
+            {
+                return "添加任务失败：" + par.name + "，异常信息：" + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// 管理端：编辑自动任务——原地更新配置与调度（不删除重建），保留任务主键/创建时间/历史执行记录归属；
+        /// 改名时同步迁移 Hangfire 作业（新作业注册成功后才拆旧作业，注册失败旧调度原样保留）
+        /// </summary>
+        public async Task<string> UpdateTask(dtoAITaskSave par)
+        {
+            if (CurrentUser == null || CurrentUser.UserId <= 0)
+            {
+                throw new UserFriendlyException("无法获取当前登录用户，请重新登录后再操作自动任务");
+            }
+            if (string.IsNullOrWhiteSpace(par?.oldName))
+            {
+                return "更新任务失败：缺少原任务名称";
+            }
+            if (string.IsNullOrWhiteSpace(par.name))
+            {
+                return "更新任务失败：任务名称不能为空";
+            }
+            if (string.IsNullOrWhiteSpace(par.content))
+            {
+                return "更新任务失败：任务内容不能为空，请描述让智能体做什么";
+            }
+            var config = await GetTaskConfigAsync(CurrentUser.UserId, par.oldName);
+            if (config == null)
+            {
+                return $"更新任务失败：未找到任务「{par.oldName}」，可先查询任务列表确认任务名称";
+            }
+            if (!string.Equals(par.name, par.oldName, StringComparison.Ordinal) && await GetTaskConfigAsync(CurrentUser.UserId, par.name) != null)
+            {
+                return $"更新任务失败：已存在同名任务「{par.name}」，请换一个名称";
+            }
+            // 先校验入参，全部通过后才动调度与配置
+            DateTime? newExecuteTime = null;
+            if (par.taskType == "once")
+            {
+                newExecuteTime = TryParseExecuteTime(par.executeTime);
+                if (newExecuteTime == null)
+                {
+                    return "更新任务失败：执行时间格式无法识别，请使用格式如：2026-08-27 09:00";
+                }
+                if (newExecuteTime.Value <= DateTime.Now)
+                {
+                    return "更新任务失败：执行时间必须大于当前时间";
+                }
+            }
+            else if (IsValidCronExpression(par.cron) == false)
+            {
+                return "更新任务失败：cron表达式格式错误：" + par.cron;
+            }
+            AIShareInfoDto taskdata;
+            try
+            {
+                taskdata = await BuildTaskSnapshotAsync(par.taskData);
+            }
+            catch (Exception ex)
+            {
+                return "更新任务失败：" + ex.Message;
+            }
+            try
+            {
+                var oldType = config.TaskType;
+                var oldName = config.Name;
+                // 1. 按新配置注册新调度（失败则旧调度原样保留，直接返回）
+                var scheduledJobId = "";
+                if (par.taskType == "once")
+                {
+                    scheduledJobId = _backgroundJobClient.Schedule<IKevinAITaskService>(
+                        (s) => s.RunTask(CurrentUser.UserId.ToString(), par.name, par.content, taskdata),
+                        DateTime.SpecifyKind(newExecuteTime!.Value, DateTimeKind.Local));
+                }
+                else
+                {
+                    _recurringJobManager.AddOrUpdate<IKevinAITaskService>(
+                        recurringJobId: CurrentUser.UserId + par.name,
+                        (s) => s.RunTask(CurrentUser.UserId.ToString(), par.name, par.content, taskdata),
+                        par.cron, new RecurringJobOptions
+                        {
+                            TimeZone = TimeZoneInfo.Local,
+                        });
+                }
+                // 2. 原地更新配置（保留 Id/CreateTime/LastRunTime，执行记录按任务主键保持归属）
+                config.Name = par.name;
+                config.TaskType = par.taskType == "once" ? "once" : "cron";
+                config.CronExpression = config.TaskType == "cron" ? par.cron : "";
+                config.ExecuteTime = config.TaskType == "once" ? newExecuteTime : null;
+                config.TaskContent = par.content;
+                config.TaskData = taskdata.ToJson();
+                config.IsPaused = false;
+                await _aITaskConfigRp.SaveChangesAsync();
+                // 3. 拆旧调度：改名或类型变化时清理旧作业；同类型未改名的周期性任务已被 AddOrUpdate 原地覆盖，无需处理
+                var nameChanged = !string.Equals(oldName, par.name, StringComparison.Ordinal);
+                var typeChanged = !string.Equals(oldType, config.TaskType, StringComparison.Ordinal);
+                if (nameChanged || typeChanged)
+                {
+                    if (oldType == "cron")
+                    {
+                        _recurringJobManager.RemoveIfExists(CurrentUser.UserId + oldName);
+                    }
+                    else
+                    {
+                        foreach (var jobId in GetOnceJobIds(CurrentUser.UserId, oldName, IndexOnceJobs()))
+                        {
+                            _backgroundJobClient.Delete(jobId);
+                        }
+                    }
+                }
+                else if (oldType == "once")
+                {
+                    // 一次性任务同名更新执行时间：删除旧的未执行作业，只保留新排的作业
+                    foreach (var jobId in GetOnceJobIds(CurrentUser.UserId, oldName, IndexOnceJobs()))
+                    {
+                        if (jobId != scheduledJobId)
+                        {
+                            _backgroundJobClient.Delete(jobId);
+                        }
+                    }
+                }
+                InvalidateRecurringIndexCache();
+                return "更新任务成功：" + par.name;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.logger.Error("更新自动任务失败：" + par.oldName + "，异常信息：" + ex.Message, ex);
+                return "更新任务失败：" + par.oldName + "，异常信息：" + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// 管理端：分页查询任务执行记录（按任务配置主键关联，任务改名不影响历史记录归属）
+        /// </summary>
+        public async Task<dtoAITaskRunLogPage> GetTaskRunLogPage(dtoAITaskRunLogPagePar par)
+        {
+            if (CurrentUser == null || CurrentUser.UserId <= 0)
+            {
+                throw new UserFriendlyException("无法获取当前登录用户，请重新登录后再操作自动任务");
+            }
+            par ??= new dtoAITaskRunLogPagePar();
+            if (par.pageSize <= 0) par.pageSize = 10;
+            if (par.pageNum <= 0) par.pageNum = 1;
+            var query = _aITaskRunLogRp.Query(isDataPer: false, isTenant: false)
+                .Where(t => t.IsDelete == false && t.UserId == CurrentUser.UserId && t.TaskConfigId == par.taskConfigId);
+            var result = new dtoAITaskRunLogPage
+            {
+                total = await query.CountAsync(),
+                list = new List<dtoAITaskRunLogItem>()
+            };
+            var pageData = await query
+                .OrderByDescending(t => t.CreateTime)
+                .Skip((par.pageNum - 1) * par.pageSize)
+                .Take(par.pageSize)
+                .ToListAsync();
+            foreach (var log in pageData)
+            {
+                result.list.Add(new dtoAITaskRunLogItem
+                {
+                    id = log.Id,
+                    taskName = log.TaskName,
+                    chatId = log.ChatId,
+                    status = log.Status,
+                    resultContent = log.ResultContent ?? "",
+                    runTime = FormatDisplayTime(log.CreateTime, isUtcSource: false),
+                    durationSeconds = log.DurationSeconds
+                });
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 写入任务执行记录（异常吞掉只记日志：执行记录失败不能拖垮任务本身）
+        /// </summary>
+        private async Task WriteTaskRunLogAsync(TAITaskConfig? config, long userId, string taskName, string taskContent, long chatId, string status, string? resultContent, double? durationSeconds)
+        {
+            try
+            {
+                var log = new TAITaskRunLog
+                {
+                    Id = SnowflakeIdService.GetNextId(),
+                    IsDelete = false,
+                    CreateTime = DateTime.Now,
+                    TenantId = config?.TenantId ?? 0,
+                    UserId = userId,
+                    TaskConfigId = config?.Id ?? 0,
+                    TaskName = taskName,
+                    TaskType = config?.TaskType ?? "cron",
+                    ChatId = chatId,
+                    TaskContent = CharLimits.Truncate(taskContent ?? "", 500, "..."),
+                    Status = status,
+                    ResultContent = CharLimits.Truncate(resultContent ?? "", 1000, "..."),
+                    DurationSeconds = durationSeconds
+                };
+                _aITaskRunLogRp.Add(log);
+                await _aITaskRunLogRp.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.logger.Error("写入自动任务执行记录失败：" + taskName + "，异常信息：" + ex.Message, ex);
+            }
+        }
+
+        /// <summary>
         /// 执行任务
         /// </summary>
         /// <param name="taskName">任务名称</param>
@@ -732,93 +1078,182 @@ namespace kevin.Application.Services.AI.Tools
             }
             using (lock1)
             {
+                var runStart = DateTime.UtcNow;
+                var userIdL = userId.ToTryInt64();
+                var taskConfig = await GetTaskConfigAsync(userIdL, taskName);
                 try
                 {
                     // 暂停守卫：暂停瞬间的在途作业直接跳过（正常情况下暂停时 Hangfire 侧作业已移除，此为兜底）
-                    var taskConfig = await GetTaskConfigAsync(userId.ToTryInt64(), taskName);
                     if (taskConfig != null && taskConfig.IsPaused)
                     {
+                        await WriteTaskRunLogAsync(taskConfig, userIdL, taskName, taskContent, 0, "fail", "任务处于暂停状态", (DateTime.UtcNow - runStart).TotalSeconds);
                         return "执行定时任务跳过：" + userId + taskName + "，任务处于暂停状态";
                     }
-                    _aIShareInfoService.InitData(taskdata);
-                    //这里可以根据任务名称和内容执行具体的业务逻辑，比如调用AI接口、处理数据等。当前示例仅打印日志并返回结果。 自行处理 
-                    var messageContent = $"AI:{userId}RunTask：执行任务" + taskName + taskContent + taskdata.ToJson();
-                    if (JsonHelper.GetValueByKey(taskdata.ToJson(), "ai_chats_id").ToTryInt64() != default)
+                    taskdata ??= new AIShareInfoDto();
+                    // 解析绑定智能体：优先快照 AIAppsId，回退旧数据（快照仅有会话ID时从会话反查智能体）
+                    long appId = taskdata.AIAppsId;
+                    if (appId <= 0)
                     {
-                        var aichat = aIChatsRp.FirstOrDefault(t => t.Id == JsonHelper.GetValueByKey(taskdata.ToJson(), "ai_chats_id").ToTryInt64(), isDataPer: false, isTenant: false);
-                        var _aIAppsService = _serviceProvider?.GetService<IAIAppsService>();
-                        if (_aIAppsService != null)
+                        var legacyChatId = JsonHelper.GetValueByKeyTry(taskdata.ToJson(), "ai_chats_id").ToTryInt64();
+                        if (legacyChatId != default)
                         {
-                            var aiapp = await _aIAppsService.GetNoPerDetails(aichat.AppId);
-                            // Auto模式解析：与聊天链路（AIChatHistorysService）同语义——随机选主模型，其余全部进备选池。
-                            // 失败（限流429/网络/5xx）时由 AIAgentService 自动换未用过的备选模型整轮重试，避免任务卡死在被打满的模型上；参数类错误不浪费备选
-                            List<AIFallbackModel> taskFallbackModels = new();
-                            if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
-                            {
-                                var _aIModelsService = _serviceProvider?.GetService<IAIModelsService>();
-                                var allModels = _aIModelsService == null ? new System.Collections.Generic.List<AIModelsDto>() : await _aIModelsService.GetNoPerALLList(1);
-                                if (allModels.Count == 0)
-                                    throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
-                                var mainIndex = Random.Shared.Next(allModels.Count);
-                                aiapp.ChatModelID = allModels[mainIndex].Id.ToString();
-                                taskFallbackModels = allModels
-                                    .Where((m, i) => i != mainIndex)
-                                    .Select(m => new AIFallbackModel
-                                    {
-                                        AIUrl = m.EndPoint,
-                                        AIKeySecret = m.ModelKey,
-                                        AIDefaultModel = m.ModelName,
-                                        MaxAskPromptSize = m.MaxAskPromptSize,
-                                        AnswerTokens = m.AnswerTokens
-                                    }).ToList();
-                            }
-                            var aIModels = _aIModelsRp.FirstOrDefault(t => t.Id == aiapp.ChatModelID.ToTryInt64(), isDataPer: false, isTenant: false);
-                            var aIPrompts = _aIPromptsRp.FirstOrDefault(t => t.Id == aiapp.AIPromptID, isDataPer: false, isTenant: false).MapTo<AIPromptsDto>();
-                            string systemPrompt = SystemPrompt.SystemPromptText;
-                            // 用户 AI 上下文（个人中心的身份设定/用户偏好）：定时任务按任务归属用户注入，无请求上下文仍可读库
-                            var userContextPrompt = await _userAIContextService.BuildUserContextPromptAsync(userId.ToTryInt64());
-                            if (!string.IsNullOrWhiteSpace(userContextPrompt)) systemPrompt += "\n" + userContextPrompt;
-                            systemPrompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
-                            var chatAgOs = await _aIAppsService.GetAppAIAgentOptions(aiapp, aIPrompts, systemPrompt, new AIChatHistorysDto
-                            {
-                                AIChatsId = SnowflakeIdService.GetNextId(),
-                                Id = SnowflakeIdService.GetNextId(),
-                                CreateTime = DateTime.Now
-                            });
-                            switch (aIModels.AIType)
-                            {
-                                case Domain.Share.Enums.AIType.OpenAI:
-                                case Domain.Share.Enums.AIType.ZhiPuAI:
-                                case Domain.Share.Enums.AIType.AzureOpenAI:
-                                default:
-                                    messageContent = (await _aIAgentService.CreateOpenAIAgentAndSendMSG(new AISetting
-                                    {
-                                        AIUrl = aIModels.EndPoint,
-                                        AIKeySecret = aIModels.ModelKey,
-                                        AIDefaultModel = aIModels.ModelName,
-                                        IsStreame = false,
-                                        IsHttpLog = aiapp.IsHttpLog,
-                                        MaxRetries = aiapp.MaxRetries,
-                                        IsAISkills = aiapp.IsSkill,
-                                        IsAITools = aiapp.IsAITools,
-                                        IsMcpTools = aiapp.IsMcp,
-                                        IsMemory = aiapp.IsMemory,
-                                        IsKnowledgeBase = aiapp.KmsId.HasValue && aiapp.KmsId.Value > 0,
-                                        NetworkTimeout = aiapp.NetworkTimeout,
-                                        FallbackModels = taskFallbackModels,
-                                    }, chatAgOs, new ChatMessage(ChatRole.User, [new TextContent($"{taskContent} \n 必须根据相关技能，一次性完成所有步骤在返回结果")]))).Item4;
-                                    break;
-                            }
+                            var legacyChat = aIChatsRp.FirstOrDefault(t => t.Id == legacyChatId, isDataPer: false, isTenant: false);
+                            appId = legacyChat?.AppId ?? 0;
                         }
                     }
-                   await _messageService.AddAIMessage(new Domain.Share.Dtos.Msg.MessageDto
+                    var _aIAppsService = _serviceProvider?.GetService<IAIAppsService>();
+                    if (appId <= 0 || _aIAppsService == null)
+                    {
+                        var failMsg = "任务未绑定智能体，无法执行，请编辑任务选择智能体";
+                        await WriteTaskRunLogAsync(taskConfig, userIdL, taskName, taskContent, 0, "fail", failMsg, (DateTime.UtcNow - runStart).TotalSeconds);
+                        await _messageService.AddAIMessage(new Domain.Share.Dtos.Msg.MessageDto
+                        {
+                            SendUserId = userId,
+                            Title = "AI:RunTask：执行任务" + taskName,
+                            MessageContent = failMsg,
+                            SysMsgType = MessageType.AI,
+                            RecipientUserId = userId
+                        });
+                        return "执行定时任务失败：" + userId + taskName + "，" + failMsg;
+                    }
+                    var aiapp = await _aIAppsService.GetNoPerDetails(appId);
+                    // 每次执行新建一个隐藏对话（不进入聊天列表），本次的问题与回复都留存到该对话供执行记录查看详情
+                    var tenantId = taskdata.TenantId > 0 ? taskdata.TenantId : (taskConfig?.TenantId ?? 0);
+                    var chat = new TAIChats
+                    {
+                        Id = SnowflakeIdService.GetNextId(),
+                        IsDelete = false,
+                        CreateTime = DateTime.Now,
+                        CreateUserId = userIdL,
+                        TenantId = tenantId,
+                        UserId = userIdL,
+                        AppId = appId,
+                        Name = "[自动任务] " + taskName,
+                        IsHidden = true
+                    };
+                    aIChatsRp.Add(chat);
+                    var askRow = new TAIChatHistorys
+                    {
+                        Id = SnowflakeIdService.GetNextId(),
+                        IsDelete = false,
+                        CreateTime = DateTime.Now,
+                        CreateUserId = userIdL,
+                        TenantId = tenantId,
+                        AIChatsId = chat.Id,
+                        Content = taskContent,
+                        IsSend = true,
+                        SendStatus = AIChatHistorysSendStatusEnums.Success
+                    };
+                    var answerRow = new TAIChatHistorys
+                    {
+                        Id = SnowflakeIdService.GetNextId(),
+                        IsDelete = false,
+                        CreateTime = DateTime.Now,
+                        CreateUserId = userIdL,
+                        TenantId = tenantId,
+                        AIChatsId = chat.Id,
+                        IsSend = false,
+                        SendStatus = AIChatHistorysSendStatusEnums.Fail,
+                        FailReason = "任务执行中断"
+                    };
+                    aIChatHistorysRp.Add(askRow);
+                    aIChatHistorysRp.Add(answerRow);
+                    await aIChatHistorysRp.SaveChangesAsync();
+                    // 更新共享上下文：工具/记忆按本次新建的隐藏对话上下文运行
+                    taskdata.AIChatsId = chat.Id;
+                    taskdata.AIChatHistorysId = answerRow.Id;
+                    taskdata.AIAppsId = appId;
+                    taskdata.UserId = userIdL;
+                    _aIShareInfoService.InitData(taskdata);
+                    // Auto模式解析：与聊天链路（AIChatHistorysService）同语义——随机选主模型，其余全部进备选池。
+                    // 失败（限流429/网络/5xx）时由 AIAgentService 自动换未用过的备选模型整轮重试，避免任务卡死在被打满的模型上；参数类错误不浪费备选
+                    List<AIFallbackModel> taskFallbackModels = new();
+                    if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var _aIModelsService = _serviceProvider?.GetService<IAIModelsService>();
+                        var allModels = _aIModelsService == null ? new System.Collections.Generic.List<AIModelsDto>() : await _aIModelsService.GetNoPerALLList(1);
+                        if (allModels.Count == 0)
+                            throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
+                        var mainIndex = Random.Shared.Next(allModels.Count);
+                        aiapp.ChatModelID = allModels[mainIndex].Id.ToString();
+                        taskFallbackModels = allModels
+                            .Where((m, i) => i != mainIndex)
+                            .Select(m => new AIFallbackModel
+                            {
+                                AIUrl = m.EndPoint,
+                                AIKeySecret = m.ModelKey,
+                                AIDefaultModel = m.ModelName,
+                                MaxAskPromptSize = m.MaxAskPromptSize,
+                                AnswerTokens = m.AnswerTokens
+                            }).ToList();
+                    }
+                    var aIModels = _aIModelsRp.FirstOrDefault(t => t.Id == aiapp.ChatModelID.ToTryInt64(), isDataPer: false, isTenant: false);
+                    var aIPrompts = _aIPromptsRp.FirstOrDefault(t => t.Id == aiapp.AIPromptID, isDataPer: false, isTenant: false).MapTo<AIPromptsDto>();
+                    string systemPrompt = SystemPrompt.SystemPromptText;
+                    // 用户 AI 上下文（个人中心的身份设定/用户偏好）：定时任务按任务归属用户注入，无请求上下文仍可读库
+                    var userContextPrompt = await _userAIContextService.BuildUserContextPromptAsync(userIdL);
+                    if (!string.IsNullOrWhiteSpace(userContextPrompt)) systemPrompt += "\n" + userContextPrompt;
+                    systemPrompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
+                    var chatAgOs = await _aIAppsService.GetAppAIAgentOptions(aiapp, aIPrompts, systemPrompt, new AIChatHistorysDto
+                    {
+                        AIChatsId = chat.Id,
+                        Id = answerRow.Id,
+                        CreateTime = DateTime.Now
+                    }, userQuery: taskContent, aIChatHistorysId: answerRow.Id);
+                    string messageContent;
+                    TokenConsumptionInfo? tokens = null;
+                    switch (aIModels.AIType)
+                    {
+                        case Domain.Share.Enums.AIType.OpenAI:
+                        case Domain.Share.Enums.AIType.ZhiPuAI:
+                        case Domain.Share.Enums.AIType.AzureOpenAI:
+                        default:
+                            var sendResult = await _aIAgentService.CreateOpenAIAgentAndSendMSG(new AISetting
+                            {
+                                AIUrl = aIModels.EndPoint,
+                                AIKeySecret = aIModels.ModelKey,
+                                AIDefaultModel = aIModels.ModelName,
+                                IsStreame = false,
+                                IsHttpLog = aiapp.IsHttpLog,
+                                MaxRetries = aiapp.MaxRetries,
+                                IsAISkills = aiapp.IsSkill,
+                                IsAITools = aiapp.IsAITools,
+                                IsMcpTools = aiapp.IsMcp,
+                                IsMemory = aiapp.IsMemory,
+                                IsKnowledgeBase = aiapp.KmsId.HasValue && aiapp.KmsId.Value > 0,
+                                NetworkTimeout = aiapp.NetworkTimeout,
+                                FallbackModels = taskFallbackModels,
+                            }, chatAgOs, new ChatMessage(ChatRole.User, [new TextContent($"{taskContent} \n 必须根据相关技能，一次性完成所有步骤在返回结果")]));
+                            messageContent = sendResult.Item4 ?? "（模型未返回内容）";
+                            tokens = sendResult.Item5;
+                            break;
+                    }
+                    // 回填回复记录（含token统计与耗时）与对话摘要
+                    answerRow.Content = messageContent;
+                    answerRow.SendStatus = AIChatHistorysSendStatusEnums.Success;
+                    answerRow.FailReason = null;
+                    answerRow.InputTokenCount = tokens?.InputTokenCount;
+                    answerRow.OutputTokenCount = tokens?.OutputTokenCount;
+                    answerRow.TotalTokenCount = tokens?.TotalTokenCount;
+                    answerRow.CachedInputTokenCount = tokens?.CachedInputTokenCount;
+                    answerRow.ReasoningTokenCount = tokens?.ReasoningTokenCount;
+                    answerRow.DurationSeconds = (DateTime.UtcNow - runStart).TotalSeconds;
+                    await aIChatHistorysRp.SaveChangesAsync();
+                    chat.LastMessage = CharLimits.Truncate(messageContent, CharLimits.ChatPreview, "...");
+                    await aIChatsRp.SaveChangesAsync();
+                    await _messageService.AddAIMessage(new Domain.Share.Dtos.Msg.MessageDto
                     {
                         SendUserId = userId,
                         Title = "AI:RunTask：执行任务" + taskName,
                         MessageContent = messageContent,
                         SysMsgType = MessageType.AI,
-                        RecipientUserId = userId
+                        RecipientUserId = userId,
+                         // 关联本次执行的隐藏对话：从站内消息可直接定位到该次任务执行的全过程（消息存储/聊天记录）
+                        AssociatedId = chat.Id > 0 ? chat.Id.ToString() : "",
+                        AssociatedTable = chat.Id > 0 ? "TAIChats" : ""
                     });
+                    // 执行记录：关联本次新建的隐藏对话，可在任务执行记录里点击查看 AI 对话详情
+                    await WriteTaskRunLogAsync(taskConfig, userIdL, taskName, taskContent, chat.Id, "success", messageContent, (DateTime.UtcNow - runStart).TotalSeconds);
                     if (taskConfig != null)
                     {
                         // 收尾记账不走变更跟踪：执行期间该行可能被并发修改（手动触发归档/暂停恢复等），
@@ -827,11 +1262,12 @@ namespace kevin.Application.Services.AI.Tools
                             .Where(t => t.Id == taskConfig.Id)
                             .ExecuteUpdateAsync(s => s.SetProperty(c => c.LastRunTime, DateTime.Now));
                     }
-                    return $"执行任务：{taskName}，内容：{taskContent} 返回结果：{messageContent} 执行结果：成功";
+                    return $"执行任务：{taskName}，内容：{taskContent} 执行结果：成功";
                 }
                 catch (Exception ex)
                 {
                     LogHelper.logger.Error("执行定时任务失败：" + userId + taskName + ",异常信息：" + ex.Message, ex);
+                    await WriteTaskRunLogAsync(taskConfig, userIdL, taskName, taskContent, 0, "fail", ex.Message, (DateTime.UtcNow - runStart).TotalSeconds);
                     return "执行定时任务失败：" + userId + taskName + ",异常信息：" + ex.Message;
                 }
             }

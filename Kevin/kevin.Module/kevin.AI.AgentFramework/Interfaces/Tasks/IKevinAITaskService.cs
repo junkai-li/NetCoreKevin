@@ -62,6 +62,21 @@ namespace kevin.AI.AgentFramework.Interfaces.Tasks
         Task<string> ResumeTask([Description("name：可传入具体的任务名称，不可为空 比如：每六分钟AI热门资讯总结")][Required] string name);
 
         /// <summary>
+        /// 管理端：新增自动任务（选择执行时间/智能体/任务描述，落 TAITaskConfig 并注册到 Hangfire）
+        /// </summary>
+        Task<string> AddTask(dtoAITaskSave par);
+
+        /// <summary>
+        /// 管理端：编辑自动任务（原地更新配置与调度，不删除重建；改名时同步迁移 Hangfire 作业，历史执行记录按任务主键保持归属）
+        /// </summary>
+        Task<string> UpdateTask(dtoAITaskSave par);
+
+        /// <summary>
+        /// 管理端：分页查询任务执行记录（按任务配置主键，任务改名不受影响）
+        /// </summary>
+        Task<dtoAITaskRunLogPage> GetTaskRunLogPage(dtoAITaskRunLogPagePar par);
+
+        /// <summary>
         /// 基础设施：启动对账——以 TAITaskConfig 为权威源把任务状态同步到 Hangfire。
         /// 内存存储重启后由本方法重建全部未暂停任务；Redis 持久化存储下 AddOrUpdate 幂等重放等于 no-op，一次性任务先去重防双排
         /// </summary>

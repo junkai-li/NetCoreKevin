@@ -139,6 +139,13 @@
             <param name="par"></param>
             <returns></returns>
         </member>
+        <member name="M:Kevin.Web.Basics.AI.AIChatsController.GetDetail(System.Int64)">
+            <summary>
+            获取我的AI对话详情（供"查看对话"只读展示，含隐藏对话）
+            </summary>
+            <param name="Id"></param>
+            <returns></returns>
+        </member>
         <member name="M:Kevin.Web.Basics.AI.AIChatsController.Add(kevin.Domain.Share.Dtos.AI.AIChatsDto)">
             <summary>
             新增AI对话
@@ -359,6 +366,21 @@
         <member name="M:Kevin.Web.Basics.Controllers.AI.AITasksController.ResumeTask(System.String)">
             <summary>
             恢复我的AI任务（按落库配置重新注册到调度器）
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.AI.AITasksController.AddTask(kevin.AI.AgentFramework.Dto.dtoAITaskSave)">
+            <summary>
+            新增我的AI自动任务（选择执行时间/智能体/任务描述，智能体以 AI 上下文快照 AIShareInfoDto JSON 传入）
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.AI.AITasksController.UpdateTask(kevin.AI.AgentFramework.Dto.dtoAITaskSave)">
+            <summary>
+            编辑我的AI自动任务（原地更新配置与调度，不删除重建）
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.AI.AITasksController.GetTaskRunLogPage(kevin.AI.AgentFramework.Dto.dtoAITaskRunLogPagePar)">
+            <summary>
+            分页查询任务执行记录（含执行结果与本次执行的隐藏对话ID，可点击查看 AI 对话详情）
             </summary>
         </member>
         <member name="T:Kevin.Web.Basics.Controllers.AI.OpenAI.KevinOpenAIHostingAgent">

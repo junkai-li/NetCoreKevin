@@ -58,7 +58,7 @@ namespace kevin.Domain.Entities.AI
         public string TaskContent { get; set; } = "";
 
         /// <summary>
-        /// 创建任务时的 AI 上下文快照（AIShareInfoDto JSON，恢复时回放）
+        /// 创建任务时的 AI 上下文快照（AIShareInfoDto JSON，含绑定智能体ID，恢复时回放）
         /// </summary>
         [Description("创建任务时的 AI 上下文快照 JSON")]
         public string TaskData { get; set; } = "";

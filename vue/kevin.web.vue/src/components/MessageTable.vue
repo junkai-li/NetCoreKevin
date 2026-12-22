@@ -32,6 +32,18 @@
             </template>
             查看
           </a-button>
+          <!-- 关联了隐藏对话的消息（如 AI 任务执行结果）：跳"我的对话"只读展示全过程 -->
+          <a-button
+            v-if="record.associatedTable === 'TAIChats' && record.associatedId"
+            type="link"
+            size="small"
+            @click="goChatDetail(record)"
+          >
+            <template #icon>
+              <CommentOutlined />
+            </template>
+            查看对话
+          </a-button>
         </div>
       </template>
     </template>
@@ -40,7 +52,10 @@
 
 <script setup>
 import { defineProps, defineEmits, computed } from 'vue'
-import { EyeOutlined } from '@ant-design/icons-vue'
+import { useRouter } from 'vue-router'
+import { EyeOutlined, CommentOutlined } from '@ant-design/icons-vue'
+
+const router = useRouter()
 
 // 定义组件属性
 const props = defineProps({
@@ -91,7 +106,7 @@ const allColumns = [
     title: '操作',
     dataIndex: 'action',
     key: 'action',
-    width: '100px'
+    width: '170px'
   }
 ]
 
@@ -119,6 +134,11 @@ const handleTableChange = (pager) => {
 // 显示详情
 const showDetail = (record) => {
   emit('show-detail', record)
+}
+
+// 跳转到"我的对话"只读展示关联对话（AI 任务隐藏对话）
+const goChatDetail = (record) => {
+  router.push({ name: 'MyAIChat', query: { chatId: String(record.associatedId), readonly: '1' } })
 }
 
 // 格式化日期

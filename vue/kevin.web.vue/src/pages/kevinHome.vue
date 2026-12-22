@@ -258,7 +258,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from "vue";
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import {
   MenuUnfoldOutlined,
   MenuFoldOutlined,
@@ -530,6 +530,19 @@ const handleTabClick = (key) => {
   activeTabKey.value = key;
   router.push(getRoutePath(key));
 };
+
+// 监听路由变化：单页面（内部标签页）模式下，子组件内 router.push 跳转时同步激活对应内部标签页
+watch(
+  () => router.currentRoute.value.fullPath,
+  () => {
+    if (pageMode.value !== 'single') return;
+    const routeKey = getRouteKey(router.currentRoute.value.path);
+    if (routeKey && routeKey !== activeTabKey.value) {
+      const title = pageTitleMap[routeKey] || routeKey;
+      openTab(routeKey, title);
+    }
+  }
+);
 
 const currentTheme = ref("theme-simple-white");
 

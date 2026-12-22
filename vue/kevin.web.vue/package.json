@@ -28,7 +28,7 @@
     "core-js": "^3.8.3",
     "dayjs": "^1.11.21",
     "docx-preview": "^0.3.2",
-    "dompurify": "^3.1.6",
+    "dompurify": "^3.5.2",
     "file-saver": "^2.0.5",
     "jszip": "^3.10.1",
     "marked": "^18.0.4",

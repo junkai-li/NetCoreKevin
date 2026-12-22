@@ -42,6 +42,21 @@ namespace Kevin.Web.Basics.AI
             var result = await _service.GetMyPageData(par);
             return result;
         }
+        
+        /// <summary>
+        /// 获取我的AI对话详情（供"查看对话"只读展示，含隐藏对话）
+        /// </summary>
+        /// <param name="Id"></param>
+        /// <returns></returns>
+        [HttpGet("GetDetail")]
+        [ActionDescription("获取我的AI对话详情")]
+        [HttpLog("AI对话管理", "获取我的AI对话详情")]
+        [SkipAuthority]
+        public async Task<AIChatsDto> GetDetail([FromQuery][Required] long Id)
+        {
+            var result = await _service.GetDetail(Id);
+            return result;
+        }
 
         /// <summary>
         /// 新增AI对话

@@ -280,6 +280,21 @@ namespace kevin.Application.Services.AI
             }
             return data;
         }
+        
+        /// <summary>
+        /// 获取我的ai聊天对话详情（供"查看对话"只读展示：不过滤 IsHidden，但校验归属用户）
+        /// </summary>
+        /// <param name="id"></param>
+        /// <returns></returns>
+        public async Task<AIChatsDto> GetDetail(long id)
+        {
+            var data = await aIChatsRp.Query().Where(t => t.IsDelete == false && t.Id == id && t.UserId == CurrentUser.UserId && t.TenantId == CurrentUser.TenantId).FirstOrDefaultAsync();
+            if (data == null)
+            {
+                throw new UserFriendlyException("对话不存在或无权查看");
+            }
+            return data.MapTo<AIChatsDto>();
+        }
 
         /// <summary>
         /// 删除ai聊天

@@ -105,5 +105,54 @@ namespace Kevin.Web.Basics.Controllers.AI
             var result = await _service.ResumeTask(name);
             return result.Replace(name, "").Contains("恢复任务成功");
         }
+
+        /// <summary>
+        /// 新增我的AI自动任务（选择执行时间/智能体/任务描述，智能体以 AI 上下文快照 AIShareInfoDto JSON 传入）
+        /// </summary>
+        [HttpPost("AddTask")]
+        [ActionDescription("新增我的AI自动任务")]
+        [HttpLog("AI自动任务管理", "新增我的AI自动任务")]
+        [SkipAuthority]
+        public async Task<bool> AddTask([FromBody] dtoAITaskSave par)
+        {
+            var result = await _service.AddTask(par);
+            if (result.Replace(par.name, "").Contains("添加任务成功") == false)
+            {
+                // 把服务层失败文案透传给前端提示，避免前端只能看到笼统的"添加任务失败"
+                throw new global::Web.Global.Exceptions.UserFriendlyException(result);
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 编辑我的AI自动任务（原地更新配置与调度，不删除重建）
+        /// </summary>
+        [HttpPost("UpdateTask")]
+        [ActionDescription("编辑我的AI自动任务")]
+        [HttpLog("AI自动任务管理", "编辑我的AI自动任务")]
+        [SkipAuthority]
+        public async Task<bool> UpdateTask([FromBody] dtoAITaskSave par)
+        {
+            var result = await _service.UpdateTask(par);
+            if (result.Replace(par.oldName, "").Contains("更新任务成功") == false)
+            {
+                // 把服务层失败文案透传给前端提示，避免前端只能看到笼统的"更新任务失败"
+                throw new global::Web.Global.Exceptions.UserFriendlyException(result);
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 分页查询任务执行记录（含执行结果与本次执行的隐藏对话ID，可点击查看 AI 对话详情）
+        /// </summary>
+        [HttpPost("GetTaskRunLogPage")]
+        [ActionDescription("分页查询任务执行记录")]
+        [HttpLog("AI自动任务管理", "分页查询任务执行记录")]
+        [SkipAuthority]
+        public async Task<dtoPageList<dtoAITaskRunLogItem>> GetTaskRunLogPage([FromBody] dtoAITaskRunLogPagePar par)
+        {
+            var result = await _service.GetTaskRunLogPage(par ?? new dtoAITaskRunLogPagePar());
+            return new dtoPageList<dtoAITaskRunLogItem> { List = result.list, Total = result.total };
+        }
     }
 }

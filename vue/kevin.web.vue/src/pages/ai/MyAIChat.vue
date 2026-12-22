@@ -66,10 +66,11 @@
           <div class="chat-title-left">
             <template v-if="!titleEditing">
               <h1 class="chat-title-text">{{ activeConversation.title || "新对话" }}</h1>
-              <button class="chat-title-edit-btn" title="重命名（仅本地生效，刷新后恢复服务端标题）" @click="startTitleEdit">
+              <button v-if="!isReadonly" class="chat-title-edit-btn" title="重命名（仅本地生效，刷新后恢复服务端标题）" @click="startTitleEdit">
                 <EditOutlined />
               </button>
               <span class="chat-title-agent" v-if="activeConversation.appId">{{ getAiAppName(activeConversation.appId) }}</span>
+              <a-tag v-if="isReadonly" color="orange">只读</a-tag>
             </template>
             <input
               v-else
@@ -81,7 +82,7 @@
               @blur="commitTitleRename"
             />
           </div>
-          <div class="chat-title-right">
+          <div class="chat-title-right" v-if="!isReadonly">
             <a-tooltip title="删除该对话">
               <button class="chat-title-more-btn" @click="deleteConversation(activeConversation.id)">
                 <DeleteOutlined />
@@ -248,7 +249,7 @@
                     </a-collapse-panel>
                   </a-collapse>
                   <!-- 推荐问题：后端二次问 AI 生成，实时走 recommendmsg 事件、历史从回复记录的绑定日志回显，点一下直接作为一轮提问发送 -->
-                  <div v-if="message.isSend === false && message.id === lastAiReplyId && message.recommendQuestions && message.recommendQuestions.length" class="recommend-questions">
+                  <div v-if="message.isSend === false && message.id === lastAiReplyId && message.recommendQuestions && message.recommendQuestions.length && !isReadonly" class="recommend-questions">
                     <span
                       v-for="(q, qi) in message.recommendQuestions"
                       :key="qi"
@@ -272,7 +273,7 @@
                     </div>
                   </div>
                   <!-- 计划操作条：仅最新一条计划回复显示；确认后以默认模式发送“开始执行计划”，调整则留在计划模式继续对话 -->
-                  <div v-if="message.isSend === false && message.isPlan && message.id === latestPlanId && !isSending" class="plan-actions">
+                  <div v-if="message.isSend === false && message.isPlan && message.id === latestPlanId && !isSending && !isReadonly" class="plan-actions">
                     <button class="plan-btn plan-btn-execute" @click="confirmPlanExecute()">
                       <PlayCircleOutlined /> 开始执行
                     </button>
@@ -280,8 +281,8 @@
                       <EditOutlined /> 调整计划
                     </button>
                   </div>
-                  <!-- hover 操作行：默认隐藏，悬停消息行时出现；失败时的 ⚠ / ⟳ 常显 -->
-                  <div class="msg-actions-row">
+                  <!-- hover 操作行：默认隐藏，悬停消息行时出现；失败时的 ⚠ / ⟳ 常显；只读展示时整体隐藏 -->
+                  <div class="msg-actions-row" v-if="!isReadonly">
                     <button class="msg-action-btn" title="复制" @click="copyMessageContent(message.content)">
                       <CopyOutlined />
                     </button>
@@ -423,7 +424,7 @@
           </div>
         </div>
 
-        <div class="chat-input" v-if="activeConversation">
+        <div class="chat-input" v-if="activeConversation && !isReadonly">
           <div class="input-wrapper">
             <!-- 本轮动态选择的知识库/Skill chips：内存态跨消息保留，单个×移除，可一键清空 -->
             <div v-if="selectedKmsItems.length > 0 || selectedSkillItems.length > 0 || selectedMcpItems.length > 0 || excludeDefaultKmss || excludeDefaultSkills" class="kms-skill-chips-bar">
@@ -820,7 +821,8 @@ import FileUpload from "../../components/FileUpload.vue";
 import ChatKmsSkillSelector from "../../components/ai/ChatKmsSkillSelector.vue";
 import { message, Modal, Select } from "ant-design-vue";
 import { getMyAIAppsALLList } from "../../api/ai/aiapps.js";
-import { getAIChatsMyPageData, addAIChats, deleteAIChats } from "../../api/ai/aichats.js";
+import { getAIChatsMyPageData, addAIChats, deleteAIChats, getAIChatsDetail } from "../../api/ai/aichats.js";
+import { useRoute } from "vue-router";
 import {
   getAIChatHistorysPageData,
   addAIChatHistorys,
@@ -871,6 +873,7 @@ const handleMessageImgClick = (e) => {
 };
 
 // 模拟数据
+const route = useRoute();
 const conversations = ref([]);
 const activeConversationId = ref(null);
 const activeConversation = ref(null);
@@ -878,6 +881,8 @@ const messages = ref([]);
 const newMessage = ref("");
 const loadingConversations = ref(false);
 const isSending = ref(false);
+// 只读展示模式：从 AI 任务执行记录"查看对话"跳入时只读（隐藏输入区与消息操作）
+const isReadonly = ref(false);
 const messagesContainer = ref(null);
 const aimessage=ref("");
 const aimessage2=ref("");
@@ -2579,7 +2584,10 @@ const loadConversations = async () => {
           updatedAt: item.updateTime,
           appId: item.appId,
         }));
-        selectConversation(conversations.value[0]);
+        // 带 chatId 跳入（查看对话）时由 openReadonlyChat 接管选中，这里不再默认选第一条
+        if (!route.query.chatId) {
+          selectConversation(conversations.value[0]);
+        }
       } else {
         conversations.value = [];
       }
@@ -2711,6 +2719,8 @@ const selectConversation = async (conversation) => {
     message.warning('回复生成中，请等待完成或先停止生成');
     return;
   }
+  // 手动切换会话即退出只读展示模式
+  isReadonly.value = false;
   activeConversationId.value = conversation.id;
   activeConversation.value = conversation;
   // 切换会话时先清掉上一个会话的用量，避免请求返回前显示成旧会话的数据
@@ -2733,6 +2743,44 @@ const selectConversation = async (conversation) => {
     scrollToBottom();
   });
 };
+
+// 从 AI 任务执行记录"查看对话"跳入：按 ID 加载对话（含隐藏对话）并进入只读展示模式
+const openReadonlyChat = async (chatId) => {
+  try {
+    const response = await getAIChatsDetail(chatId);
+    if (response && response.code === 200 && response.data) {
+      const conv = {
+        id: response.data.id,
+        title: response.data.name || "任务对话",
+        lastMessage: response.data.lastMessage || "",
+        appId: response.data.appId,
+      };
+      // 隐藏对话不在会话列表里，插入顶部以便左侧高亮显示
+      if (!conversations.value.some((c) => c.id === conv.id)) {
+        conversations.value.unshift(conv);
+      }
+      await selectConversation(conv);
+      isReadonly.value = true;
+    } else {
+      message.error(response?.msg || "获取对话详情失败");
+    }
+  } catch (error) {
+    console.error("获取对话详情失败:", error);
+    message.error("获取对话详情失败");
+  }
+};
+
+// 已停留在本页时，再点"查看对话"只会变更 query.chatId（组件不重挂载），由 watch 接管打开
+// 雪花ID为19位，超出 JS Number 安全整数范围，必须全程按字符串传递，禁止 Number() 转换
+watch(
+  () => route.query.chatId,
+  (val) => {
+    const chatId = String(val || "");
+    if (chatId && chatId !== "0") {
+      openReadonlyChat(chatId);
+    }
+  }
+);
 
 // 加载聊天记录
 const loadChatHistory = async (chatId, page) => {
@@ -3746,6 +3794,13 @@ watch(messages, () => {
 onMounted(async () => {
   await loadConversations();
   await loadAIApps(); // 加载智能体列表
+
+  // 从 AI 任务执行记录"查看对话"跳入：query.chatId 指定会话（含隐藏对话），readonly=1 时只读展示
+  // 雪花ID为19位，超出 JS Number 安全整数范围，必须按字符串传递，禁止 Number() 转换
+  const queryChatId = String(route.query.chatId || "");
+  if (queryChatId && queryChatId !== "0") {
+    await openReadonlyChat(queryChatId);
+  }
 
   // 添加滚动事件监听器
   if (messagesContainer.value) {
