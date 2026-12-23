@@ -64,7 +64,7 @@
                 <div class="gc-member" v-for="m in group.members" :key="m.id">
                   <span class="gc-member-order">{{ m.priority }}</span>
                   <span class="gc-member-name">{{ m.appName }}</span>
-                  <a-tag v-if="m.isTerminator" color="orange" class="gc-member-tag">终结者</a-tag>
+                  <a-tag v-if="m.isTerminator" color="orange" class="gc-member-tag">主持人</a-tag>
                 </div>
               </div>
             </div>
@@ -110,7 +110,7 @@
         <a-form-item label="描述">
           <a-textarea v-model:value="formData.describe" placeholder="这个群聊用来做什么？" :rows="2" :maxlength="500" />
         </a-form-item>
-        <a-form-item label="最大轮数" extra="每轮：所有非终结者成员按优先级从小到大依次发言一遍；每轮结束后由终结者判断讨论是否已充分，充分则提前总结收尾，否则最多跑满设定轮数。建议 1~2 轮，避免重复发言">
+        <a-form-item label="最大轮数" extra="每轮：所有非主持人成员按优先级从小到大依次发言一遍；每轮结束后由主持人判断讨论是否已充分，充分则提前总结收尾，否则最多跑满设定轮数。建议 1~2 轮，避免重复发言">
           <a-input-number v-model:value="formData.maxRounds" :min="1" :max="20" style="width: 160px" />
         </a-form-item>
         <a-form-item label="群聊成员" required>
@@ -129,7 +129,7 @@
               </a-tooltip>
               <a-input-number v-model:value="m.priority" :min="0" :max="99" style="width: 100px" />
               <a-tooltip title="最多勾选一位：不参与轮次循环，在所有成员讨论结束后做最终总结发言；设大优先级(如 99)使其显示在列表末尾">
-                <span class="gc-member-label">终结者</span>
+                <span class="gc-member-label">主持人</span>
               </a-tooltip>
               <a-switch v-model:checked="m.isTerminator" size="small" />
               <a-input class="gc-member-role" v-model:value="m.rolePrompt" placeholder="角色提示词（可选）" :maxlength="2000" />
@@ -142,9 +142,9 @@
               添加成员
             </a-button>
             <div class="gc-member-tip">
-              发言顺序：优先级数字越小越先发言（0 最先），每轮所有非终结者成员按此顺序依次发言一遍，共发言 MaxRounds 轮；
-              勾选"终结者"的成员不参与轮次循环，每轮结束后由它判断讨论是否已充分——充分则提前做最终总结，否则继续下一轮（最多 MaxRounds 轮）；
-              无终结者时，跑满轮次后最后一位发言的成员即为最终回答。
+              发言顺序：优先级数字越小越先发言（0 最先），每轮所有非主持人成员按此顺序依次发言一遍，共发言 MaxRounds 轮；
+              勾选"主持人"的成员不参与轮次循环，每轮结束后由它判断讨论是否已充分——充分则提前做最终总结，否则继续下一轮（最多 MaxRounds 轮）；
+              无主持人时，跑满轮次后最后一位发言的成员即为最终回答。
             </div>
           </div>
         </a-form-item>
@@ -323,7 +323,7 @@ const handleSubmit = async () => {
   }
   const terminators = members.filter((m) => m.isTerminator);
   if (terminators.length > 1) {
-    message.warning('终结者最多只能有一个');
+    message.warning('主持人最多只能有一个');
     return;
   }
   confirmLoading.value = true;

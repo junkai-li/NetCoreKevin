@@ -972,7 +972,7 @@ watch(
   }
 );
 
-// 群聊历史轮次标注：后端不落库轮次字段，按成员固定发言顺序（Priority 升序 + 终结者收尾）推导
+// 群聊历史轮次标注：后端不落库轮次字段，按成员固定发言顺序（Priority 升序 + 主持人收尾）推导
 // “第 N 轮”标签、总结标签与“提前终止”提示条，保证刷新后与流式输出时展示一致
 const annotateGroupMessages = async (list, groupChatId) => {
   let groupChat = groupChats.value.find((g) => String(g.id) === String(groupChatId));
@@ -994,7 +994,7 @@ const annotateGroupMessages = async (list, groupChatId) => {
   let round = 0;
   let lastMemberRound = 0;
   const lastIdx = aiIdx[aiIdx.length - 1];
-  // 总结识别优先用后端落库硬标志（IsGroupFinal 列），旧数据无标志时退回“最后一条由终结者发出”的推导
+  // 总结识别优先用后端落库硬标志（IsGroupFinal 列），旧数据无标志时退回“最后一条由主持人发出”的推导
   const markedFinal = aiIdx.find((i) => list[i].isGroupFinal === true);
   let finalIdx = markedFinal !== undefined ? markedFinal : -1;
   if (finalIdx < 0 && terminator && String(list[lastIdx].authorAppId) === String(terminator.appId)) {
@@ -1826,7 +1826,7 @@ const handleGroupChatMsg = (raw) => {
   }
 
   if (evt.type === 'gate') {
-    // 主持人（终结者）门控判断：总结收尾 / 点名下一位优先发言成员 / 继续按序讨论；以轻量提示行入列
+    // 主持人门控判断：总结收尾 / 点名下一位优先发言成员 / 继续按序讨论；以轻量提示行入列
     const gateText = evt.finalize
       ? '讨论已充分，主持人开始总结'
       : evt.nominatedName

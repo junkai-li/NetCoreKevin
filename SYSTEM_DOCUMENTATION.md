@@ -15,6 +15,7 @@
 | 模块 | 功能描述 | 技术实现 |
 |------|----------|----------|
 | **AI 智能体** | 多步推理、工具调用、多智能体协同、上下文压缩 | Microsoft Agent Framework（`Microsoft.Agents.AI.OpenAI` 1.23.0）、OpenAI 协议 |
+| **智能体群聊** | 多智能体群聊协作：主持人规划分工、并行/串行接力、交接广播、@点名直答、总结落库 | `AIGroupChatsService` 协调引擎 + `TAIGroupChatGateLog` 流转轨迹 |
 | **知识库系统** | 文档切分、向量化、RAG 检索与重排 | Qdrant 1.17、OllamaSharp 5.4.25、阿里 `qwen3-rerank` |
 | **技能（Skill）** | `SKILL.md` + 脚本动态加载、在线编辑、地址白名单校验 | 文件系统 + Python/Shell 子进程执行器 |
 | **MCP** | 外部 MCP 服务接入智能体（http / sse / stdio） | ModelContextProtocol 1.4.1 |
@@ -462,6 +463,32 @@ docker run -d --name qdrant -p 6333:6333 -v qdrant_storage:/qdrant/storage qdran
 - 归属三维（UserId / TenantId / AIAppsId）与命中统计由服务端强制维护：编辑时无条件保留原值，前端传入被忽略
 - 菜单权限 `Menu/MyMenu/MyAiMemories` 由 EF 迁移种子写入（`TPermissionBaseDatas.cs`），需重新登录生效
 
+### 6.9 智能体群聊（多智能体协同）
+
+多个智能体组成一个「群聊」（`TAIGroupChats` + 成员 `TAIGroupChatMembers`），用户在「AI 群聊」页发起提问后，由协调引擎（`AIGroupChatsService.SendToGroupAsync`）组织一场多智能体协作。
+
+**群聊配置**：群聊含名称、图标、描述与 `MaxRounds`（最大接力轮数）；成员指定智能体、发言优先级（升序先发言）、`IsTerminator`（终结者/主持人，负责开场规划与最终总结）、可选角色提示词 `RolePrompt`。
+
+**协调流程**：
+
+1. **开场规划**：主持人先输出规划 JSON（`mode`：`solo` 点名直答 / `parallel` 全员并行 / `serial` 串行兜底；`plan` 规划文本；`steps` 依赖阶段分组），成员同步获知分工后开工
+2. **执行模式**：
+   - `solo`：被点名成员各发言一次，无总结
+   - `parallel`：全员并行发言；随后主持人门控判断（`FINALIZE` 收尾 / `CONTINUE:成员名` 点名接力），最多 `MaxRounds` 轮
+   - `steps` 依赖串行接力：同阶段成员并行开工、阶段间串行（等上游全部完成交付后下游才开工），每阶段完成后广播「已完成，交付给 @下一位」
+   - `serial`：规划输出非法时按优先级逐个发言兜底
+3. **总结**：终结者汇总发言，落库 `IsGroupFinal` 硬标志（后端按此列精确取本轮总结内容，前端不再推导）
+
+**关键机制**：
+
+- **共享历史**：全员发言按时间写入共享上下文（带发言人名称），每位成员都能看到前面所有成员的完整发言
+- **成员待办**：成员执行计划产生的官方待办按 `AuthorAppId` 落明细表，气泡下方展示执行进度（可收起），刷新后按发言人回显
+- **流转轨迹落库**：开场规划（PLAN）、门控决策（FINALIZE/CONTINUE）、阶段交接（HANDOFF）、@点名（DIRECT）全部写入 `t_a_i_group_chat_gate_log`，历史回看接口 `GetGateLogs` 返回，前端按发生时间插入提示条（如「【A】已完成，交付给 @B」），刷新不丢失
+- **@点名直答**：输入 `@` 弹出成员选择（实时过滤），发送带 `atAppId` 入参，跳过主持人规划与总结，只让被点名成员基于共享历史继续回复一次；等待队列/重试保留点名语义
+- **实时通道**：`groupchatmsg` 事件流（`start` / `turn_start` / `chunk` / `chunk_tool` / `chunk_reason` / `plantodosmsg` / `turn_end` / `gate` / `handoff`），SSE 与 SignalR 两种流式方式均支持；发言过程中思考过程与工具调用实时滚动展示
+
+**接口**（见 7.2）：`/api/AIGroupChats/*`（群聊配置 CRUD、`AddChat` 创建群聊会话、`GetGateLogs` 流转轨迹）；发送仍走 `/api/AIChatHistorys/Add` / `AddSSE`（会话 `GroupChatId` 非空自动进入群聊引擎，`atAppId` 支持点名直答）。
+
 <!-- 第二部分续写 -->
 
 ---
@@ -510,6 +537,11 @@ docker run -d --name qdrant -p 6333:6333 -v qdrant_storage:/qdrant/storage qdran
 | `/api/AIApps/GetDetails` | GET | 智能体详情 |
 | `/api/AIChats/GetMyPageData` | POST | 我的对话分页 |
 | `/api/AIChats/Add` | POST | 新建对话（返回首条历史 DTO） |
+| `/api/AIGroupChats/GetPageData` | POST | 群聊配置分页 |
+| `/api/AIGroupChats/GetMyGroupChats` / `GetDetails` | GET | 我的可用群聊（聊天页选择器） / 群聊详情（含成员） |
+| `/api/AIGroupChats/AddEdit` / `Delete` | POST/DELETE | 群聊维护（成员整体提交，服务端全量重建） |
+| `/api/AIGroupChats/AddChat?GroupChatId=` | POST | 创建群聊会话（聊天页发起群聊） |
+| `/api/AIGroupChats/GetGateLogs?AIChatsId=` | GET | 群聊协调流转轨迹（主持人规划/门控/交接/@点名，见 6.9） |
 | `/api/AIChatHistorys/Add` | POST | 发送消息（非流式；可选 `selectedKmsIds` / `selectedSkillIds` / `selectedMcpIds` / `excludeDefaultKmss` / `excludeDefaultSkills`，见 6.7） |
 | `/api/AIChatHistorys/AddSSE` | POST | 发送消息（SSE 流式；字段同上） |
 | `/api/AIChatHistorys/GetPageData` | POST | 历史消息分页 |
