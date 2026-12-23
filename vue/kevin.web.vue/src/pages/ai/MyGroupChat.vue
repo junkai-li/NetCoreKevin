@@ -1828,7 +1828,7 @@ const handleGroupChatMsg = (raw) => {
   if (evt.type === 'gate') {
     // 主持人门控判断：总结收尾 / 点名下一位优先发言成员 / 继续按序讨论；以轻量提示行入列
     const gateText = evt.finalize
-      ? '讨论已充分，主持人开始总结'
+      ? (evt.summarizerName ? `讨论已充分，由【${evt.summarizerName}】进行总结` : '讨论已充分，主持人开始总结')
       : evt.nominatedName
         ? `主持人点名【${evt.nominatedName}】优先发言`
         : '主持人判断：需要继续讨论';

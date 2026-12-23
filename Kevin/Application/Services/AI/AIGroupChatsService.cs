@@ -471,20 +471,29 @@ namespace kevin.Application.Services.AI
                 }
                 else
                 {
-                // 主持人开场规划发言：先说清任务分工（谁负责干什么、依赖关系），并判断点名单人直答（solo）/全员并行（parallel）/串行兜底（serial）
+                // 主持人开场规划发言：先说清任务分工（谁负责干什么、依赖关系），并判断点名单人直答（solo）/并行协作（parallel，可指定参与子集）/串行兜底（serial）
                 var mode = "parallel";
                 var hostPlan = "";
                 var soloSpeakers = new List<TAIGroupChatMembers>();
+                var planParticipants = new List<TAIGroupChatMembers>();
                 var orderSteps = new List<List<TAIGroupChatMembers>>();
+                TAIGroupChatMembers? summarizer = null;
                 if (terminator != default)
                 {
-                    (mode, soloSpeakers, hostPlan, orderSteps) = await AskOpeningPlanAsync(terminator, speakers, chat, par, memberProfile, cancellationToken);
-                    // 开场模式决策落库：持久化主持人判定（solo/parallel/serial 及依赖接力顺序），前端回看协调轨迹不依赖实时事件流
-                    await SaveGateLogAsync(chat.Id, 0, "PLAN:" + mode, null, null,
-                        mode == "solo"
-                            ? "主持人判定点名单人直答：" + string.Join("、", soloSpeakers.Select(s => s.App?.Name ?? ("#" + s.AppId)))
-                            : (mode == "serial" ? "主持人规划两次输出均非法，回退按优先级串行" : (orderSteps.Count > 0 ? "主持人判定存在依赖，按阶段串行接力：" + string.Join(" → ", orderSteps.Select(g => string.Join("+", g.Select(s => s.App?.Name ?? ("#" + s.AppId))))) : "主持人判定全员并行执行")),
-                        cancellationToken);
+                    (mode, soloSpeakers, planParticipants, hostPlan, orderSteps, summarizer) = await AskOpeningPlanAsync(terminator, speakers, chat, par, memberProfile, cancellationToken);
+                    // 开场模式决策落库：持久化主持人判定（solo/parallel/serial、参与成员子集、依赖接力顺序与总结人），前端回看协调轨迹不依赖实时事件流
+                    var planSummary = mode == "solo"
+                        ? "主持人判定点名单人直答：" + string.Join("、", soloSpeakers.Select(s => s.App?.Name ?? ("#" + s.AppId)))
+                        : (mode == "serial"
+                            ? "主持人规划两次输出均非法，回退按优先级串行"
+                            : (orderSteps.Count > 0
+                                ? "主持人判定存在依赖，按阶段串行接力：" + string.Join(" → ", orderSteps.Select(g => string.Join("+", g.Select(s => s.App?.Name ?? ("#" + s.AppId)))))
+                                : (planParticipants.Count > 0 ? "主持人选定部分成员协作：" + string.Join("、", planParticipants.Select(s => s.App?.Name ?? ("#" + s.AppId))) : "主持人判定全员并行执行")));
+                    if (summarizer != default)
+                    {
+                        planSummary += $"；总结由【{summarizer.App?.Name ?? ("#" + summarizer.AppId)}】负责";
+                    }
+                    await SaveGateLogAsync(chat.Id, 0, "PLAN:" + mode, null, null, planSummary, cancellationToken);
                     if (!string.IsNullOrWhiteSpace(hostPlan))
                     {
                         var planReply = await SpeakPlanAsync(terminator, chat, hostPlan, output, cancellationToken);
@@ -556,8 +565,10 @@ namespace kevin.Application.Services.AI
                 }
                 else
                 {
-                    // 全员并行：成员拿到主持人规划同步开工（各子作用域独立上下文互不干扰），依赖等待由主持人接力点名实现
-                    var tasks = speakers.Select(s => SpeakMemberScopedAsync(s, 1, maxRounds, false, chat, par, userFileText, memberProfile, hostPlan, output, cancellationToken)).ToArray();
+                    // 并行协作：主持人可选定参与子集（planParticipants 非空时其余成员不发言），成员拿到主持人规划同步开工
+                    // （各子作用域独立上下文互不干扰），依赖等待由主持人接力点名实现
+                    var participants = planParticipants.Count > 0 ? planParticipants : speakers;
+                    var tasks = participants.Select(s => SpeakMemberScopedAsync(s, 1, maxRounds, false, chat, par, userFileText, memberProfile, hostPlan, output, cancellationToken)).ToArray();
                     await Task.WhenAll(tasks);
                     foreach (var t in tasks)
                     {
@@ -568,13 +579,13 @@ namespace kevin.Application.Services.AI
                             if (reply.SendStatus == AIChatHistorysSendStatusEnums.Success) anySuccess = true;
                         }
                     }
-                    // 依赖接力：主持人判断是否有成员需要基于他人已完成结果继续工作（必须点名，否则直接收尾）
+                    // 依赖接力：主持人判断是否有成员需要基于他人已完成结果继续工作（必须点名，否则直接收尾）；点名范围限定本轮参与成员
                     if (terminator != default)
                     {
                         for (int round = 2; round <= maxRounds; round++)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            var (finalize, nextNominated) = await AskTerminatorGateAsync(terminator, round, maxRounds, members, chat, par, memberProfile, hostPlan, output, cancellationToken);
+                            var (finalize, nextNominated) = await AskTerminatorGateAsync(terminator, round, maxRounds, participants, chat, par, memberProfile, hostPlan, output, cancellationToken, summarizer?.App?.Name);
                             if (finalize || nextNominated == default) break;
                             var reply = await SpeakMemberScopedAsync(nextNominated, round, maxRounds, false, chat, par, userFileText, memberProfile, hostPlan, output, cancellationToken);
                             if (reply != default)
@@ -585,11 +596,13 @@ namespace kevin.Application.Services.AI
                         }
                     }
                 }
-                if (terminator != default && mode != "solo")
+                // 总结人自由：主持人可指派任意成员总结（开场规划指定），未指定则由主持人自己总结；
+                // 点名直答（solo）场景只有明确指定总结人才收尾总结
+                var finalSummarizer = summarizer ?? terminator;
+                if (finalSummarizer != default && (mode != "solo" || summarizer != default))
                 {
-                    // 总结：并行/接力/串行完成后由主持人汇总；点名直答场景不总结
                     cancellationToken.ThrowIfCancellationRequested();
-                    var reply = await SpeakMemberScopedAsync(terminator, maxRounds + 1, maxRounds, true, chat, par, userFileText, memberProfile, hostPlan, output, cancellationToken);
+                    var reply = await SpeakMemberScopedAsync(finalSummarizer, maxRounds + 1, maxRounds, true, chat, par, userFileText, memberProfile, hostPlan, output, cancellationToken);
                     if (reply != default)
                     {
                         lastReply = reply;
@@ -1059,7 +1072,7 @@ namespace kevin.Application.Services.AI
         /// 充分则提前收尾进入总结；继续时可点名下一位优先发言成员（名称模糊匹配，匹配不到回退固定顺序）。
         /// 判断不落库、不进共享历史，仅广播 gate 事件供前端提示。门控调用失败一律按继续处理（不因判断失败中断群聊）。
         /// </summary>
-        private async Task<(bool Finalize, TAIGroupChatMembers? Nominated)> AskTerminatorGateAsync(TAIGroupChatMembers terminator, int round, int maxRounds, List<TAIGroupChatMembers> members, TAIChats chat, AIChatHistorysDto par, string memberProfile, string hostPlan, IChatStreamOutput output, CancellationToken ct)
+        private async Task<(bool Finalize, TAIGroupChatMembers? Nominated)> AskTerminatorGateAsync(TAIGroupChatMembers terminator, int round, int maxRounds, List<TAIGroupChatMembers> members, TAIChats chat, AIChatHistorysDto par, string memberProfile, string hostPlan, IChatStreamOutput output, CancellationToken ct, string? summarizerName = null)
         {
             var sb = new StringBuilder();
             try
@@ -1141,18 +1154,19 @@ namespace kevin.Application.Services.AI
                     var name = decision.Substring(decision.IndexOf(':') + 1).Trim();
                     nominated = MatchMemberByName(members, name);
                 }
-                // 门控决策落库：持久化“讨论已充分/继续接力”判断，前端回看协调轨迹不依赖实时事件流
+                // 门控决策落库：持久化“讨论已充分/继续接力”判断（含总结人），前端回看协调轨迹不依赖实时事件流
                 await SaveGateLogAsync(chat.Id, round,
                     finalize ? "FINALIZE" : "CONTINUE",
                     nominated == default ? null : nominated.AppId,
                     nominated == default ? null : nominated.App?.Name ?? ("#" + nominated.AppId),
-                    finalize ? "讨论已充分，主持人开始总结" : (nominated == default ? "主持人判断：需要继续讨论" : $"主持人点名【{nominated.App?.Name ?? ("#" + nominated.AppId)}】优先发言"),
+                    finalize ? (string.IsNullOrWhiteSpace(summarizerName) ? "讨论已充分，主持人开始总结" : $"讨论已充分，由【{summarizerName}】进行总结") : (nominated == default ? "主持人判断：需要继续讨论" : $"主持人点名【{nominated.App?.Name ?? ("#" + nominated.AppId)}】优先发言"),
                     ct);
                 await WriteGroupEventAsync(output, "gate", new Dictionary<string, object?>
                 {
                     ["round"] = round,
                     ["finalize"] = finalize,
                     ["nominatedName"] = nominated == default ? null : nominated.App?.Name ?? ("#" + nominated.AppId),
+                    ["summarizerName"] = finalize ? summarizerName : null,
                     ["summary"] = decision.Length > 200 ? decision.Substring(0, 200) : decision,
                 });
                 return (finalize, nominated);
@@ -1193,7 +1207,7 @@ namespace kevin.Application.Services.AI
             {
                 prompt += $@"
 
-你是本群聊的主持人（终结者），已看到成员名单与各自职责。这是你的总结发言：请综合此前所有成员的发言，去重、纠错、补齐，给出完整、可靠的最终答案；可结合成员职责简要说明分工结果（如“任务规划：…；数据分析：…”）。若讨论因信息不足收尾，把成员们需要用户补充的信息整理成简洁清单，直接向用户提问结束。
+现在由你进行本群聊的最终总结发言：请综合此前所有成员的发言，去重、纠错、补齐，给出完整、可靠的最终答案；可结合成员职责简要说明分工结果（如“任务规划：…；数据分析：…”）。若讨论因信息不足收尾，把成员们需要用户补充的信息整理成简洁清单，直接向用户提问结束。
 要求：直接面向用户输出最终答案，不要再点评讨论过程，也不要引入群聊讨论中未出现过的新论据。";
             }
             if (!string.IsNullOrWhiteSpace(member.RolePrompt))
@@ -1204,10 +1218,11 @@ namespace kevin.Application.Services.AI
         }
 
         /// <summary>
-        /// 开场规划：主持人读用户消息与成员名单，输出 JSON（mode：solo 点名直答 / parallel 全员并行 + members 点名名单 + plan 规划发言文本）。
+        /// 开场规划：主持人读用户消息与成员名单，输出 JSON（mode：solo 点名直答 / parallel 协作；members 参与名单（solo 为点名名单、parallel 可指定参与子集，空=全员）；
+        /// plan 规划发言文本；steps 依赖接力分组；summarizer 指定总结人，空=主持人自己总结）。
         /// JSON 由代码序列化的模板约束；解析失败重试一次，仍失败回退按优先级串行（serial）。规划不落库、不进共享历史，不因规划失败中断群聊。
         /// </summary>
-        private async Task<(string Mode, List<TAIGroupChatMembers> SoloSpeakers, string PlanText, List<List<TAIGroupChatMembers>> OrderSteps)> AskOpeningPlanAsync(TAIGroupChatMembers terminator, List<TAIGroupChatMembers> speakers, TAIChats chat, AIChatHistorysDto par, string memberProfile, CancellationToken ct)
+        private async Task<(string Mode, List<TAIGroupChatMembers> SoloSpeakers, List<TAIGroupChatMembers> ParallelParticipants, string PlanText, List<List<TAIGroupChatMembers>> OrderSteps, TAIGroupChatMembers? Summarizer)> AskOpeningPlanAsync(TAIGroupChatMembers terminator, List<TAIGroupChatMembers> speakers, TAIChats chat, AIChatHistorysDto par, string memberProfile, CancellationToken ct)
         {
             var sb = new StringBuilder();
             try
@@ -1217,7 +1232,7 @@ namespace kevin.Application.Services.AI
                 if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
                 {
                     var allModels = await aIModelsService.GetNoPerALLList(1);
-                    if (allModels.Count == 0) return ("serial", new List<TAIGroupChatMembers>(), "", new List<List<TAIGroupChatMembers>>());
+                    if (allModels.Count == 0) return ("serial", new List<TAIGroupChatMembers>(), new List<TAIGroupChatMembers>(), "", new List<List<TAIGroupChatMembers>>(), null);
                     aiapp.ChatModelID = AIAppsService.ResolveAutoChatModelId(allModels, chat.Id.ToString() + "_gc_plan_" + terminator.AppId.ToString());
                 }
                 var aIModels = await aIModelsService.GetDetails(aiapp.ChatModelID.ToTryInt64());
@@ -1255,9 +1270,10 @@ namespace kevin.Application.Services.AI
 {planTemplate}
 字段说明：
 - mode：若用户明确点名了某一位或某几位成员（按名字或职责）且该问题只需这些成员直接回答 → ""solo""；否则 → ""parallel""
-- members：mode 为 ""solo"" 时填被点名成员的名字列表，名字必须与成员名单完全一致（如 [""数据分析专家""]）；mode 为 ""parallel"" 时填 []
-- plan：你的规划发言文本，面向全体成员说明：本次任务是什么、每位成员（结合名单职责）分别负责干什么、谁需要等待谁的结果（依赖关系）——所有成员都会看到并严格按此执行
-- steps：执行顺序（依赖接力）。成员之间存在依赖（某成员必须等另一成员先产出结果才能开工）时，用分组数组表示接力顺序，例如 [[""智能体工具专家""],[""数据分析专家""]] 表示工具专家先完成并交付后，数据分析专家才开始工作；同一组内并行，组间严格串行交接。没有依赖时填 []。名字必须与成员名单完全一致，每位成员最多出现在一个分组里
+- members：mode 为 ""solo"" 时填被点名成员的名字列表；mode 为 ""parallel"" 时填参与协作的成员名字列表（任务不需要全员参与时只填需要参与的成员子集，其余成员不发言；需要全员参与时填 []）。名字必须与成员名单完全一致（如 [""数据分析专家""]）
+- plan：你的规划发言文本，面向全体成员说明：本次任务是什么、参与成员（结合名单职责）分别负责干什么、谁需要等待谁的结果（依赖关系）——所有成员都会看到并严格按此执行
+- steps：执行顺序（依赖接力）。参与成员之间存在依赖（某成员必须等另一成员先产出结果才能开工）时，用分组数组表示接力顺序，例如 [[""智能体工具专家""],[""数据分析专家""]] 表示工具专家先完成并交付后，数据分析专家才开始工作；同一组内并行，组间严格串行交接。没有依赖时填 []。名字必须与成员名单完全一致，每位成员最多出现在一个分组里。注意：若填了 steps，只有出现在 steps 中的成员会发言
+- 最终总结：群聊收尾时需要一位成员做最终总结。你可以自己总结，也可以指派其他成员总结——若你（主持人）自己总结，本字段不用输出；若指派其他人总结，请把该成员名字填在 JSON 的 ""summarizer"" 字段里（如 ""数据分析专家""）
 注意：plan 文本内不要包含双引号。";
 
                 var chatAgOs = await aIAppsService.GetAppAIAgentOptions(aiapp, aIPrompts, planPrompt, par, ct,
@@ -1290,24 +1306,25 @@ namespace kevin.Application.Services.AI
                     var (_, _, _, runText, _) = await aIAgentService.CreateOpenAIAgentAndSendMSG(aiSetting, chatAgOs,
                         new List<ChatMessage> { new ChatMessage(ChatRole.User, userMsg) }, null, null, false, ct);
                     lastOutput = runText ?? "";
-                    var parsed = TryParsePlanJson(lastOutput, speakers);
+                    var parsed = TryParsePlanJson(lastOutput, speakers, terminator);
                     if (parsed != null) return parsed.Value;
                 }
-                return ("serial", new List<TAIGroupChatMembers>(), "", new List<List<TAIGroupChatMembers>>());
+                return ("serial", new List<TAIGroupChatMembers>(), new List<TAIGroupChatMembers>(), "", new List<List<TAIGroupChatMembers>>(), null);
             }
             catch (Exception ex)
             {
                 // 开场规划失败一律回退按优先级串行
                 LogHelper.logger.Error("群聊开场规划失败，回退按优先级串行:", ex);
-                return ("serial", new List<TAIGroupChatMembers>(), "", new List<List<TAIGroupChatMembers>>());
+                return ("serial", new List<TAIGroupChatMembers>(), new List<TAIGroupChatMembers>(), "", new List<List<TAIGroupChatMembers>>(), null);
             }
         }
 
         /// <summary>
         /// 解析开场规划 JSON：提取 {} 段反序列化；mode 非法或 solo 点名名单匹配不到成员视为格式错误返回 null（触发重试）；
-        /// steps 为可选依赖接力分组，解析宽松（匹配不到的名字跳过该成员）
+        /// parallel 模式下 members 为可选参与子集（空=全员）；steps 为可选依赖接力分组，解析宽松（匹配不到的名字跳过该成员）；
+        /// summarizer 为可选总结人（在成员或主持人中匹配，匹配不到忽略回退主持人总结）
         /// </summary>
-        private (string Mode, List<TAIGroupChatMembers> SoloSpeakers, string PlanText, List<List<TAIGroupChatMembers>> OrderSteps)? TryParsePlanJson(string decision, List<TAIGroupChatMembers> speakers)
+        private (string Mode, List<TAIGroupChatMembers> SoloSpeakers, List<TAIGroupChatMembers> ParallelParticipants, string PlanText, List<List<TAIGroupChatMembers>> OrderSteps, TAIGroupChatMembers? Summarizer)? TryParsePlanJson(string decision, List<TAIGroupChatMembers> speakers, TAIGroupChatMembers? terminator)
         {
             var text = (decision ?? "").Trim();
             var jsonStart = text.IndexOf('{');
@@ -1320,17 +1337,26 @@ namespace kevin.Application.Services.AI
                 var mode = root.TryGetProperty("mode", out var modeEl) ? (modeEl.GetString() ?? "") : "";
                 if (!mode.Equals("solo", StringComparison.OrdinalIgnoreCase) && !mode.Equals("parallel", StringComparison.OrdinalIgnoreCase)) return null;
                 var plan = root.TryGetProperty("plan", out var planEl) ? (planEl.GetString() ?? "") : "";
+                // 参与名单：solo 为点名直答名单（必填），parallel 为可选协作子集（空=全员）
                 var solo = new List<TAIGroupChatMembers>();
-                if (mode.Equals("solo", StringComparison.OrdinalIgnoreCase))
+                var participants = new List<TAIGroupChatMembers>();
+                if (root.TryGetProperty("members", out var membersEl) && membersEl.ValueKind == JsonValueKind.Array)
                 {
-                    if (!root.TryGetProperty("members", out var arr) || arr.ValueKind != JsonValueKind.Array) return null;
-                    foreach (var item in arr.EnumerateArray())
+                    foreach (var item in membersEl.EnumerateArray())
                     {
                         var m = MatchMemberByName(speakers, item.GetString() ?? "");
-                        if (m != default && solo.All(x => x.Id != m.Id)) solo.Add(m);
+                        if (m == default) continue;
+                        if (mode.Equals("solo", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (solo.All(x => x.Id != m.Id)) solo.Add(m);
+                        }
+                        else if (participants.All(x => x.Id != m.Id))
+                        {
+                            participants.Add(m);
+                        }
                     }
-                    if (solo.Count == 0) return null;
                 }
+                if (mode.Equals("solo", StringComparison.OrdinalIgnoreCase) && solo.Count == 0) return null;
                 // 依赖接力分组：steps 为二维数组（外层阶段、内层并行成员），匹配不到成员的名字跳过
                 var orderSteps = new List<List<TAIGroupChatMembers>>();
                 if (root.TryGetProperty("steps", out var stepsEl) && stepsEl.ValueKind == JsonValueKind.Array)
@@ -1347,7 +1373,22 @@ namespace kevin.Application.Services.AI
                         if (group.Count > 0) orderSteps.Add(group);
                     }
                 }
-                return (mode.ToLower(), solo, plan, orderSteps);
+                // 总结人：可在成员或主持人中匹配（主持人可指派他人总结，也可自己总结）
+                TAIGroupChatMembers? summarizer = null;
+                if (root.TryGetProperty("summarizer", out var summEl) && !string.IsNullOrWhiteSpace(summEl.GetString()))
+                {
+                    summarizer = MatchMemberByName(speakers, summEl.GetString() ?? "");
+                    if (summarizer == default && terminator != default)
+                    {
+                        var hostName = terminator.App?.Name ?? "";
+                        if (!string.IsNullOrWhiteSpace(hostName) &&
+                            (hostName.Contains(summEl.GetString()!, StringComparison.OrdinalIgnoreCase) || summEl.GetString()!.Contains(hostName, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            summarizer = terminator;
+                        }
+                    }
+                }
+                return (mode.ToLower(), solo, participants, plan, orderSteps, summarizer);
             }
             catch
             {
