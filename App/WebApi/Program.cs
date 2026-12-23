@@ -32,11 +32,12 @@ namespace WebApi
                 //线程池最小线程数默认等于逻辑核心数，而线程池每秒只补充约 2 个线程：
                 //容器里只有 8 核时，一旦有同步等 Redis 的调用占住工作线程，积压会让后续同步调用整体超时
                 //（StackExchange.Redis 自检里的 WORKER Busy 远大于 Min 就是这个信号）。
-                //这里先把下限抬起来做兜底，热路径上的 sync-over-async 仍应持续改为异步。
+                //Hangfire 并发 worker 已按配置放开到百来个（HangfireRedisSetting:WorkerCount），
+                //线程池下限同步抬到 300 兜底，避免后台任务 + Web 请求一起把线程池放爆。
                 ThreadPool.GetMinThreads(out var minWorkerThreads, out var minCompletionPortThreads);
-                if (minWorkerThreads < 200)
+                if (minWorkerThreads < 300)
                 {
-                    ThreadPool.SetMinThreads(200, Math.Max(minCompletionPortThreads, 200));
+                    ThreadPool.SetMinThreads(300, Math.Max(minCompletionPortThreads, 300));
                 }
                 var builder = WebApplication.CreateBuilder(args);
                 builder.Logging.UseKevinLog4Net();//日志

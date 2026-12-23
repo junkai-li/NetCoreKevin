@@ -49,7 +49,12 @@ namespace Kevin.Hangfire
                             Prefix = hangfireRedisSetting.Prefix // 避免Key冲突的命名空间[reference:5]
                         }));
                         // 注册 HangFire 服务
-                        services.AddHangfireServer(options => options.SchedulePollingInterval = TimeSpan.FromSeconds(15));
+                        services.AddHangfireServer(options =>
+                        {
+                            options.SchedulePollingInterval = TimeSpan.FromSeconds(15);
+                            // 默认 WorkerCount=min(CPU核数*5, 20) 会把并发压在 20 以内，这里按配置放开（未配置/非法值兜底 100）
+                            options.WorkerCount = hangfireRedisSetting.WorkerCount > 0 ? hangfireRedisSetting.WorkerCount : new HangfireRedisSetting().WorkerCount;
+                        });
                         isAdd = true;
                     }
                 }
@@ -82,7 +87,12 @@ namespace Kevin.Hangfire
                         .UseMemoryStorage()); // 使用内存存储
 
                 // 注册 HangFire 服务
-                services.AddHangfireServer(options => options.SchedulePollingInterval = TimeSpan.FromSeconds(15));
+                services.AddHangfireServer(options =>
+                {
+                    options.SchedulePollingInterval = TimeSpan.FromSeconds(15);
+                    // 与 Redis 分支保持一致：默认 WorkerCount=min(CPU核数*5, 20) 会把并发压在 20 以内，这里统一放开到 100
+                    options.WorkerCount = new HangfireRedisSetting().WorkerCount;
+                });
                 isAdd = true;
             }
         }
