@@ -79,6 +79,11 @@ namespace kevin.Application.Services.AI
             {
                 return;
             }
+            // 超级管理员不受月度 Token 额度管控
+            if (CurrentUser.IsSuperAdmin)
+            {
+                return;
+            }
             var tenantId = CurrentUser.TenantId;
             var quotaMonth = GetQuotaMonth(DateTime.Now);
             var data = await AIUserTokenQuotaRp.Query(isTenant: false, isDataPer: false)
