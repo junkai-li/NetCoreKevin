@@ -23,3 +23,8 @@ export const deleteAIGroupChat = (id) => {
 export const addAIGroupChatChat = (groupChatId) => {
   return http.post('/api/AIGroupChats/AddChat?GroupChatId=' + groupChatId);
 };
+
+// 群聊协调流转轨迹（主持人规划/门控/交接/@点名）：历史回看插入提示条用
+export const getGroupChatGateLogs = (aiChatsId) => {
+  return http.get('/api/AIGroupChats/GetGateLogs?AIChatsId=' + aiChatsId);
+};

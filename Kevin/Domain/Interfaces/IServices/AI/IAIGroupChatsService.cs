@@ -36,5 +36,11 @@ namespace kevin.Domain.Interfaces.IServices.AI
         /// 提供的输出通道下发（通道名 <c>groupchatmsg</c>），返回最终回复记录（终结者/最后发言者）。
         /// </summary>
         Task<AIChatHistorysDto> SendToGroupAsync(AIChatHistorysDto par, Func<string, IChatStreamOutput> outputFactory, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// 群聊协调流转轨迹（主持人规划/门控决策/依赖交接/@点名直答）：按发生时间升序返回，
+        /// 供前端历史回看插入提示条（刷新后与流式展示一致）
+        /// </summary>
+        Task<List<dtoAIGroupChatGateLog>> GetGateLogsAsync(long aiChatsId);
     }
 }

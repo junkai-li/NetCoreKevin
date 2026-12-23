@@ -112,5 +112,17 @@ namespace kevin.Domain.Entities.AI
         [MaxLength(200)]
         [Description("发言人名称")]
         public String? AuthorName { get; set; }
+
+        /// <summary>
+        /// 群聊发言轮次：0=主持人开场规划，1..N=成员发言轮次，N+1=总结；单智能体对话为空
+        /// </summary>
+        [Description("群聊发言轮次")]
+        public int? Round { get; set; }
+
+        /// <summary>
+        /// 是否群聊总结发言：后端查询总结内容的稳定标志（不依赖群聊 MaxRounds 配置推导），仅终结者总结落库时为 true
+        /// </summary>
+        [Description("是否群聊总结发言")]
+        public bool IsGroupFinal { get; set; }
     }
 }

@@ -141,6 +141,19 @@
                     <div class="msg-text" v-if="message.isSend === false" v-html="renderMarkdown(message.content)"></div>
                     <div class="msg-text" v-else-if="message.isSend === true" v-html="message.content"></div>
                   </div>
+                  <!-- 成员待办面板：该智能体发言产生的官方待办（plantodosmsg 实时推送 + 轮末落库，刷新后按发言人回显） -->
+                  <div v-if="message.isSend === false && message.planTodos && message.planTodos.length" class="plan-todos">
+                    <div class="plan-todos-title" :title="message.todosCollapsed ? '展开待办清单' : '收起待办清单'" @click="message.todosCollapsed = !message.todosCollapsed">
+                      <DownOutlined :class="['plan-todos-arrow', { collapsed: message.todosCollapsed }]" />
+                      执行计划（{{ message.planTodos.filter(t => t.isComplete).length }}/{{ message.planTodos.length }}）
+                    </div>
+                    <div v-show="!message.todosCollapsed" class="plan-todos-body">
+                      <div v-for="todo in message.planTodos" :key="todo.todoId" :class="['plan-todo-item', { done: todo.isComplete }]">
+                        <span class="plan-todo-check">{{ todo.isComplete ? '✓' : '○' }}</span>
+                        <span class="plan-todo-text">{{ todo.title }}</span>
+                      </div>
+                    </div>
+                  </div>
                   <!-- 思考过程/工具调用面板：与单聊同构，展示每位群聊成员发言背后的推理与工具轨迹 -->
                   <a-collapse v-if="message.aiReasoningContent" class="message-collapse" ghost>
                     <a-collapse-panel key="reasoning" header="思考过程">
@@ -285,6 +298,45 @@
                   <div v-if="isSending && aimessage2" class="msg-bubble bubble-ai">
                     <div class="msg-text msg-text-stream" v-html="renderMarkdown(aimessage2)"></div>
                   </div>
+                  <!-- 流式期间的实时思考过程/工具调用面板：chunk_reason/chunk_tool 增量刷新，发言结束后随消息气泡入列展示 -->
+                  <a-collapse v-if="groupCurrentReasonLog" class="message-collapse" ghost>
+                    <a-collapse-panel key="reasoning" header="思考过程">
+                      <div class="collapse-content">
+                        <div v-if="groupCurrentReasonLog.length > 350">{{ truncateContent(groupCurrentReasonLog) }}<a @click="showDetailModal('思考过程详情', groupCurrentReasonLog)">点击查看详情</a></div>
+                        <div v-else>{{ groupCurrentReasonLog }}</div>
+                      </div>
+                    </a-collapse-panel>
+                  </a-collapse>
+                  <a-collapse v-if="groupCurrentToolLog" class="message-collapse" ghost>
+                    <a-collapse-panel key="tools" header="工具调用">
+                      <div class="collapse-content">
+                        <template v-if="toolLogs(groupCurrentToolLog).length">
+                          <div v-for="(item, i) in visibleToolLogs(groupCurrentToolLog)" :key="'st-tool-' + i">
+                            <div v-if="item.type === 'call'" class="tool-log-row">
+                              <span class="tool-log-label">{{ item.order }}. {{ item.name }}</span>
+                              <span v-if="item.result !== null" class="tool-log-status ok">已返回</span>
+                              <span v-else-if="item.error" class="tool-log-status error">调用异常</span>
+                              <span v-else class="tool-log-status running">执行中…</span>
+                            </div>
+                            <div v-else class="tool-log-text">{{ item.content }}</div>
+                          </div>
+                        </template>
+                        <div v-else>{{ groupCurrentToolLog }}</div>
+                      </div>
+                    </a-collapse-panel>
+                  </a-collapse>
+                  <div v-if="groupStreamTodos.length" class="plan-todos plan-todos-stream">
+                    <div class="plan-todos-title" :title="groupTodosCollapsed ? '展开待办清单' : '收起待办清单'" @click="groupTodosCollapsed = !groupTodosCollapsed">
+                      <DownOutlined :class="['plan-todos-arrow', { collapsed: groupTodosCollapsed }]" />
+                      执行计划（{{ groupStreamTodos.filter(t => t.isComplete).length }}/{{ groupStreamTodos.length }}）
+                    </div>
+                    <div v-show="!groupTodosCollapsed" class="plan-todos-body">
+                      <div v-for="todo in groupStreamTodos" :key="todo.todoId" :class="['plan-todo-item', { done: todo.isComplete }]">
+                        <span class="plan-todo-check">{{ todo.isComplete ? '✓' : '○' }}</span>
+                        <span class="plan-todo-text">{{ todo.title }}</span>
+                      </div>
+                    </div>
+                  </div>
                   <div class="msg-meta stream-status">{{ aimessage }}<span v-if="sendElapsedSeconds" class="token-count">已耗时: {{ sendElapsedSeconds }} 秒</span></div>
                 </div>
               </div>
@@ -311,6 +363,21 @@
 
         <div class="chat-input" v-if="activeConversation && !isReadonly">
           <div class="input-wrapper">
+            <!-- 点名直答标签：选中成员后显示，可删除取消点名；发送时后端跳过主持人规划与总结 -->
+            <div v-if="atTarget" class="at-target-bar">
+              <a-tag closable class="at-target-tag" @close="clearAtTarget">
+                <TeamOutlined /> @{{ atTarget.appName }} · 点名直答（跳过主持人与总结）
+              </a-tag>
+            </div>
+            <!-- @ 成员选择面板：输入 @ 触发，实时按成员名过滤 -->
+            <div v-if="atPicking && currentGroupMembers.length" class="at-member-popup">
+              <div class="at-member-header">选择要 @ 的成员（直接回复，跳过主持人规划与总结）</div>
+              <div v-for="m in atFilteredMembers" :key="'at-' + m.appId" class="at-member-item" @mousedown.prevent @click="pickAtMember(m)">
+                <span class="at-member-name">{{ m.appName }}</span>
+                <span v-if="m.isTerminator" class="at-member-role">主持人</span>
+              </div>
+              <div v-if="!atFilteredMembers.length" class="at-member-empty">没有匹配的成员</div>
+            </div>
             <div v-if="uploadedFileList.length > 0" class="uploaded-files-bar">
               <a-tag
                 v-for="(file, index) in uploadedFileList"
@@ -422,15 +489,17 @@ import {
   PushpinFilled,
   CloseOutlined,
   TeamOutlined,
+  DownOutlined,
 } from "@ant-design/icons-vue";
 import FileUpload from "../../components/FileUpload.vue";
 import { message, Modal, Select } from "ant-design-vue";
 import { getAIChatsMyPageData, deleteAIChats, getAIChatsDetail } from "../../api/ai/aichats.js";
-import { getMyGroupChats, addAIGroupChatChat } from "../../api/ai/aigroupchats.js";
+import { getMyGroupChats, addAIGroupChatChat, getGroupChatGateLogs } from "../../api/ai/aigroupchats.js";
 import { useRoute, useRouter } from "vue-router";
 import {
   getAIChatHistorysPageData,
   addAIChatHistorys,
+  getChatPlan,
 } from "../../api/ai/aichathistorys.js";
 import * as signalR from '@microsoft/signalr';
 import { GetSnowflakeId } from '../../api/baseapi';
@@ -542,6 +611,25 @@ const groupChatFlow = ref(null); // { groupChatId, groupChatName, turns: [{ key,
 const groupCurrentSpeaker = ref(null); // { authorAppId, authorName }：当前正在发言的成员（流式占位区显示）
 const groupCurrentToolLog = ref(''); // 当前发言人的工具调用流式日志
 const groupCurrentReasonLog = ref(''); // 当前发言人的思考过程流式日志
+const groupStreamTodos = ref([]); // 当前发言人的官方待办实时快照（plantodosmsg 推送，流式占位区展示）
+const groupTodosCollapsed = ref(false); // 流式待办面板折叠状态，新发言人开始发言时重置为展开
+
+// ===== @点名直答 =====
+// 输入 @ 弹出成员选择，选中后本轮只让被点名成员回复（后端跳过主持人规划与总结）
+const atTarget = ref(null); // { appId, appName }：本轮 @ 的成员
+const atPicking = ref(false); // 成员选择面板是否打开
+// 当前群聊成员（按优先级排序，@ 面板候选列表）
+const currentGroupMembers = computed(() => {
+  const g = groupChats.value.find((it) => String(it.id) === String(activeConversation.value?.groupChatId || ''));
+  const list = g && Array.isArray(g.members) ? g.members : [];
+  return [...list].sort((a, b) => (a.priority || 0) - (b.priority || 0));
+});
+// @ 面板候选过滤：取最后一个 @ 后的关键字按成员名包含匹配
+const atFilteredMembers = computed(() => {
+  const kw = newMessage.value.slice(newMessage.value.lastIndexOf('@') + 1).trim().toLowerCase();
+  if (!kw) return currentGroupMembers.value;
+  return currentGroupMembers.value.filter((m) => (m.appName || '').toLowerCase().includes(kw));
+});
 
 // 复制功能
 const copyMessageContent = async (content) => {
@@ -905,10 +993,11 @@ const annotateGroupMessages = async (list, groupChatId) => {
   if (aiIdx.length === 0) return;
   let round = 0;
   let lastMemberRound = 0;
-  let finalIdx = -1;
   const lastIdx = aiIdx[aiIdx.length - 1];
-  // 完整流程的最后一条 AI 消息由终结者发出才视为总结（中途停止时最后一条是普通成员发言）
-  if (terminator && String(list[lastIdx].authorAppId) === String(terminator.appId)) {
+  // 总结识别优先用后端落库硬标志（IsGroupFinal 列），旧数据无标志时退回“最后一条由终结者发出”的推导
+  const markedFinal = aiIdx.find((i) => list[i].isGroupFinal === true);
+  let finalIdx = markedFinal !== undefined ? markedFinal : -1;
+  if (finalIdx < 0 && terminator && String(list[lastIdx].authorAppId) === String(terminator.appId)) {
     finalIdx = lastIdx;
   }
   aiIdx.forEach((i) => {
@@ -921,8 +1010,10 @@ const annotateGroupMessages = async (list, groupChatId) => {
     m.groupRound = round;
     lastMemberRound = round;
   });
-  // 总结前最后一轮 < maxRounds 说明门控提前终止：在总结消息前插入提示条（与流式 gate 事件一致）
-  if (finalIdx >= 0 && lastMemberRound > 0 && lastMemberRound < maxRounds) {
+  // 总结前最后一轮 < maxRounds 说明门控提前终止：在总结消息前插入提示条（与流式 gate 事件一致）；
+  // 若已有落库的 FINALIZE 轨迹提示条（GateLog 回显），不再重复插入
+  const hasFinalizeLog = list.some((m) => m.gateDecision === 'FINALIZE');
+  if (finalIdx >= 0 && lastMemberRound > 0 && lastMemberRound < maxRounds && !hasFinalizeLog) {
     const finalCreatedAt = list[finalIdx] ? list[finalIdx].createdAt : new Date().toISOString();
     list.splice(finalIdx, 0, {
       id: `gate-history-${groupChatId}-${finalIdx}`,
@@ -932,6 +1023,63 @@ const annotateGroupMessages = async (list, groupChatId) => {
       gateNotice: true,
       createdAt: finalCreatedAt,
     });
+  }
+};
+
+// 群聊协调流转轨迹回显：GateLog 已落库（主持人规划/门控决策/依赖交接/@点名直答），
+// 刷新后按时间插入提示条，与流式展示一致（谁转给谁、指派给谁不再丢失）
+const gateLogText = (log) => {
+  if (log.summary) return log.summary;
+  switch (log.decision) {
+    case 'FINALIZE': return '讨论已充分，主持人开始总结';
+    case 'CONTINUE': return log.nominatedName ? `主持人点名【${log.nominatedName}】优先发言` : '主持人判断：需要继续讨论';
+    case 'HANDOFF': return log.nominatedName ? `已完成，交付给 @${log.nominatedName}` : '成员完成接力交接';
+    default: return log.decision || '';
+  }
+};
+
+const attachGroupGateLogs = async (list, chatId) => {
+  try {
+    const response = await getGroupChatGateLogs(chatId);
+    if (!(response && response.code === 200 && Array.isArray(response.data)) || !response.data.length) return;
+    const gateItems = response.data.map((log) => ({
+      id: `gate-log-${log.id}`,
+      conversationId: chatId,
+      isSend: false,
+      content: gateLogText(log),
+      gateNotice: true,
+      gateDecision: log.decision || '',
+      createdAt: log.createTime || new Date().toISOString(),
+    }));
+    // 与消息列表合并后按时间升序重排，提示条插到流转发生的真实位置
+    const merged = [...list, ...gateItems].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    list.splice(0, list.length, ...merged);
+  } catch (error) {
+    // 轨迹回显失败不影响消息展示
+    console.error('加载群聊协调流转轨迹失败:', error);
+  }
+};
+
+// 群聊历史待办回显：GetChatPlan 按会话读待办明细（群聊不落主表 Session，主表无记录时后端也返回明细），
+// 按 authorAppId 分组挂到对应发言人消息的 planTodos，刷新/翻页后气泡下方同流式一致展示执行计划进度
+const attachGroupTodos = async (list, chatId) => {
+  try {
+    const response = await getChatPlan(chatId);
+    if (response && response.code === 200 && response.data && Array.isArray(response.data.todos)) {
+      const byApp = {};
+      response.data.todos.forEach((todo) => {
+        const key = String(todo.authorAppId || '');
+        (byApp[key] = byApp[key] || []).push(todo);
+      });
+      list.forEach((m) => {
+        if (m.isSend === false && m.authorAppId) {
+          m.planTodos = byApp[String(m.authorAppId)] || [];
+        }
+      });
+    }
+  } catch (error) {
+    // 待办回显失败不影响消息展示
+    console.error('加载群聊成员待办失败:', error);
   }
 };
 
@@ -978,13 +1126,20 @@ const loadChatHistory = async (chatId, page) => {
           // 群聊发言人：非空表示这条 AI 回复由某位成员智能体发出，气泡上方显示发言人名
           authorAppId: item.authorAppId || null,
           authorName: item.authorName || '',
+          // 后端落库的总结硬标志：直接识别哪条是主持人总结，不再依赖成员顺序推导
+          isGroupFinal: item.isGroupFinal === true,
+          todosCollapsed: false, // 待办面板默认展开，可点击标题收起
         };
       });
 
       // 历史为时间倒序，转正序后做群聊轮次标注（成员发言顺序固定，可推导“第 N 轮/总结/提前终止提示条”）
       historyMessages.reverse();
       if (activeConversation.value && activeConversation.value.groupChatId) {
+        // 流转轨迹回显：先插入 GateLog 提示条（谁转给谁、指派给谁），再做轮次标注与待办回显
+        await attachGroupGateLogs(historyMessages, activeConversationId.value);
         await annotateGroupMessages(historyMessages, activeConversation.value.groupChatId);
+        // 成员待办回显：GetChatPlan 读落库明细（含归属智能体），按发言人 ID 分组挂到对应消息气泡
+        await attachGroupTodos(historyMessages, activeConversationId.value);
       }
 
       // 如果是第一页，直接替换消息列表，否则添加到列表开头（历史消息在前）
@@ -1062,6 +1217,30 @@ const handlePressEnter = (e) => {
   sendMessage();
 };
 
+// 输入 @ 弹出成员选择面板：检测到“新增一个 @ 字符”即打开；面板打开期间持续按关键字过滤，
+// 仅当最后一个未闭合 @ 被删除（或其后输入了空格）才关闭
+watch(newMessage, (val, oldVal) => {
+  const atIdx = val.lastIndexOf('@');
+  const open = atIdx >= 0 && !val.slice(atIdx + 1).includes(' ');
+  if (!open) { atPicking.value = false; return; }
+  if (val.endsWith('@') && (oldVal || '').length === val.length - 1) atPicking.value = true;
+});
+
+// @ 面板选中成员：把触发面板的 @ 替换为“@成员名 ”，记录点名目标，本轮发送时带上
+const pickAtMember = (m) => {
+  const val = newMessage.value;
+  const atIdx = val.lastIndexOf('@');
+  newMessage.value = (atIdx >= 0 ? val.slice(0, atIdx) : val) + `@${m.appName || ''} `;
+  atTarget.value = { appId: m.appId, appName: m.appName };
+  atPicking.value = false;
+  focusMsgInput();
+};
+
+// 取消点名：只清目标与标记，文本里的“@成员名 ”留给用户自行删除
+const clearAtTarget = () => {
+  atTarget.value = null;
+};
+
 // 发送消息
 const sendMessage = async () => {
   if (!newMessage.value.trim()) return;
@@ -1073,6 +1252,7 @@ const sendMessage = async () => {
   }
   const currentFileNames = [...pendingFileNames.value];
   const currentFileUrls = [...pendingFileUrls.value];
+  const atAppId = atTarget.value?.appId || 0; // 本轮 @ 点名成员（0=未点名，走主持人规划+总结）
   clearUploadedFiles();
 
     // 使用nextTick确保DOM更新
@@ -1096,13 +1276,16 @@ const sendMessage = async () => {
     sendStatus: 0,
     failReason: '',
     retryCount: 0,
+    atAppId, // 记录本轮点名目标：重试时沿用（@ 直答语义保持一致）
   };
   messages.value.push(userMessage);
   await postChatMessage(userMessage, {
     content: messageToSend,
     fileNames: currentFileNames,
     contentFileUrls: currentFileUrls,
+    atAppId,
   });
+  atTarget.value = null; // 发送后清除点名标记，下一条恢复全员流程
 };
 
 // 重试：仍走 Add 接口，靠 retryOfId 让服务端废弃上次失败的问答并累加重试次数，链路和首发完全一致
@@ -1129,6 +1312,7 @@ const retryMessage = async (failed) => {
       fileNames: parseAttachmentList(target).map((f) => f.name).filter(Boolean),
       contentFileUrls: parseAttachmentList(target).map((f) => f.url).filter(Boolean),
       retryOfId: target.dbId || target.id,
+      atAppId: target.atAppId || 0,
     });
   } finally {
     retryingMsgId.value = null;
@@ -1191,9 +1375,10 @@ const stopSendTimer = () => {
 const postChatMessage = async (userMessage, par) => {
   // 本轮动态挂载参数：调用方（含重试链路）不显式传入时自动取当前内存态（跨消息保留）
   const {
-    content, fileNames = [], contentFileUrls = [], retryOfId = 0,
+    content, fileNames = [], contentFileUrls = [], retryOfId = 0, atAppId = 0,
   } = par;
   isSending.value = true;
+  userMessage.atAppId = atAppId || 0; // 记录到消息上供重试沿用
   startSendTimer();
   currentReceivingMsgId.value = null;
   // 群聊流状态随新一轮发送重置（start 事件到达前不残留上轮的发言人）
@@ -1219,6 +1404,7 @@ const postChatMessage = async (userMessage, par) => {
         fileNames,
         contentFileUrls,
         retryOfId,
+        atAppId,
       }, abortController.signal);
       finalizeAiReply(data, userMessage, content, snowflakeId);
     } else {
@@ -1234,6 +1420,7 @@ const postChatMessage = async (userMessage, par) => {
         fileNames: fileNames.join(','),
         contentFileUrls: contentFileUrls.join(','),
         retryOfId: retryOfId,
+        atAppId: atAppId,
       }, abortController.signal);
       if (reulst?.code !== 200 || !reulst?.data) {
         throw new Error(reulst?.errMsg || '发送失败');
@@ -1502,6 +1689,7 @@ const handleGroupChatMsg = (raw) => {
     groupCurrentSpeaker.value = null;
     groupCurrentToolLog.value = '';
     groupCurrentReasonLog.value = '';
+    groupStreamTodos.value = [];
     aimessage.value = '群聊开始...';
     aimessage2.value = '';
     return;
@@ -1511,12 +1699,13 @@ const handleGroupChatMsg = (raw) => {
   if (!flow) return; // 没收到 start 的零星事件忽略
 
   if (evt.type === 'turn_start') {
-    // 新发言人开始：流式占位区切到该发言人，文本/工具/思考累积全部清零
+    // 新发言人开始：流式占位区切到该发言人，文本/工具/思考累积清零（并行发言按发言人 ID 各自维护）
     groupCurrentSpeaker.value = { authorAppId: evt.authorAppId, authorName: evt.authorName || '' };
-    groupCurrentToolLog.value = '';
-    groupCurrentReasonLog.value = '';
     aimessage2.value = '';
-    aimessage.value = `${groupCurrentSpeaker.value.authorName || '成员'} 正在发言...`;
+    groupStreamTodos.value = []; // 新发言人从零开始累积待办
+    groupTodosCollapsed.value = false; // 新发言人默认展开待办面板
+    groupCurrentToolLog.value = ''; // 新发言人从零开始累积工具/思考日志
+    groupCurrentReasonLog.value = '';
     flow.turns.push({
       key: `${evt.authorAppId}-${evt.round}-${flow.turns.length}`,
       authorAppId: evt.authorAppId,
@@ -1524,27 +1713,36 @@ const handleGroupChatMsg = (raw) => {
       round: evt.round || 1,
       isFinal: !!evt.isFinal,
       content: '',
+      toolLog: '',
+      reasonLog: '',
+      todos: [], // 该发言人的官方待办实时快照（plantodosmsg 推送，turn_end 随消息入列）
       status: 'speaking',
     });
+    const speakingCount = flow.turns.filter((t) => t.status === 'speaking').length;
+    aimessage.value = speakingCount > 1
+      ? `${speakingCount} 位成员并行发言中...`
+      : `${groupCurrentSpeaker.value.authorName || '成员'} 正在发言...`;
     scrollToBottom();
     return;
   }
 
   if (evt.type === 'chunk') {
-    const speaker = groupCurrentSpeaker.value;
-    const turn = flow.turns.length ? flow.turns[flow.turns.length - 1] : null;
     const delta = evt.delta || '';
-    // 流式占位区逐字显示；同时累积到当前发言人轮次（turn_end 时以服务端 content 为准）
-    aimessage2.value += delta;
-    if (turn && turn.status === 'speaking' && speaker && evt.authorAppId === speaker.authorAppId) {
-      turn.content += delta;
+    // 按发言人 ID 找对应流式轮次累积（并行发言时各自气泡互不串扰，turn_end 时以服务端 content 为准）
+    const turn = flow.turns.find((t) => t.authorAppId === evt.authorAppId && t.status === 'speaking');
+    if (turn) turn.content += delta;
+    // 流式占位区逐字显示最新发言人的文本
+    if (groupCurrentSpeaker.value && evt.authorAppId === groupCurrentSpeaker.value.authorAppId) {
+      aimessage2.value += delta;
     }
     scrollToBottom();
     return;
   }
 
   if (evt.type === 'chunk_tool') {
-    // 工具调用日志逐段累积到当前发言人（turn_end 时随该消息入列展示）
+    // 工具调用日志累积到对应发言人的轮次（turn_end 时随该消息入列展示），当前发言人同步刷新流式面板
+    const turn = flow.turns.find((t) => t.authorAppId === evt.authorAppId && t.status === 'speaking');
+    if (turn) turn.toolLog = (turn.toolLog || '') + (evt.delta || '');
     if (groupCurrentSpeaker.value && evt.authorAppId === groupCurrentSpeaker.value.authorAppId) {
       groupCurrentToolLog.value += evt.delta || '';
     }
@@ -1552,16 +1750,29 @@ const handleGroupChatMsg = (raw) => {
   }
 
   if (evt.type === 'chunk_reason') {
-    // 思考过程逐段累积到当前发言人
+    // 思考过程累积到对应发言人的轮次，当前发言人同步刷新流式面板
+    const turn = flow.turns.find((t) => t.authorAppId === evt.authorAppId && t.status === 'speaking');
+    if (turn) turn.reasonLog = (turn.reasonLog || '') + (evt.delta || '');
     if (groupCurrentSpeaker.value && evt.authorAppId === groupCurrentSpeaker.value.authorAppId) {
       groupCurrentReasonLog.value += evt.delta || '';
     }
     return;
   }
 
+  if (evt.type === 'plantodosmsg') {
+    // 发言人每完成一个 todos_* 工具调用即推送最新待办清单（带归属智能体标识），挂到对应轮次；
+    // 若该发言人占据流式占位区，同步刷新流式面板的实时进度
+    const turn = flow.turns.find((t) => t.authorAppId === evt.authorAppId && t.status === 'speaking');
+    if (turn) turn.todos = evt.todos || [];
+    if (groupCurrentSpeaker.value && evt.authorAppId === groupCurrentSpeaker.value.authorAppId) {
+      groupStreamTodos.value = evt.todos || [];
+    }
+    return;
+  }
+
   if (evt.type === 'turn_end') {
-    // 发言人结束：把该轮完整内容定稿成一条 AI 消息入列（失败发言也入列并标记失败态）
-    const turn = flow.turns.length ? flow.turns[flow.turns.length - 1] : null;
+    // 发言人结束：按发言人 ID 找到对应轮次定稿（并行发言完成顺序不定，不能用最后一个 turn）
+    const turn = flow.turns.find((t) => t.authorAppId === evt.authorAppId && t.status === 'speaking');
     if (turn) {
       turn.status = evt.isSuccess ? 'done' : 'failed';
       turn.content = evt.content || turn.content || '';
@@ -1571,9 +1782,9 @@ const handleGroupChatMsg = (raw) => {
       id: evt.dbId || Date.now(),
       conversationId: activeConversationId.value,
       isSend: false,
-      content: evt.content || aimessage2.value || '',
-      aiToolsContent: groupCurrentToolLog.value,
-      aiReasoningContent: groupCurrentReasonLog.value,
+      content: evt.content || '',
+      aiToolsContent: turn ? (turn.toolLog || '') : '',
+      aiReasoningContent: turn ? (turn.reasonLog || '') : '',
       createdAt: new Date().toISOString(),
       totalTokenCount: 0,
       dbId: evt.dbId || null,
@@ -1585,14 +1796,31 @@ const handleGroupChatMsg = (raw) => {
       // 群聊轮次信息：消息元信息行展示“第 N 轮 / 总结发言”
       isGroupFinal: turn ? turn.isFinal : false,
       groupRound: evt.round || (turn ? turn.round : 0),
+      // 该发言人产生的官方待办（plantodosmsg 实时推送快照），气泡下方展示进度
+      planTodos: turn ? (turn.todos || []) : [],
+      todosCollapsed: false, // 待办面板默认展开，可点击标题收起
     };
     messages.value.push(aiMessage);
-    // 流式占位区清空，等待下一位发言人
-    groupCurrentSpeaker.value = null;
-    groupCurrentToolLog.value = '';
-    groupCurrentReasonLog.value = '';
-    aimessage2.value = '';
-    aimessage.value = '等待下一位成员发言...';
+    // 该发言人若占据流式占位区则切到剩余并行发言人，否则等待下一位
+    if (groupCurrentSpeaker.value && groupCurrentSpeaker.value.authorAppId === evt.authorAppId) {
+      const speaking = flow.turns.filter((t) => t.status === 'speaking');
+      if (speaking.length) {
+        groupCurrentSpeaker.value = { authorAppId: speaking[0].authorAppId, authorName: speaking[0].authorName };
+        aimessage2.value = '';
+        // 并行发言时新发言人可能已推送过待办/日志（先于 turn_end 到达），恢复其已有快照
+        groupStreamTodos.value = speaking[0].todos || [];
+        groupCurrentToolLog.value = speaking[0].toolLog || '';
+        groupCurrentReasonLog.value = speaking[0].reasonLog || '';
+        aimessage.value = speaking.length > 1 ? `${speaking.length} 位成员并行发言中...` : `${speaking[0].authorName || '成员'} 正在发言...`;
+      } else {
+        groupCurrentSpeaker.value = null;
+        aimessage2.value = '';
+        groupStreamTodos.value = [];
+        groupCurrentToolLog.value = '';
+        groupCurrentReasonLog.value = '';
+        aimessage.value = '等待成员发言...';
+      }
+    }
     scrollToBottom();
     return;
   }
@@ -1613,6 +1841,21 @@ const handleGroupChatMsg = (raw) => {
       createdAt: new Date().toISOString(),
     });
     aimessage.value = evt.finalize ? '讨论已充分，准备总结...' : '等待下一轮讨论...';
+    scrollToBottom();
+    return;
+  }
+
+  if (evt.type === 'handoff') {
+    // 依赖接力交接：上游成员完成，交付给下一位成员（主持人给定执行顺序的阶段间交接），以轻量提示行入列
+    messages.value.push({
+      id: `handoff-${evt.round || 0}-${Date.now()}`,
+      conversationId: activeConversationId.value,
+      isSend: false,
+      content: `【${evt.fromNames || ''}】已完成，交付给 @${evt.toNames || ''}`,
+      gateNotice: true,
+      createdAt: new Date().toISOString(),
+    });
+    aimessage.value = `等待 @${evt.toNames || ''} 接力...`;
     scrollToBottom();
     return;
   }
@@ -1647,7 +1890,7 @@ const dispatchSSEEvent = ({ event, data }) => {
  */
 const sendViaSSE = async (snowflakeId, par, signal) => {
   const {
-    content, fileNames = [], contentFileUrls = [], retryOfId = 0,
+    content, fileNames = [], contentFileUrls = [], retryOfId = 0, atAppId = 0,
   } = par;
   const resp = await fetch(`${process.env.VUE_APP_API_BASE_URL}/api/AIChatHistorys/AddSSE`, {
     method: 'POST',
@@ -1667,6 +1910,7 @@ const sendViaSSE = async (snowflakeId, par, signal) => {
       fileNames: fileNames.join(','),
       contentFileUrls: contentFileUrls.join(','),
       retryOfId,
+      atAppId,
     }),
   });
   if (!resp.ok || !resp.body) {
@@ -1994,11 +2238,13 @@ const enqueueMessage = (text) => {
   queuedMessages.value.push({
     id: Date.now(),
     content: text,
+    atTarget: atTarget.value ? { ...atTarget.value } : null, // 排队保留点名目标
     files: [...uploadedFileList.value],
     fileNames: [...pendingFileNames.value],
     fileUrls: [...pendingFileUrls.value],
   });
   newMessage.value = "";
+  atTarget.value = null;
   clearUploadedFiles();
 };
 
@@ -2011,6 +2257,7 @@ const reclaimQueued = (index) => {
   const [q] = queuedMessages.value.splice(index, 1);
   if (!q) return;
   newMessage.value = q.content;
+  atTarget.value = q.atTarget || null;
   uploadedFileList.value = [...q.files];
   pendingFileNames.value = [...q.fileNames];
   pendingFileUrls.value = [...q.fileUrls];
@@ -2022,6 +2269,7 @@ watch(isSending, (sending) => {
   if (newMessage.value.trim()) return;
   const [q] = queuedMessages.value.splice(0, 1);
   newMessage.value = q.content;
+  atTarget.value = q.atTarget || null;
   uploadedFileList.value = [...q.files];
   pendingFileNames.value = [...q.fileNames];
   pendingFileUrls.value = [...q.fileUrls];

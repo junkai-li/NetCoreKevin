@@ -33,23 +33,25 @@ namespace kevin.Application.Services.AI
             return (string.IsNullOrWhiteSpace(plan.SessionJson) ? null : plan.SessionJson, string.IsNullOrWhiteSpace(plan.CurrentMode) ? "execute" : plan.CurrentMode);
         }
 
-        /// <summary>读取会话规划状态（当前模式 + 待办清单）；无记录返回默认空状态</summary>
+        /// <summary>
+        /// 读取会话规划状态（当前模式 + 待办清单）。
+        /// 群聊成员待办不落主表 Session（一次性会话），主表无记录时也返回明细待办（含归属智能体），供群聊按发言人分组展示。
+        /// </summary>
         public async Task<dtoAIChatPlan> GetAsync(long aiChatsId)
         {
             var result = new dtoAIChatPlan();
             var plan = await aiChatPlanRp.Query().Where(t => t.AIChatsId == aiChatsId && t.IsDelete == false).FirstOrDefaultAsync();
-            if (plan == null) return result;
-            result.CurrentMode = plan.CurrentMode;
+            result.CurrentMode = plan == null ? "execute" : plan.CurrentMode;
             var todos = await aiChatPlanTodoRp.Query().Where(t => t.AIChatsId == aiChatsId && t.IsDelete == false).OrderBy(t => t.TodoId).ToListAsync();
-            result.Todos = todos.Select(t => new dtoAIChatPlanTodo { TodoId = t.TodoId, Title = t.Title, Description = t.Description, IsComplete = t.IsComplete, BatchId = t.BatchId }).ToList();
+            result.Todos = todos.Select(t => new dtoAIChatPlanTodo { TodoId = t.TodoId, AuthorAppId = t.AuthorAppId, Title = t.Title, Description = t.Description, IsComplete = t.IsComplete, BatchId = t.BatchId }).ToList();
             return result;
         }
 
-        /// <summary>读取会话待办明细（含批次）：轮内实时推送时据此为新增待办分配批次；无记录返回空列表</summary>
+        /// <summary>读取会话待办明细（含批次与归属智能体）：轮内实时推送时据此为新增待办分配批次；无记录返回空列表</summary>
         public async Task<List<dtoAIChatPlanTodo>> GetTodoRowsAsync(long aiChatsId)
         {
             var rows = await aiChatPlanTodoRp.Query().Where(t => t.AIChatsId == aiChatsId && t.IsDelete == false).OrderBy(t => t.TodoId).ToListAsync();
-            return rows.Select(t => new dtoAIChatPlanTodo { TodoId = t.TodoId, Title = t.Title, Description = t.Description, IsComplete = t.IsComplete, BatchId = t.BatchId }).ToList();
+            return rows.Select(t => new dtoAIChatPlanTodo { TodoId = t.TodoId, AuthorAppId = t.AuthorAppId, Title = t.Title, Description = t.Description, IsComplete = t.IsComplete, BatchId = t.BatchId }).ToList();
         }
 
         /// <summary>
@@ -118,6 +120,40 @@ namespace kevin.Application.Services.AI
                 }));
             }
             aiChatPlanRp.SaveChanges();
+        }
+
+        /// <summary>
+        /// 群聊成员待办落库：按会话+发言人覆盖该成员的待办明细（不落主表 Session——群聊成员发言为一次性会话，无跨轮恢复）。
+        /// 批次分配按该成员旧待办继承（同单聊规则）。
+        /// </summary>
+        public async Task SaveMemberTodosAsync(long aiChatsId, long authorAppId, IReadOnlyList<TodoItem> todos)
+        {
+            var now = DateTime.Now;
+            var userId = CurrentUser?.UserId ?? 0;
+            var oldTodos = await aiChatPlanTodoRp.Query().Where(t => t.AIChatsId == aiChatsId && t.AuthorAppId == authorAppId && t.IsDelete == false).ToListAsync();
+            var assignments = AssignTodoBatchIds(todos, oldTodos.Select(t => new dtoAIChatPlanTodo { TodoId = t.TodoId, BatchId = t.BatchId, IsComplete = t.IsComplete }).ToList());
+            if (oldTodos.Count > 0)
+            {
+                aiChatPlanTodoRp.RemoveRange(oldTodos.ToArray());
+            }
+            if (assignments is { Count: > 0 })
+            {
+                aiChatPlanTodoRp.AddRange(assignments.Select(a => new TAIChatPlanTodo
+                {
+                    Id = SnowflakeIdService.GetNextId(),
+                    AIChatsId = aiChatsId,
+                    AuthorAppId = authorAppId,
+                    TodoId = a.Item.Id,
+                    Title = a.Item.Title ?? "",
+                    Description = a.Item.Description,
+                    IsComplete = a.Item.IsComplete,
+                    BatchId = a.BatchId,
+                    CreateTime = now,
+                    CreateUserId = userId,
+                    UpdateTime = now
+                }));
+            }
+            aiChatPlanTodoRp.SaveChanges();
         }
     }
 }

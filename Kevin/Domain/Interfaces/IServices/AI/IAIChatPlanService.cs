@@ -24,7 +24,12 @@ namespace kevin.Domain.Interfaces.IServices.AI
         /// </summary>
         Task SaveAsync(long aiChatsId, string sessionJson, string currentMode, IReadOnlyList<TodoItem> todos);
 
-        /// <summary>读取会话待办明细（含批次），供轮内实时推送时为新增待办分配批次；无记录返回空列表</summary>
+        /// <summary>读取会话待办明细（含批次与归属智能体），供轮内实时推送时为新增待办分配批次；无记录返回空列表</summary>
         Task<List<dtoAIChatPlanTodo>> GetTodoRowsAsync(long aiChatsId);
+
+        /// <summary>
+        /// 群聊成员待办落库：按会话+发言人覆盖该成员的待办明细（不落主表 Session——群聊成员发言为一次性会话，无跨轮恢复）
+        /// </summary>
+        Task SaveMemberTodosAsync(long aiChatsId, long authorAppId, IReadOnlyList<TodoItem> todos);
     }
 }

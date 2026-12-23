@@ -219,6 +219,23 @@ namespace kevin.Domain.Share.Dtos.AI
         /// 发言人名称（群聊场景下用于前端区分是哪位智能体在发言）
         /// </summary>
         public string? AuthorName { get; set; }
+
+        /// <summary>
+        /// 群聊发言轮次：0=主持人开场规划，1..N=成员发言轮次，N+1=总结；单智能体对话为空
+        /// </summary>
+        public int? Round { get; set; }
+
+        /// <summary>
+        /// 是否群聊总结发言（后端落库硬标志，历史接口直接带出，前端无需再按成员顺序推导）
+        /// </summary>
+        public bool IsGroupFinal { get; set; }
+
+        /// <summary>
+        /// 群聊@点名直答：用户指定某成员继续回复时传该成员的 AppId，
+        /// 服务端跳过主持人开场规划与总结，只让被点名成员发言一次。
+        /// <para>仅作为本轮入参使用，不落库。</para>
+        /// </summary>
+        public long? AtAppId { get; set; }
     }
 
     /// <summary>外部客户端声明的工具定义（白名单匹配用：以 Name 为匹配键）</summary>

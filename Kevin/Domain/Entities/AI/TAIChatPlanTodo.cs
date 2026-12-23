@@ -18,6 +18,12 @@ namespace kevin.Domain.Entities.AI
         public long AIChatsId { get; set; }
 
         /// <summary>
+        /// 待办归属智能体Id（群聊场景下区分每位成员的待办；单智能体对话为空）
+        /// </summary>
+        [Description("待办归属智能体Id")]
+        public long? AuthorAppId { get; set; }
+
+        /// <summary>
         /// 待办Id（provider 内部 Id，与 SessionJson 中待办对应）
         /// </summary>
         [Description("待办Id(provider内部Id)")]

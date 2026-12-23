@@ -206,6 +206,14 @@
             <param name="GroupChatId">群聊Id</param>
             <returns></returns>
         </member>
+        <member name="M:Kevin.Web.Basics.AI.AIGroupChatsController.GetGateLogs(System.Int64)">
+            <summary>
+            群聊协调流转轨迹（主持人规划/门控决策/依赖交接/@点名直答）：历史回看接口，
+            前端刷新后按时间插入提示条，与流式展示一致
+            </summary>
+            <param name="AIChatsId">群聊会话Id</param>
+            <returns></returns>
+        </member>
         <member name="T:Kevin.Web.Basics.AI.AIKmssController">
             <summary>
             AI知识库管理

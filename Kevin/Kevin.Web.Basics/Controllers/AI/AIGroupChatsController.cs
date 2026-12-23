@@ -110,5 +110,20 @@ namespace Kevin.Web.Basics.AI
             var result = await _service.AddChat(GroupChatId);
             return result;
         }
+
+        /// <summary>
+        /// 群聊协调流转轨迹（主持人规划/门控决策/依赖交接/@点名直答）：历史回看接口，
+        /// 前端刷新后按时间插入提示条，与流式展示一致
+        /// </summary>
+        /// <param name="AIChatsId">群聊会话Id</param>
+        /// <returns></returns>
+        [HttpGet("GetGateLogs")]
+        [ActionDescription("获取群聊协调流转轨迹")]
+        [SkipAuthority]
+        public async Task<List<dtoAIGroupChatGateLog>> GetGateLogs([FromQuery][Required] long AIChatsId)
+        {
+            var result = await _service.GetGateLogsAsync(AIChatsId);
+            return result;
+        }
     }
 }

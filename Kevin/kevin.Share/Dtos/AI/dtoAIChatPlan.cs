@@ -8,6 +8,9 @@ namespace kevin.Domain.Share.Dtos.AI
         /// <summary>待办 Id（provider 内部 Id）</summary>
         public int TodoId { get; set; }
 
+        /// <summary>待办归属智能体Id（群聊场景下区分成员待办，单聊为空）</summary>
+        public long? AuthorAppId { get; set; }
+
         /// <summary>待办标题</summary>
         public string Title { get; set; } = "";
 

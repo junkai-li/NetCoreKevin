@@ -1305,6 +1305,7 @@
 
 /* Octop inputWrapper：外卡只有轻边框 + 阴影，内部无硬线条 */
 .input-wrapper {
+  position: relative; /* 供 @ 成员选择浮层定位 */
   max-width: var(--chat-column-max);
   min-width: 280px;
   margin: 0 auto;
@@ -1513,6 +1514,77 @@
   flex-wrap: wrap;
   gap: 6px;
   padding-bottom: 6px;
+}
+
+/* 群聊 @ 点名：目标标签（可删取消点名，发送后自动清除） */
+.at-target-bar {
+  display: flex;
+  padding-bottom: 6px;
+}
+
+.at-target-bar .at-target-tag.ant-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--fn-color-brand-bg, rgba(0, 0, 0, 0.03));
+  border: 1px solid var(--fn-color-brand-border, rgba(0, 0, 0, 0.08));
+  color: var(--chat-brand);
+}
+
+/* 群聊 @ 成员选择浮层：输入 @ 触发，浮在输入卡上方，实时按成员名过滤 */
+.at-member-popup {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--fn-bg-primary, #fff);
+  border: 1px solid var(--fn-border-primary, #e5e7eb);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  padding: 6px;
+  z-index: 30;
+}
+
+.at-member-header {
+  padding: 6px 10px;
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.at-member-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.at-member-item:hover {
+  background: var(--fn-color-brand-bg, rgba(0, 0, 0, 0.04));
+}
+
+.at-member-name {
+  font-size: 14px;
+  color: rgba(0, 0, 0, 0.88);
+}
+
+.at-member-role {
+  font-size: 12px;
+  color: var(--chat-brand);
+  border: 1px solid var(--fn-color-brand-border, rgba(0, 0, 0, 0.1));
+  border-radius: 4px;
+  padding: 0 6px;
+}
+
+.at-member-empty {
+  padding: 16px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(0, 0, 0, 0.4);
 }
 
 .uploaded-files-bar .ant-tag {

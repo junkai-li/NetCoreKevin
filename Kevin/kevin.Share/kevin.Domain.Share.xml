@@ -479,6 +479,23 @@
             发言人名称（群聊场景下用于前端区分是哪位智能体在发言）
             </summary>
         </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIChatHistorysDto.Round">
+            <summary>
+            群聊发言轮次：0=主持人开场规划，1..N=成员发言轮次，N+1=总结；单智能体对话为空
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIChatHistorysDto.IsGroupFinal">
+            <summary>
+            是否群聊总结发言（后端落库硬标志，历史接口直接带出，前端无需再按成员顺序推导）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIChatHistorysDto.AtAppId">
+            <summary>
+            群聊@点名直答：用户指定某成员继续回复时传该成员的 AppId，
+            服务端跳过主持人开场规划与总结，只让被点名成员发言一次。
+            <para>仅作为本轮入参使用，不落库。</para>
+            </summary>
+        </member>
         <member name="T:kevin.Domain.Share.Dtos.AI.AIExternalToolDto">
             <summary>外部客户端声明的工具定义（白名单匹配用：以 Name 为匹配键）</summary>
         </member>
@@ -1016,6 +1033,9 @@
         <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIChatPlanTodo.TodoId">
             <summary>待办 Id（provider 内部 Id）</summary>
         </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIChatPlanTodo.AuthorAppId">
+            <summary>待办归属智能体Id（群聊场景下区分成员待办，单聊为空）</summary>
+        </member>
         <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIChatPlanTodo.Title">
             <summary>待办标题</summary>
         </member>
@@ -1038,6 +1058,36 @@
         </member>
         <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIChatPlan.Todos">
             <summary>待办清单（含已完成）</summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatGateLog">
+            <summary>
+            群聊协调流转轨迹（主持人规划/门控决策/依赖交接/@点名直答）：
+            后端执行时落库，历史回看接口直接带出，刷新后前端按时间插入提示条与流式展示一致
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatGateLog.Id">
+            <summary>记录Id</summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatGateLog.AIChatsId">
+            <summary>所属群聊会话Id</summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatGateLog.Round">
+            <summary>发生轮次：0=开场规划/@点名，1..N=轮内门控与交接</summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatGateLog.Decision">
+            <summary>决策类型：PLAN:xxx（开场模式）/DIRECT（@点名直答）/FINALIZE（收尾总结）/CONTINUE（点名接力）/HANDOFF（阶段交付）</summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatGateLog.NominatedAppId">
+            <summary>被点名成员 AppId（CONTINUE/HANDOFF/DIRECT 时有值）</summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatGateLog.NominatedName">
+            <summary>被点名成员名称</summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatGateLog.Summary">
+            <summary>轨迹文案（前端提示条直接展示，如"【A】已完成，交付给 @B"）</summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatGateLog.CreateTime">
+            <summary>发生时间</summary>
         </member>
         <member name="T:kevin.Domain.Share.Dtos.AI.McpConnectionTestDto">
             <summary>
