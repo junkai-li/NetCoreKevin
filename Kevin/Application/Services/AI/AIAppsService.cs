@@ -103,7 +103,7 @@ namespace kevin.Application.Services.AI
             var data = aIAppsRp.Query(isDataPer: true).Where(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId);
             if (!string.IsNullOrEmpty(dtoPage.searchKey))
             {
-                data = data.Where(t => t.Name.Contains(dtoPage.searchKey)||t.Describe.Contains(dtoPage.searchKey));
+                data = data.Where(t => t.Name.Contains(dtoPage.searchKey) || t.Describe.Contains(dtoPage.searchKey));
             }
             result.total = await data.CountAsync();
             var dbdata = await data.OrderByDescending(x => x.CreateTime).Skip(skip).Take(dtoPage.pageSize).Include(t => t.CreateUser).Include(t => t.UpdateUser).ToListAsync();
@@ -752,7 +752,7 @@ namespace kevin.Application.Services.AI
             chatAgOs.ChatOptions.Tools.Add(AIFunctionFactory.Create(_userAIContextService.SaveUserAIPreferenceAsync, new AIFunctionFactoryOptions
             {
                 Name = "SaveUserAIPreference",
-                Description = "仅当用户明确要求长期记住关于自己的身份或偏好（如“记住：…”“以后…”“我希望你总是…”）时调用，写入用户个人资料后所有智能体对话自动生效。type：identity=身份设定（用户是谁、职业/角色/工作背景）——长期稳定，仅在该字段为空时写入一次，已有内容时不要调用本工具，改为引导用户到个人中心修改；preference=用户偏好（回答语言/风格/格式等长期规则）——可追加新规则，调用前先对照系统提示词中已有的用户偏好，语义重复的不要重复记录。仅与当前智能体/当前项目相关的记忆请用 SaveMemory，不要用本工具。content 为精炼后的具体内容（一句话）。"
+                Description = "写入用户个人资料的身份设定或用户偏好，写入后所有智能体对话自动生效。type：identity=身份设定（用户是谁、职业/角色/工作背景等）；preference=用户偏好（回答语言/风格/格式等长期规则）。identity 规则：系统提示词中没有「当前用户身份设定」段（身份设定为空）时，用户自述或纠正自己的身份/职业/工作背景（如“我是…”“我负责…”）无需说“记住”，直接调用本工具写入；系统提示词中已有「当前用户身份设定」段时，不要自动覆盖，必须先询问用户是否更新，用户明确同意后再传 overwrite=true 调用覆盖（用户未同意则不要调用），或引导用户到个人中心「AI 偏好与身份设定」编辑。preference 规则：用户明确要求长期记住某偏好（如“记住：…”“以后…”“我希望你总是…”）时调用，追加新规则，调用前先对照系统提示词中已有的用户偏好，语义重复的不要重复记录。仅与当前智能体/当前项目相关的记忆请用 SaveMemory，不要用本工具。content 为精炼后的具体内容（一句话）；overwrite 仅 identity 使用，默认 false。"
             }));
         }
 

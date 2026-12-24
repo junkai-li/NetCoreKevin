@@ -18,13 +18,15 @@ namespace kevin.Domain.Interfaces.IServices.AI
         /// AI 工具方法：把模型从对话中识别出的内容写入用户的「身份设定 / 用户偏好」字段
         /// （对齐 WorkBuddy“说一句就让 AI 记住”的用户级记忆能力）。
         /// <para>
-        /// 追加语义：目标字段已有内容时换行追加，内容重复（互相包含）时跳过；
+        /// identity：字段为空时直接写入；已有内容且 overwrite=false 时拒绝并提示先询问用户，
+        /// overwrite=true 时覆盖为新内容。preference：追加 + 行级去重，不支持覆盖。
         /// 写入失败返回可读文案而不抛异常，避免影响本轮对话落库。
         /// </para>
         /// </summary>
         /// <param name="type">identity（身份设定）或 preference（用户偏好）</param>
         /// <param name="content">要保存的具体内容（一句话精炼）</param>
+        /// <param name="overwrite">仅 identity 生效：用户明确同意更新已有身份设定时传 true 覆盖</param>
         /// <returns>给模型看的执行结果文案（✅/⚠️/❌）</returns>
-        Task<string> SaveUserAIPreferenceAsync(string type, string content);
+        Task<string> SaveUserAIPreferenceAsync(string type, string content, bool overwrite = false);
     }
 }

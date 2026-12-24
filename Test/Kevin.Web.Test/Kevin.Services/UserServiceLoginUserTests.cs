@@ -1,4 +1,5 @@
 using FakeItEasy;
+using kevin.AI.AgentFramework.Interfaces;
 using kevin.Application;
 using kevin.Domain.Entities;
 using kevin.Domain.Interfaces.IRepositories;
@@ -288,7 +289,9 @@ namespace Kevin.Unit.Kevin.Services
                 A.Fake<IUserInfoRp>(),
                 A.Fake<IKevinPermissionService>(),
                 A.Fake<ITokenService>(),
-                dictionaryService)
+                dictionaryService,
+                   A.Fake<IAIShareInfoService>()
+                )
             {
                 CurrentUser = A.Fake<ICurrentUser>(),
                 HttpContextAccessor = httpContextAccessor,

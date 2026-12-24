@@ -1,4 +1,5 @@
 using kevin.AI.AgentFramework.Interfaces;
+using kevin.Domain.Entities;
 using kevin.Domain.Interfaces.IServices.AI;
 using Microsoft.Extensions.DependencyInjection;
 using System.Text;
@@ -71,9 +72,9 @@ namespace kevin.Application.Services.AI
                 if (sb.Length > 0) sb.Append('\n');
                 sb.Append(PreferenceHeader).Append('\n').Append(preference);
             }
-            // 维护说明：告知模型以上身份/偏好由用户长期维护，只可通过 SaveUserAIPreference 工具追加新偏好，
-            // 不要修改或删除已有内容（与工具端“身份只填空、偏好行级去重”的硬保护配套）
-            sb.Append("\n（以上身份与偏好由用户长期维护：身份不自动修改；用户明确要求记住新偏好时，用 SaveUserAIPreference 工具追加，不重复记录已有规则）");
+            // 维护说明：告知模型以上身份/偏好由用户长期维护，身份已有内容时不能自动覆盖（须先询问用户；
+            // 用户同意后用 SaveUserAIPreference 传 overwrite=true 更新）；用户要求记住新偏好时用工具追加，不重复记录已有规则
+            sb.Append("\n（以上身份与偏好由用户长期维护：身份设定已有内容时不要自动覆盖，用户要求更新时须先询问用户，同意后用 SaveUserAIPreference（overwrite=true）覆盖，或引导用户到个人中心编辑；用户明确要求记住新偏好时，用 SaveUserAIPreference 工具追加，不重复记录已有规则）");
             return sb.ToString();
         }
 
@@ -81,7 +82,8 @@ namespace kevin.Application.Services.AI
         /// AI 工具方法：把模型从对话中识别出的内容写入用户的「身份设定 / 用户偏好」字段。
         /// <para>
         /// 写入策略（身份/偏好长期稳定，不轻易变动）：
-        /// ①身份设定只填空不覆盖——已有内容时一律拒绝并引导用户到个人中心编辑，AI 改不了已有身份；
+        /// ①身份设定：字段为空时直接写入；已有内容且 overwrite=false 时拒绝并要求先询问用户，
+        /// 用户明确同意后传 overwrite=true 覆盖为新内容；
         /// ②用户偏好换行追加 + 行级去重（逐行归一化比较，完全相同或互相包含的规则不重复记录）；
         /// ③追加后超长拒绝。读写都在同一独立作用域内完成（见 _scopeFactory 字段注释），
         /// 任何异常都转成可读文案返回，不向模型调用链抛异常。
@@ -89,7 +91,8 @@ namespace kevin.Application.Services.AI
         /// </summary>
         /// <param name="type">identity（身份设定）或 preference（用户偏好）</param>
         /// <param name="content">要保存的具体内容（一句话精炼）</param>
-        public async Task<string> SaveUserAIPreferenceAsync(string type, string content)
+        /// <param name="overwrite">仅 identity 生效：用户明确同意更新已有身份设定时传 true 覆盖</param>
+        public async Task<string> SaveUserAIPreferenceAsync(string type, string content, bool overwrite = false)
         {
             var userId = aIShareInfoService.GetData().UserId;
             if (userId <= 0)
@@ -111,6 +114,7 @@ namespace kevin.Application.Services.AI
                 return $"❌ 保存失败：内容过长（{text.Length} 字符），请精简到 {MaxFieldLength} 字符以内。";
             }
             var fieldLabel = field == AiProfileField.Identity ? "身份设定" : "用户偏好";
+            var isIdentityUpdate = false;
             try
             {
                 // 读写同一独立作用域（对齐 AIAgentMemoryService.UpdateMemoryAsync）：实体读出、修改、保存出自同一个隔离上下文
@@ -123,12 +127,11 @@ namespace kevin.Application.Services.AI
                 var existingTrim = string.IsNullOrWhiteSpace(existing) ? null : existing.Trim();
                 if (field == AiProfileField.Identity)
                 {
-                    // 身份设定长期稳定：AI 只做首次填空，已有内容一律不自动改——
-                    // 对话中随口一说“其实我是XX”不会覆盖用户在个人中心手工维护的身份
-                    if (existingTrim != null)
+                    // 身份设定：为空直接写入；已有内容默认不自动覆盖——须先询问用户，用户明确同意后传 overwrite=true 才覆盖
+                    if (existingTrim != null && !overwrite)
                     {
                         var preview = existingTrim.Length > 80 ? existingTrim.Substring(0, 80) + "…" : existingTrim;
-                        return $"⚠️ 用户已有身份设定（{preview}）。身份信息长期稳定，本工具不会自动修改；若用户明确要求修改，请引导其到个人中心「AI 偏好与身份设定」编辑。";
+                        return $"⚠️ 用户已有身份设定（{preview}）。不要自动覆盖，请先询问用户是否更新；用户明确同意后再调用本工具（type=identity，overwrite=true）覆盖，或引导用户到个人中心「AI 偏好与身份设定」编辑。";
                     }
                 }
                 else
@@ -140,7 +143,11 @@ namespace kevin.Application.Services.AI
                         return $"⚠️ 用户{fieldLabel}中已包含相同内容，无需重复保存。";
                     }
                 }
-                var merged = existingTrim == null ? text : existingTrim + "\n" + text;
+                // 身份设定覆盖时直接替换为新内容；其余情况（首次写入）与偏好追加均为拼接
+                var merged = field == AiProfileField.Identity
+                    ? text
+                    : (existingTrim == null ? text : existingTrim + "\n" + text);
+                isIdentityUpdate = field == AiProfileField.Identity && existingTrim != null;
                 if (merged.Length > MaxFieldLength)
                 {
                     return $"❌ 保存失败：{fieldLabel}已有 {existingTrim!.Length} 字符，追加后超过 {MaxFieldLength} 字符上限。请先转告用户可到个人中心「AI 偏好与身份设定」整理现有内容。";
@@ -177,7 +184,9 @@ namespace kevin.Application.Services.AI
                 Console.WriteLine($"[UserAIContext] 保存用户{fieldLabel}失败（不影响对话）：{ex.Message}");
                 return $"❌ 保存失败：数据库写入异常，请稍后重试。";
             }
-            return $"✅ 已记住并写入用户{fieldLabel}：{text}";
+            return isIdentityUpdate
+                ? $"✅ 已更新用户{fieldLabel}：{text}"
+                : $"✅ 已记住并写入用户{fieldLabel}：{text}";
         }
 
         /// <summary>
