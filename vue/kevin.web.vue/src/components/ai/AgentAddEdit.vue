@@ -5,7 +5,7 @@
     @ok="handleOk"
     @cancel="handleCancel"
     :confirm-loading="confirmLoading"
-    width="900px"
+    width="1100px"
     :footer="isViewMode ? null : undefined"
   >
     <a-tabs v-model:activeKey="mainTabKey">
@@ -304,10 +304,22 @@
               :data-source="toolsList"
               :row-selection="toolsRowSelection"
               :pagination="false"
-              :scroll="{ y: 250 }"
+              :scroll="{ y: 400 }"
               row-key="id"
               size="small"
-            />
+            >
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'description'">
+                  <a-tooltip
+                    :title="record.description"
+                    placement="topLeft"
+                    :overlay-style="{ maxWidth: '600px' }"
+                  >
+                    <span class="skill-tool-desc">{{ record.description }}</span>
+                  </a-tooltip>
+                </template>
+              </template>
+            </a-table>
           </a-tab-pane>
           <a-tab-pane key="skills" tab="Skills技能" :disabled="!form.isSkill">
             <a-table
@@ -315,10 +327,22 @@
               :data-source="skillsList"
               :row-selection="skillsRowSelection"
               :pagination="false"
-              :scroll="{ y: 250 }"
+              :scroll="{ y: 400 }"
               row-key="id"
               size="small"
-            />
+            >
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'description'">
+                  <a-tooltip
+                    :title="record.description"
+                    placement="topLeft"
+                    :overlay-style="{ maxWidth: '600px' }"
+                  >
+                    <span class="skill-tool-desc">{{ record.description }}</span>
+                  </a-tooltip>
+                </template>
+              </template>
+            </a-table>
           </a-tab-pane>
           <a-tab-pane key="mcps" tab="Mcp工具" :disabled="!form.isMcp">
             <a-table
@@ -326,10 +350,22 @@
               :data-source="mcpList"
               :row-selection="mcpsRowSelection"
               :pagination="false"
-              :scroll="{ y: 250 }"
+              :scroll="{ y: 400 }"
               row-key="id"
               size="small"
-            />
+            >
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'description'">
+                  <a-tooltip
+                    :title="record.description"
+                    placement="topLeft"
+                    :overlay-style="{ maxWidth: '600px' }"
+                  >
+                    <span class="skill-tool-desc">{{ record.description }}</span>
+                  </a-tooltip>
+                </template>
+              </template>
+            </a-table>
           </a-tab-pane>
         </a-tabs>
       </a-tab-pane>
@@ -608,8 +644,8 @@ const skillToolTabKey = ref('tools');
 
 // 技能工具表格列
 const skillToolColumns = [
-  { title: '名称', dataIndex: 'name', key: 'name' },
-  { title: '描述', dataIndex: 'description', key: 'description' }
+  { title: '名称', dataIndex: 'name', key: 'name', width: 220 },
+  { title: '描述', dataIndex: 'description', key: 'description', ellipsis: { showTitle: false } }
 ];
 
 // 工具列表
@@ -1230,5 +1266,12 @@ defineExpose({
   border-radius: 4px;
   font-size: 12px;
   color: var(--accent);
+}
+
+.skill-tool-desc {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>
