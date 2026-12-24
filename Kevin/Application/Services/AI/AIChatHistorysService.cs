@@ -23,10 +23,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using OpenAI;
 using Repository.Database;
-using System.ClientModel;
-using System.ClientModel.Primitives;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -255,7 +252,7 @@ namespace kevin.Application.Services.AI
                 .Where(t => t.ThreadId == threadId && t.IsDelete == false && t.IsCompaction == false)
                 .Select(t => t.SerializedMessage)
                 .ToListAsync();
-            result.HistoryTokens = historyRows.Sum(t => EstimateStoredMessageTokens(t, aiapp.ContentLengthLimit));
+            result.HistoryTokens = historyRows.Sum(t => AIChatMessageStoreCompactionRunner.EstimateStoredMessageTokens(t, aiapp.ContentLengthLimit));
             var compactionTexts = await db.Set<TAIChatMessageStoreCompaction>()
                 .Where(t => t.ThreadId == threadId && t.IsDelete == false)
                 .Select(t => t.CompactionResultMessageText)
@@ -378,31 +375,7 @@ namespace kevin.Application.Services.AI
             }
             var aiapp = await aIAppsService.GetDetails(aichas.AppId);
 
-            #region 重试：先废弃上次失败的问答，避免历史里出现两条相同提问
-            var retryCount = 0;
-            if (par.RetryOfId != default)
-            {
-                var oldAsk = await aIChatHistorysRp.Query().FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId
-                    && t.AIChatsId == par.AIChatsId && t.Id == par.RetryOfId && t.IsSend == true, cancellationToken);
-                // 请求层就失败（断网、被全局异常拦下）时前端也会带着 retryOfId 重试，那条旧记录根本没落库；
-                // 这里按一次普通发送处理，而不是抛业务异常把重试按钮点死
-                if (oldAsk != default)
-                {
-                    // 该提问之后的回复行一并软删（含上次记下报错的那条），旧行仍是 IsDelete=false 保留，可事后查失败记录
-                    var oldAnswers = await aIChatHistorysRp.Query().Where(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId
-                            && t.AIChatsId == par.AIChatsId && t.IsSend == false && t.CreateTime >= oldAsk.CreateTime).ToListAsync(cancellationToken);
-                    oldAsk.IsDelete = true;
-                    oldAsk.DeleteTime = DateTime.Now;
-                    foreach (var oldAnswer in oldAnswers)
-                    {
-                        oldAnswer.IsDelete = true;
-                        oldAnswer.DeleteTime = DateTime.Now;
-                    }
-                    retryCount = oldAsk.RetryCount + 1;
-                    await aIChatHistorysRp.SaveChangesAsync(cancellationToken);
-                }
-            }
-            #endregion
+            var retryCount = await DiscardRetriedTurnAsync(par, cancellationToken);
 
             var count = await aIChatHistorysRp.Query().Where(t => t.IsDelete == false && t.AIChatsId == par.AIChatsId).CountAsync(cancellationToken);
             if (count >= aiapp.ChatMessageLimit)
@@ -431,30 +404,7 @@ namespace kevin.Application.Services.AI
                 aiapp.IsMemory = false;
                 aiapp.IsImageGeneration = false;
             }
-            // Auto模式：解析为实际模型并构建备选模型列表
-            List<AIFallbackModel> fallbackModels = new();
-            if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
-            {
-                var allModels = await aIModelsService.GetNoPerALLList(1);
-                if (allModels.Count == 0)
-                {
-                    throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
-                }
-                // auto 模型按会话稳定解析：同一会话固定同一主模型（跨轮命中提示词缓存），不同会话仍随机分摊负载
-                var random = new Random(AIAppsService.StableSeed(par.AIChatsId.ToString()));
-                allModels = allModels.OrderBy(_ => random.Next()).ToList();
-                // 第一个模型作为主模型
-                aiapp.ChatModelID = allModels[0].Id.ToString();
-                // 剩余模型作为备选
-                fallbackModels = allModels.Skip(1).Select(m => new AIFallbackModel
-                {
-                    AIUrl = m.EndPoint,
-                    AIKeySecret = m.ModelKey,
-                    AIDefaultModel = m.ModelName,
-                    MaxAskPromptSize = m.MaxAskPromptSize,
-                    AnswerTokens = m.AnswerTokens
-                }).ToList();
-            }
+            var fallbackModels = await ResolveAutoModelAndFallbacksAsync(aiapp, par.AIChatsId);
             var aIModels = await aIModelsService.GetDetails(aiapp.ChatModelID.ToTryInt64());
             var aIPrompts = await aIPromptsService.GetDetails(aiapp.AIPromptID);
             var add = par.MapTo<TAIChatHistorys>();
@@ -549,14 +499,7 @@ namespace kevin.Application.Services.AI
                 #endregion
 
                 #region 联网搜索
-                if (par.IsOnlineSearch)
-                {
-                    await output.WriteAsync("processmsg", "正在联网搜索....");
-                    var http = new HttpClientFunction(aIAgentService, _serviceProvider);
-                    var webseoData = await http.GetSeoAsync(add.Content, aIModels.EndPoint, aIModels.ModelName, aIModels.ModelKey);
-                    await _aIChatHistorysBindLogService.AddEdit(new TAIChatHistorysBindLog() { AIChatHistorysId = addAi.Id, LogContent = webseoData, LogType = AIChatHistorysBindLogEnums.WebSeo });
-                    OtherContents.Add(CharLimits.Truncate(webseoData, aiapp.ContentLengthLimit));
-                }
+                await AppendOnlineSearchContextAsync(par, add, aiapp, addAi, aIModels, output, OtherContents);
                 #endregion
 
                 // 上一轮推荐问题：先取出来，下面再追加进本轮上下文（让“用你推荐的第二个问题”这类指代能被模型理解）
@@ -716,19 +659,7 @@ namespace kevin.Application.Services.AI
                         addAi.DurationSeconds = Math.Round((DateTime.UtcNow - turnStart).TotalSeconds, 1);
                         // 会话规划状态写回：官方序列化整份 Session + 结构化待办落明细表；
                         // 模型异常轮同样写回：模型异常≠状态损坏，已建待办与完成进度仍是真实成果，下一轮从快照接续
-                        if (runAgent != null && runSession != null)
-                        {
-                            try
-                            {
-                                var serializedSession = await runAgent.SerializeSessionAsync(runSession);
-                                await _aIChatPlanService.SaveAsync(add.AIChatsId, serializedSession.GetRawText(), targetMode ?? planCurrentMode, runTodos ?? []);
-                            }
-                            catch (Exception planEx)
-                            {
-                                // 规划状态落库失败只影响待办跨轮恢复与展示，不影响本轮回答
-                                LogHelper.logger.Warn("会话规划状态落库失败（不影响本轮回答）：" + planEx.Message);
-                            }
-                        }
+                        await TrySavePlanStateAsync(runAgent, runSession, add.AIChatsId, targetMode ?? planCurrentMode, runTodos);
                         break;
                 }
             }
@@ -775,79 +706,167 @@ namespace kevin.Application.Services.AI
                 failData.aIChatHistorysBindLogs = await _aIChatHistorysBindLogService.GetByIds(new List<long> { addAi.Id });
                 return failData;
             }
-            // 收割上面并行发起的推荐问题：开关开启且本轮回答成功时才下发（回答失败时前端只有报错和重试，推追问没意义）。 
-            if (recommendTask != null && addAi.SendStatus == AIChatHistorysSendStatusEnums.Success && !string.IsNullOrWhiteSpace(addAi.Content))
+            // 收割上面并行发起的推荐问题：开关开启且本轮回答成功时才下发（回答失败时前端只有报错和重试，推追问没意义）。
+            await HarvestRecommendQuestionsAsync(recommendTask, addAi, output);
+            var logdata = await PersistCompletedReplyAsync(addAi, par.AIChatsId, aiapp.Id, par.Content, count, cancellationToken);
+            var data = addAi.MapTo<AIChatHistorysDto>();
+            data.AIReasoningContent = reasoningLogBuffer;
+            data.AIToolsContent = toolsLogBuffer;
+            data.aIChatHistorysBindLogs = logdata;
+            return data;
+        }
+
+        /// <summary>
+        /// 重试场景：先废弃上次失败的问答（提问与之后的回复行软删），避免历史里出现两条相同提问；返回本次的尝试轮次
+        /// </summary>
+        private async Task<int> DiscardRetriedTurnAsync(AIChatHistorysDto par, CancellationToken cancellationToken)
+        {
+            var retryCount = 0;
+            if (par.RetryOfId != default)
             {
-                try
+                var oldAsk = await aIChatHistorysRp.Query().FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId
+                    && t.AIChatsId == par.AIChatsId && t.Id == par.RetryOfId && t.IsSend == true, cancellationToken);
+                // 请求层就失败（断网、被全局异常拦下）时前端也会带着 retryOfId 重试，那条旧记录根本没落库；
+                // 这里按一次普通发送处理，而不是抛业务异常把重试按钮点死
+                if (oldAsk != default)
                 {
-                    var questionsJson = await recommendTask;
-                    if (!string.IsNullOrEmpty(questionsJson))
+                    // 该提问之后的回复行一并软删（含上次记下报错的那条），旧行仍是 IsDelete=false 保留，可事后查失败记录
+                    var oldAnswers = await aIChatHistorysRp.Query().Where(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId
+                            && t.AIChatsId == par.AIChatsId && t.IsSend == false && t.CreateTime >= oldAsk.CreateTime).ToListAsync(cancellationToken);
+                    oldAsk.IsDelete = true;
+                    oldAsk.DeleteTime = DateTime.Now;
+                    foreach (var oldAnswer in oldAnswers)
                     {
-                        try
-                        {
-                            await _aIChatHistorysBindLogService.AddEdit(new TAIChatHistorysBindLog
-                            {
-                                AIChatHistorysId = addAi.Id,
-                                LogType = AIChatHistorysBindLogEnums.RecommendQuestions,
-                                LogContent = questionsJson,
-                            });
-                        }
-                        catch (Exception ex)
-                        { 
-                            LogHelper.logger.Info("推荐问题入库失败（已忽略）:" + ex.Message);
-                        }
-                        await output.WriteAsync("recommendmsg", questionsJson);
+                        oldAnswer.IsDelete = true;
+                        oldAnswer.DeleteTime = DateTime.Now;
                     }
-                }
-                catch (Exception ex)
-                { 
-                    LogHelper.logger.Info("推荐问题下发失败（已忽略）:" + ex.Message);
+                    retryCount = oldAsk.RetryCount + 1;
+                    await aIChatHistorysRp.SaveChangesAsync(cancellationToken);
                 }
             }
+            return retryCount;
+        }
+
+        /// <summary>
+        /// Auto 模式：解析为实际主模型并构建备选模型列表（按会话稳定解析：同一会话固定同一主模型，不同会话随机分摊负载）
+        /// </summary>
+        private async Task<List<AIFallbackModel>> ResolveAutoModelAndFallbacksAsync(AIAppsDto aiapp, long aIChatsId)
+        {
+            var fallbackModels = new List<AIFallbackModel>();
+            if (!string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
+            {
+                return fallbackModels;
+            }
+            var allModels = await aIModelsService.GetNoPerALLList(1);
+            if (allModels.Count == 0)
+            {
+                throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
+            }
+            var random = new Random(AIAppsService.StableSeed(aIChatsId.ToString()));
+            allModels = allModels.OrderBy(_ => random.Next()).ToList();
+            // 第一个模型作为主模型
+            aiapp.ChatModelID = allModels[0].Id.ToString();
+            // 剩余模型作为备选
+            return allModels.Skip(1).Select(m => new AIFallbackModel
+            {
+                AIUrl = m.EndPoint,
+                AIKeySecret = m.ModelKey,
+                AIDefaultModel = m.ModelName,
+                MaxAskPromptSize = m.MaxAskPromptSize,
+                AnswerTokens = m.AnswerTokens
+            }).ToList();
+        }
+
+        /// <summary>
+        /// 联网搜索：把搜索结果写入绑定日志并追加到本轮补充上下文
+        /// </summary>
+        private async Task AppendOnlineSearchContextAsync(AIChatHistorysDto par, TAIChatHistorys add, AIAppsDto aiapp, TAIChatHistorys addAi, AIModelsDto aIModels, IChatStreamOutput output, List<string> otherContents)
+        {
+            if (!par.IsOnlineSearch)
+            {
+                return;
+            }
+            await output.WriteAsync("processmsg", "正在联网搜索....");
+            var http = new HttpClientFunction(aIAgentService, _serviceProvider);
+            var webseoData = await http.GetSeoAsync(add.Content, aIModels.EndPoint, aIModels.ModelName, aIModels.ModelKey);
+            await _aIChatHistorysBindLogService.AddEdit(new TAIChatHistorysBindLog() { AIChatHistorysId = addAi.Id, LogContent = webseoData, LogType = AIChatHistorysBindLogEnums.WebSeo });
+            otherContents.Add(CharLimits.Truncate(webseoData, aiapp.ContentLengthLimit));
+        }
+
+        /// <summary>
+        /// 会话规划状态写回：官方序列化整份 Session + 结构化待办落明细表（失败只记日志，不影响本轮回答）
+        /// </summary>
+        private async Task TrySavePlanStateAsync(AIAgent? runAgent, AgentSession? runSession, long aIChatsId, string? currentMode, IReadOnlyList<TodoItem>? runTodos)
+        {
+            if (runAgent == null || runSession == null)
+            {
+                return;
+            }
+            try
+            {
+                var serializedSession = await runAgent.SerializeSessionAsync(runSession);
+                await _aIChatPlanService.SaveAsync(aIChatsId, serializedSession.GetRawText(), currentMode, runTodos ?? []);
+            }
+            catch (Exception planEx)
+            {
+                // 规划状态落库失败只影响待办跨轮恢复与展示，不影响本轮回答
+                LogHelper.logger.Warn("会话规划状态落库失败（不影响本轮回答）：" + planEx.Message);
+            }
+        }
+
+        /// <summary>
+        /// 收割并行发起的推荐问题：本轮回答成功才下发并入库（失败只记日志）
+        /// </summary>
+        private async Task HarvestRecommendQuestionsAsync(Task<string?>? recommendTask, TAIChatHistorys addAi, IChatStreamOutput output)
+        {
+            if (recommendTask == null || addAi.SendStatus != AIChatHistorysSendStatusEnums.Success || string.IsNullOrWhiteSpace(addAi.Content))
+            {
+                return;
+            }
+            try
+            {
+                var questionsJson = await recommendTask;
+                if (!string.IsNullOrEmpty(questionsJson))
+                {
+                    try
+                    {
+                        await _aIChatHistorysBindLogService.AddEdit(new TAIChatHistorysBindLog
+                        {
+                            AIChatHistorysId = addAi.Id,
+                            LogType = AIChatHistorysBindLogEnums.RecommendQuestions,
+                            LogContent = questionsJson,
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.logger.Info("推荐问题入库失败（已忽略）:" + ex.Message);
+                    }
+                    await output.WriteAsync("recommendmsg", questionsJson);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.logger.Info("推荐问题下发失败（已忽略）:" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 回复完成落库：发布 Token 记账事件与消息压缩事件、保存回复记录并更新会话摘要，返回绑定日志
+        /// </summary>
+        private async Task<List<AIChatHistorysBindLogDto>> PersistCompletedReplyAsync(TAIChatHistorys addAi, long aIChatsId, long aIAppsId, string? firstAskContent, int chatMessageCount, CancellationToken cancellationToken)
+        {
             var logdata = await _aIChatHistorysBindLogService.GetByIds(new List<long> { addAi.Id });
             // 聊天完成入库前发布领域事件：处理器按聊天历史记录 Id 记录 Token 使用明细并累加当月已用额度
             if ((addAi.InputTokenCount ?? 0) + (addAi.OutputTokenCount ?? 0) > 0)
             {
                 addAi.AddDomainEvent(new TAIChatHistorysCreatedEvent(addAi), EventBusEnums.Add);
             }
+            // 回复完成事件：异步压缩本会话消息历史（主智能体 + 绑定子智能体，见 TAIChatReplyCompletedEventHandler）
+            addAi.AddDomainEvent(new TAIChatReplyCompletedEvent(aIChatsId, aIAppsId), EventBusEnums.Add);
             aIChatHistorysRp.Add(addAi);
             await aIChatHistorysRp.SaveChangesAsync(cancellationToken);
-            await aIChatsService.UpdateNameAndMsg(par.AIChatsId, count == 1 ? par.Content : "", addAi.Content);
-            var BindApps = new Dictionary<AIAppsDto, AIModelsDto>();
-            if (aiapp.BindIds.Where(x => x.Contains("agent_")).Count() > 0)
-            {
-                var agentIds = aiapp.BindIds.Where(x => x.Contains("agent_")).Select(t => t.Replace("agent_", "")).ToList();
-                foreach (var item in agentIds)
-                {
-                    var appitem = await aIAppsService.GetDetails(item.ToTryInt64());
-                    if (appitem != default)
-                    {
-                        // Auto模式解析：子智能体 auto 走统一稳定解析（scopeId 与 MessageStoreCompaction 的 "_agent_" key 一致，跨轮模型固定）
-                        if (string.Equals(appitem.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
-                        {
-                            var allModels = await aIModelsService.GetNoPerALLList(1);
-                            if (allModels.Count == 0)
-                                throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
-                            appitem.ChatModelID = AIAppsService.ResolveAutoChatModelId(allModels, par.AIChatsId.ToString() + "_agent_" + appitem.Id.ToString());
-                        }
-                        BindApps.Add(appitem, await aIModelsService.GetNoPerDetails(appitem.ChatModelID.ToTryInt64()));
-                    }
-                }
-            }
-            Task.Run(() =>
-            {
-                MessageStoreCompaction(aiapp, aIModels, par.AIChatsId.ToString());
-                //压缩绑定智能体聊天记录
-                foreach (var item in BindApps)
-                {
-                    MessageStoreCompaction(item.Key, item.Value, par.AIChatsId.ToString() + "_agent_" + item.Key.Id.ToString());
-                }
-            });
-            var data = addAi.MapTo<AIChatHistorysDto>();
-            data.AIReasoningContent = reasoningLogBuffer;
-            data.AIToolsContent = toolsLogBuffer;
-            data.aIChatHistorysBindLogs = logdata;
-            return data;
+            await aIChatsService.UpdateNameAndMsg(aIChatsId, chatMessageCount == 1 ? firstAskContent ?? "" : "", addAi.Content);
+            return logdata;
         }
 
         /// <summary>
@@ -1095,54 +1114,6 @@ namespace kevin.Application.Services.AI
         }
 
         /// <summary>
-        /// 获取AI应用的聊天选项配置（Token配置来自模型配置）
-        /// </summary>
-        /// <param name="aiapp"></param>
-        /// <param name="aiModel"></param>
-        /// <param name="systemPrompt"></param>
-        /// <returns></returns>
-        public ChatOptions GetAppChatOptions(AIAppsDto aiapp, AIModelsDto aiModel, string systemPrompt)
-        {
-            ReasoningOptions? reasoning = default;
-            if (aiapp.ReasoningEffort >= 0 || aiapp.ReasoningOutput >= 0)
-            {
-                reasoning = new ReasoningOptions();
-                if (aiapp.ReasoningEffort >= 0)
-                {
-                    reasoning.Effort = (ReasoningEffort)(aiapp.ReasoningEffort ?? 0);
-                }
-                if (aiapp.ReasoningOutput >= 0)
-                {
-                    reasoning.Output = (ReasoningOutput)(aiapp.ReasoningOutput ?? 0);
-                }
-
-            }
-            ChatResponseFormat? responseFormat = default;
-            if (!string.IsNullOrEmpty(aiapp.ResponseFormat))
-            {
-                switch (aiapp.ResponseFormat)
-                {
-                    case "Json":
-                        responseFormat = ChatResponseFormat.Json;
-                        break;
-                    case "Text":
-                        responseFormat = ChatResponseFormat.Text;
-                        break;
-                    default:
-                        break;
-                }
-            }
-            return new Microsoft.Extensions.AI.ChatOptions
-            {
-                MaxOutputTokens = aiModel.AnswerTokens,
-                Temperature = (float)(aiapp.Temperature / 100),
-                Instructions = systemPrompt,
-                Reasoning = reasoning,
-                ResponseFormat = responseFormat
-            };
-        }
-
-        /// <summary>
         /// 按提问Token预算裁剪补充上下文（RAG/文件/联网搜索结果）：
         /// 预算 = 提问Token上限 - 系统提示词 - 用户问题 - 预留回答Token，
         /// 按顺序填充，不够放的内容截断后不再纳入后续内容，保证排在前面的高优先级内容完整。
@@ -1330,202 +1301,6 @@ namespace kevin.Application.Services.AI
                 .Take(3)
                 .ToList();
             return questions.Count == 0 ? null : JsonSerializer.Serialize(questions);
-        }
-
-        /// <summary>
-        /// 异步消息压缩：按“未压缩历史估算Token占可用提问预算的比例”触发，
-        /// 从最旧的完整用户轮开始压缩，直到占比降到目标比例；最近 ConversationTurnsExceed 轮保底不压缩。
-        /// </summary>
-        /// <returns></returns>
-        private async Task<bool> MessageStoreCompaction(AIAppsDto aiapp, AIModelsDto aIModels, string thread_id, string? systemPrompt = null)
-        {
-            //获取是否自动压缩
-            if (!string.IsNullOrEmpty(thread_id) && aiapp.IsAIMessageCompaction)
-            {
-                // 可用提问预算：提问上限 − 回答预留 − 系统提示词，≤0 时统一兜底为提问上限的60%
-                var askBudget = TokenEstimator.ResolveAskBudget(aIModels.MaxAskPromptSize, aIModels.AnswerTokens, systemPrompt);
-                if (askBudget <= 0)
-                {
-                    // 模型不限制提问长度，无需压缩
-                    return true;
-                }
-                var triggerRatio = Math.Clamp(aiapp.CompactionTriggerRatio <= 0 ? 70 : aiapp.CompactionTriggerRatio, 10, 95);
-                // 压缩目标：最高降到可用预算的50%，且至少比触发比例低10个百分点，避免目标高于触发导致空压缩
-                var targetRatio = Math.Min(50, Math.Max(10, triggerRatio - 10));
-                using var db = new KevinDbContext();
-                //获取未压缩的记录（按时间升序，便于按完整用户轮分组）
-                var msgData = await db.Set<TAIChatMessageStore>().Where(t => t.IsDelete == false && t.ThreadId == thread_id && t.IsCompaction == false).OrderBy(t => t.Timestamp).ToListAsync();
-                if (msgData.Count == 0)
-                {
-                    return true;
-                }
-                // 按完整用户轮分组：遇到 user 开启新的一轮，开头的非 user 消息归入第一轮
-                var turns = new List<List<TAIChatMessageStore>>();
-                foreach (var item in msgData)
-                {
-                    if (turns.Count == 0 || item.Role == ChatRole.User.Value)
-                    {
-                        turns.Add(new List<TAIChatMessageStore>());
-                    }
-                    turns[^1].Add(item);
-                }
-                // 最近 N 轮保底：不参与压缩
-                var keepTurns = Math.Max(1, aiapp.ConversationTurnsExceed);
-                var compactableTurns = Math.Max(0, turns.Count - keepTurns);
-                if (compactableTurns == 0)
-                {
-                    return true;
-                }
-                // 估算未压缩历史总量：与回放侧同一套估算，避免 JSON 转义把中文体积放大
-                var turnTokens = turns.Select(turn => turn.Sum(t => EstimateStoredMessageTokens(t.SerializedMessage, aiapp.ContentLengthLimit))).ToList();
-                var totalTokens = turnTokens.Sum();
-                var triggerTokens = (long)askBudget * triggerRatio / 100;
-                if (totalTokens <= triggerTokens)
-                {
-                    return true;
-                }
-                var targetTokens = (long)askBudget * targetRatio / 100;
-                // 从最旧的轮开始选择要压缩的轮，直到总量降到目标比例
-                var selectedTurns = new List<List<TAIChatMessageStore>>();
-                var remainTokens = totalTokens;
-                for (var i = 0; i < compactableTurns && remainTokens > targetTokens; i++)
-                {
-                    selectedTurns.Add(turns[i]);
-                    remainTokens -= turnTokens[i];
-                }
-                // 每轮生成一条摘要；只标记成功进入压缩列表的轮，避免压缩失败时消息被隐藏却没有摘要
-                var comDataDic = new Dictionary<string, List<string>>();
-                var compactedTurns = new List<List<TAIChatMessageStore>>();
-                foreach (var turn in selectedTurns)
-                {
-                    var serialized = turn.Where(t => !string.IsNullOrEmpty(t.SerializedMessage)).Select(t => t.SerializedMessage!).ToList();
-                    if (serialized.Count == 0) continue;
-                    var key = turn.FirstOrDefault(t => t.Role == ChatRole.User.Value)?.Timestamp?.ToString() ?? turn[0].Id.ToString();
-                    comDataDic[key] = serialized;
-                    compactedTurns.Add(turn);
-                }
-                if (comDataDic.Count > 0)
-                {
-                    #region 压缩
-
-                    OpenAIClientOptions openAIClientOptions = new OpenAIClientOptions()
-                    {
-                        Endpoint = new Uri(aIModels.EndPoint),
-                        NetworkTimeout = TimeSpan.FromMinutes(10),// 设置网络超时时间为10分钟，适用于可能需要较长时间处理的请求
-                        RetryPolicy = new ClientRetryPolicy(maxRetries: 2)//重试次数和延迟
-                        {
-                            // 可自定义延迟，默认指数退避
-                        }
-                    };
-                    // 当无 keySecret（本地模型无鉴权）时，尝试使用不带凭据的客户端；若构造失败则给出明确异常提示  
-                    var ai = new OpenAIClient(new ApiKeyCredential(string.IsNullOrWhiteSpace(aIModels.ModelKey) ? "local" : aIModels.ModelKey), openAIClientOptions);
-                    var aiAgent = ai.GetChatClient(aIModels.ModelName).AsIChatClient().AsAIAgent(new ChatClientAgentOptions
-                    {
-
-                        Name = " 你是一款专业的压缩消息记录工具。",
-                        Description = aiapp.AIMessageCompactionPrompt,
-                        ChatOptions = GetAppChatOptions(aiapp, aIModels, aiapp.AIMessageCompactionPrompt)
-                    }); 
-                    var addList = new List<TAIChatMessageStoreCompaction>();
-                    foreach (var item in comDataDic)
-                    {
-                        if (item.Value.Count > 0)
-                        {
-                            var content = new StringBuilder();
-                            content.Append("内容如下：\n");
-                            foreach (var itemValue in item.Value)
-                            {
-                                JsonElement msg = JsonSerializer.Deserialize<JsonElement>(itemValue);
-                                string role = msg.GetProperty("Role").GetString() ?? "";
-                                JsonElement contents = msg.GetProperty("Contents");
-                                if (role.Contains("assistant"))
-                                {
-                                    foreach (JsonElement itemmsg in contents.EnumerateArray())
-                                    {
-                                        string type = itemmsg.GetProperty("$type").GetRawText() ?? "";
-                                        if (type.Contains("reasoning"))
-                                        {
-                                            //  content.AppendLine("思考过程:" + itemmsg.GetProperty("Text").GetRawText());
-                                        }
-                                        else if (type.Contains("text"))
-                                        {
-                                            content.AppendLine("AI回复:" + itemmsg.GetProperty("Text").GetRawText());
-                                        }
-                                    }
-                                }
-                                else if (role.Contains("user"))
-                                {
-                                    foreach (JsonElement itemmsg in contents.EnumerateArray())
-                                    {
-                                        content.AppendLine("用户提问:" + itemmsg.GetProperty("Text").GetRawText());
-                                    }
-                                }
-                                else if (role.Contains("tool"))   // ✅ 新增
-                                {
-                                    foreach (JsonElement itemmsg in contents.EnumerateArray())
-                                    {
-                                        if (itemmsg.GetProperty("$type").GetString() == "functionResult")
-                                        {
-                                            string result = itemmsg.GetProperty("Result").GetRawText() ?? "";
-                                            string callId = itemmsg.GetProperty("CallId").GetRawText() ?? "";
-                                            content.AppendLine($"工具执行结果：[{callId}] {result}");
-                                        }
-                                    }
-                                }
-                            }
-
-                            var reslut = await aiAgent.RunAsync(content.ToString());
-                            addList.Add(new TAIChatMessageStoreCompaction
-                            {
-                                Id = SnowflakeIdService.GetNextId(),
-                                IsDelete = false,
-                                CreateTime = DateTime.Now,
-                                TenantId = aiapp.TenantId,
-                                ThreadId = thread_id,
-                                CompactionMessageText = item.Value.SerializeToJson(),
-                                CompactionResultMessageText = reslut.Text.ToString(),
-                            });
-                        }
-                    }
-                    if (addList.Count > 0)
-                    {
-                        db.Set<TAIChatMessageStoreCompaction>().AddRange(addList);
-                        // 整轮标记：被压缩的 user/assistant/tool 消息全部排除出后续回放，摘要由压缩表提供；
-                        // 只在这里标记并保存，模型调用中途异常时不会落库，下轮会重试
-                        foreach (var turn in compactedTurns)
-                        {
-                            foreach (var item in turn)
-                            {
-                                item.IsCompaction = true;
-                                item.UpdateTime = DateTime.Now;
-                            }
-                        }
-                        db.SaveChanges();
-                    }
-                    #endregion
-                }
-
-            }
-            return true;
-        }
-
-        /// <summary>
-        /// 估算入库消息占用的Token（与回放侧同一套估算：反序列化后按内容类型计算，避免JSON转义把中文体积放大；统一口径见 TokenEstimator）
-        /// </summary>
-        private static int EstimateStoredMessageTokens(string? serializedMessage, int toolResultLengthLimit)
-        {
-            if (string.IsNullOrEmpty(serializedMessage)) return 0;
-            try
-            {
-                var message = JsonSerializer.Deserialize<ChatMessage>(serializedMessage);
-                if (message == null) return TokenEstimator.EstimateTokens(serializedMessage);
-                return KevinChatMessageStore.EstimateMessageSize(message, toolResultLengthLimit);
-            }
-            catch
-            {
-                // 反序列化失败时仍按统一口径折算，不用串本身的长度（那是转义后的体积，会虚高）
-                return TokenEstimator.EstimateTokens(serializedMessage);
-            }
         }
 
     }

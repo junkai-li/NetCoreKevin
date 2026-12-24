@@ -129,11 +129,7 @@ namespace kevin.Application.Services.AI
             {
                 throw new UserFriendlyException("ai应用数据不存在或已删除");
             }
-            var skills = await aISkillToolManagementService.GetAllSkills();
-            var tools = await aISkillToolManagementService.GetAllTools();
-            var myIds = await aISkillToolBindIdService.GetListById(data.Id.ToString());
-            data.BindIds = (await aIAppsBindIdService.GetListByBindId(data.Id.ToString())).Select(t => t.BindId).ToList();
-            data.AISkillsToolsBindIds = myIds.Select(t => t.AISkillToolManagementId.ToString()).ToList();
+            await FillBindIdsAsync(data);
             return data;
         }
         /// <summary>
@@ -148,12 +144,18 @@ namespace kevin.Application.Services.AI
             {
                 throw new UserFriendlyException("ai应用数据不存在或已删除");
             }
-            var skills = await aISkillToolManagementService.GetNotDataPerAllSkills();
-            var tools = await aISkillToolManagementService.GetNotDataPerAllTools();
+            await FillBindIdsAsync(data);
+            return data;
+        }
+
+        /// <summary>
+        /// 回填智能体绑定的权限对象（BindIds）与技能/工具/MCP 绑定（AISkillsToolsBindIds）
+        /// </summary>
+        private async Task FillBindIdsAsync(AIAppsDto data)
+        {
             var myIds = await aISkillToolBindIdService.GetListById(data.Id.ToString());
             data.BindIds = (await aIAppsBindIdService.GetListByBindId(data.Id.ToString())).Select(t => t.BindId).ToList();
             data.AISkillsToolsBindIds = myIds.Select(t => t.AISkillToolManagementId.ToString()).ToList();
-            return data;
         }
         /// <summary>
         /// 获取ai应用列表
@@ -218,12 +220,7 @@ namespace kevin.Application.Services.AI
             }
             if (isAdd)
             {
-                var AppName = aIAppsRp.Query().Where(t => t.Name == par.Name && t.IsDelete == false).FirstOrDefault();
-                //验证唯一不允许添加
-                if (AppName != null && par.Id != AppName.Id)
-                {
-                    throw new UserFriendlyException("智能体名称已存在");
-                }
+                await EnsureNameUniqueAsync(par.Name, par.Id);
                 var add = par.MapTo<TAIApps>();
                 add.Id = par.Id == default ? SnowflakeIdService.GetNextId() : par.Id;
                 add.IsDelete = false;
@@ -235,68 +232,88 @@ namespace kevin.Application.Services.AI
             else
             {
                 var msg = aIAppsRp.Query(isDataPer: true).Where(t => t.IsDelete == false && t.Id == par.Id).FirstOrDefault();
-                if (msg != default)
-                {
-                    var AppName = aIAppsRp.Query().Where(t => t.Name == par.Name && t.IsDelete == false).FirstOrDefault();
-                    //验证唯一不允许添加
-                    if (AppName != null && par.Id != AppName.Id)
-                    {
-                        throw new UserFriendlyException("智能体名称已存在");
-                    }
-                    msg.UpdateTime = DateTime.Now;
-                    msg.UpdateUserId = CurrentUser.UserId;
-                    msg.TenantId = CurrentUser.TenantId;
-                    msg.Name = par.Name;
-                    msg.Describe = par.Describe;
-                    msg.Icon = par.Icon;
-                    msg.Type = par.Type;
-                    msg.ChatModelID = par.ChatModelID;
-                    msg.RerankModelID = par.RerankModelID;
-                    msg.Temperature = par.Temperature;
-                    msg.KmsId = par.KmsId;
-                    msg.SecretKey = par.SecretKey;
-                    msg.Relevance = par.Relevance;
-                    msg.MsgType = par.MsgType;
-                    msg.MaxMatchesCount = par.MaxMatchesCount;
-                    msg.RerankCount = par.RerankCount;
-                    msg.AIPromptID = par.AIPromptID;
-                    msg.IsAITools = par.IsAITools;
-                    msg.IsSkill = par.IsSkill;
-                    msg.NetworkTimeout = par.NetworkTimeout;
-                    msg.IsHttpLog = par.IsHttpLog;
-                    msg.AuthorizedDomains = par.AuthorizedDomains;
-                    msg.ChatMessageLimit = par.ChatMessageLimit;
-                    msg.IsToolLog = par.IsToolLog;
-                    msg.IsThinkingLog = par.IsThinkingLog;
-                    msg.ContentLengthLimit = par.ContentLengthLimit;
-                    msg.IsSecurityIntercept = par.IsSecurityIntercept;
-                    msg.MaxRetries = par.MaxRetries;
-                    msg.ConversationTurnsExceed = par.ConversationTurnsExceed;
-                    msg.CompactionTriggerRatio = par.CompactionTriggerRatio;
-                    msg.IsAIMessageCompaction = par.IsAIMessageCompaction;
-                    msg.IsAutoGetAIMessageCompaction = par.IsAutoGetAIMessageCompaction;
-                    msg.AIMessageCompactionPrompt = par.AIMessageCompactionPrompt;
-                    msg.ResponseFormat = par.ResponseFormat;
-                    msg.ReasoningEffort = par.ReasoningEffort;
-                    msg.ReasoningOutput = par.ReasoningOutput;
-                    msg.IsMcp = par.IsMcp;
-                    msg.IsMemory = par.IsMemory;
-                    msg.IsImageGeneration = par.IsImageGeneration;
-                    msg.ImageGenModelID = par.ImageGenModelID;   
-                }
-                else
+                if (msg == default)
                 {
                     throw new UserFriendlyException("数据不存在或已删除");
                 }
-
+                await EnsureNameUniqueAsync(par.Name, par.Id);
+                ApplyEditableFields(msg, par);
             }
             await aIAppsRp.SaveChangesAsync();
+            await SaveBindIdsAsync(par);
+            return true;
+        }
+
+        /// <summary>
+        /// 校验智能体名称唯一（排除自身，已删除的智能体不占用名称）
+        /// </summary>
+        private async Task EnsureNameUniqueAsync(string name, long currentId)
+        {
+            var appName = await aIAppsRp.Query().Where(t => t.Name == name && t.IsDelete == false).FirstOrDefaultAsync();
+            //验证唯一不允许添加
+            if (appName != null && currentId != appName.Id)
+            {
+                throw new UserFriendlyException("智能体名称已存在");
+            }
+        }
+
+        /// <summary>
+        /// 编辑分支：把 DTO 可编辑字段写入实体（归属与创建信息保持原值）
+        /// </summary>
+        private void ApplyEditableFields(TAIApps msg, AIAppsDto par)
+        {
+            msg.UpdateTime = DateTime.Now;
+            msg.UpdateUserId = CurrentUser.UserId;
+            msg.TenantId = CurrentUser.TenantId;
+            msg.Name = par.Name;
+            msg.Describe = par.Describe;
+            msg.Icon = par.Icon;
+            msg.Type = par.Type;
+            msg.ChatModelID = par.ChatModelID;
+            msg.RerankModelID = par.RerankModelID;
+            msg.Temperature = par.Temperature;
+            msg.KmsId = par.KmsId;
+            msg.SecretKey = par.SecretKey;
+            msg.Relevance = par.Relevance;
+            msg.MsgType = par.MsgType;
+            msg.MaxMatchesCount = par.MaxMatchesCount;
+            msg.RerankCount = par.RerankCount;
+            msg.AIPromptID = par.AIPromptID;
+            msg.IsAITools = par.IsAITools;
+            msg.IsSkill = par.IsSkill;
+            msg.NetworkTimeout = par.NetworkTimeout;
+            msg.IsHttpLog = par.IsHttpLog;
+            msg.AuthorizedDomains = par.AuthorizedDomains;
+            msg.ChatMessageLimit = par.ChatMessageLimit;
+            msg.IsToolLog = par.IsToolLog;
+            msg.IsThinkingLog = par.IsThinkingLog;
+            msg.ContentLengthLimit = par.ContentLengthLimit;
+            msg.IsSecurityIntercept = par.IsSecurityIntercept;
+            msg.MaxRetries = par.MaxRetries;
+            msg.ConversationTurnsExceed = par.ConversationTurnsExceed;
+            msg.CompactionTriggerRatio = par.CompactionTriggerRatio;
+            msg.IsAIMessageCompaction = par.IsAIMessageCompaction;
+            msg.IsAutoGetAIMessageCompaction = par.IsAutoGetAIMessageCompaction;
+            msg.AIMessageCompactionPrompt = par.AIMessageCompactionPrompt;
+            msg.ResponseFormat = par.ResponseFormat;
+            msg.ReasoningEffort = par.ReasoningEffort;
+            msg.ReasoningOutput = par.ReasoningOutput;
+            msg.IsMcp = par.IsMcp;
+            msg.IsMemory = par.IsMemory;
+            msg.IsImageGeneration = par.IsImageGeneration;
+            msg.ImageGenModelID = par.ImageGenModelID;
+        }
+
+        /// <summary>
+        /// 保存智能体绑定的技能/工具/MCP 与权限对象
+        /// </summary>
+        private async Task SaveBindIdsAsync(AIAppsDto par)
+        {
             var ids = par.Skills.Where(t => t.IsSelect).Select(t => t.AISkillToolManagementId).ToList();
             ids.AddRange(par.Tools.Where(t => t.IsSelect).Select(t => t.AISkillToolManagementId).ToList());
             ids.AddRange(par.Mcps.Where(t => t.IsSelect).Select(t => t.AISkillToolManagementId).ToList());
             await aISkillToolBindIdService.BatchAddIds(par.Id.ToString(), ids);
             await aIAppsBindIdService.BatchAddIds(par.Id.ToString(), par.BindIds);
-            return true;
         }
 
 
@@ -355,12 +372,15 @@ namespace kevin.Application.Services.AI
             return true;
         }
         /// <summary>
-        /// 获取AI应用的聊天选项配置
+        /// 获取AI应用的聊天选项配置（实例调用入口，逻辑见 <see cref="BuildChatOptions"/>）
         /// </summary>
-        /// <param name="aiapp"></param>
-        /// <param name="systemPrompt"></param>
-        /// <returns></returns>
         public ChatOptions GetAppChatOptions(AIAppsDto aiapp, AIModelsDto aiModel, string systemPrompt)
+            => BuildChatOptions(aiapp, aiModel, systemPrompt);
+
+        /// <summary>
+        /// 按智能体配置与模型配置构建聊天选项（Token 上限来自模型配置；供聊天、子智能体、消息压缩共用）
+        /// </summary>
+        internal static ChatOptions BuildChatOptions(AIAppsDto aiapp, AIModelsDto aiModel, string systemPrompt)
         {
             ReasoningOptions? reasoning = default;
             if (aiapp.ReasoningEffort >= 0 || aiapp.ReasoningOutput >= 0)
@@ -453,11 +473,8 @@ namespace kevin.Application.Services.AI
         /// <returns></returns>
         public async Task<ChatClientAgentOptions> GetAppAIAgentOptions(AIAppsDto aiapp, AIPromptsDto aIPrompts, string systemPrompt, AIChatHistorysDto par, CancellationToken cancellationToken = default, bool withCapabilities = true, bool readOnlyHistory = false, string? userQuery = null, AIPerRoundOverride? perRound = null, long? aIChatHistorysId = null)
         {
-            #region 记忆管理协议提示词（仅在开启智能体记忆 IsMemory 时注入）
-            if (aiapp.IsMemory)
-            {
-                systemPrompt += "\n" + SystemPrompt.MemoryPromptText;
-            }
+            #region 能力协议提示词（记忆管理协议 / 文生图透传约束）
+            systemPrompt = AppendCapabilityPrompts(systemPrompt, aiapp);
             #endregion
             #region 记忆自动召回（按当前提问召回高相关记忆，追加在历史尾部注入，避免依赖模型主动调用 SearchMemory）
             // 不拼进 system prompt：召回文本每轮随提问变化，注入会让提示词前缀每轮漂移、跨轮缓存全部失效
@@ -465,12 +482,6 @@ namespace kevin.Application.Services.AI
             if (aiapp.IsMemory && withCapabilities && !string.IsNullOrWhiteSpace(userQuery))
             {
                 recallContext = await _aIAgentMemoryService.BuildAutoRecallContextAsync(userQuery!);
-            }
-            #endregion
-            #region 文生图协议提示词（仅在开启 IsImageGeneration 时注入，约束模型把工具返回的 markdown 图片链接原样透传）
-            if (aiapp.IsImageGeneration)
-            {
-                systemPrompt += "\n" + SystemPrompt.ImageGenerationPromptText;
             }
             #endregion
             // Token配置来自模型配置（提问最大token数/回答最大token数）
@@ -527,130 +538,22 @@ namespace kevin.Application.Services.AI
             if (!withCapabilities) return chatAgOs;
             if (aiapp.IsAITools)
             {
-                if (chatAgOs.ChatOptions != default)
-                {
-                    // 🔑 能力层：工具
-                    chatAgOs.ChatOptions.Tools ??= new List<AITool>();
-                    chatAgOs.ChatOptions.Tools.AddRange(await _aIAgentToolSkillService.GetUserAIAgentToolsAsync(aiapp.Id.ToString(), (CurrentUser?.UserId ?? 0).ToString()));
-                    if (aiapp.BindIds.Where(x => x.Contains("agent_")).Count() > 0)
-                    {
-                        var agentIds = aiapp.BindIds.Where(x => x.Contains("agent_")).Select(t => t.Replace("agent_", "")).ToList();
-                        foreach (var item in agentIds)
-                        {
-                            var appitem = await GetNoPerDetails(item.ToTryInt64());
-                            var aIAgent = await GetAppAIAgent(appitem, par, cancellationToken);
-                            chatAgOs.ChatOptions.Tools.AddRange(aIAgent.AsAIFunction());
-                        }
-                    }
-                    if (!aiapp.IsAutoGetAIMessageCompaction && aiapp.IsAIMessageCompaction)
-                    { 
-                        chatAgOs.ChatOptions.Tools.Add(AIFunctionFactory.Create(_aIChatMessageStoreCompactionService.GetAIToolThreadPrompt, new AIFunctionFactoryOptions
-                        {
-                            Name = "GetAIToolThreadPrompt",
-                            Description = "获取聊天对话历史记录，当用户询问聊天记录时调用，返回用户历史对话(压缩摘要版本)。"
-                        }
-      ));
-                    }
-                }
+                await MountUserToolsAsync(aiapp, chatAgOs);
+                await MountSubAgentToolsAsync(aiapp, par, chatAgOs, cancellationToken);
+                MountCompactionHistoryTool(aiapp, chatAgOs);
             }
             if (aiapp.IsMcp)
             {
-                if (chatAgOs.ChatOptions != default)
-                {
-                    chatAgOs.ChatOptions.Tools ??= new List<AITool>();
-                    chatAgOs.ChatOptions.Tools.AddRange(await _aIAgentToolSkillService.GetUserAIAgentMcpToolsAsync(aiapp.Id.ToString(), (CurrentUser?.UserId ?? 0).ToString(), perRound?.SelectedMcpIds));
-                }
+                await MountMcpToolsAsync(aiapp, chatAgOs, perRound?.SelectedMcpIds);
             }
-            #region 知识库工具（绑定了 KmsId 就挂载，独立于 IsAITools）
             await TryMountKnowledgeSearchToolAsync(aiapp, chatAgOs, perRound);
-            #endregion
-            #region 记忆工具（仅在开启智能体记忆 IsMemory 时注入，独立于 IsAITools）
-            if (aiapp.IsMemory)
-            {
-                chatAgOs.ChatOptions.Tools ??= new List<AITool>();
-                chatAgOs.ChatOptions.Tools.AddRange(await _aIAgentToolSkillService.GetMemoryToolsAsync());
-            }
-            #endregion
-            #region 用户AI偏好工具（平台级：用户说“记住...”时写入个人中心的身份设定/用户偏好，与系统提示词注入的用户上下文配套）
-            {
-                chatAgOs.ChatOptions.Tools ??= new List<AITool>();
-                chatAgOs.ChatOptions.Tools.Add(AIFunctionFactory.Create(_userAIContextService.SaveUserAIPreferenceAsync, new AIFunctionFactoryOptions
-                {
-                    Name = "SaveUserAIPreference",
-                    Description = "仅当用户明确要求长期记住关于自己的身份或偏好（如“记住：…”“以后…”“我希望你总是…”）时调用，写入用户个人资料后所有智能体对话自动生效。type：identity=身份设定（用户是谁、职业/角色/工作背景）——长期稳定，仅在该字段为空时写入一次，已有内容时不要调用本工具，改为引导用户到个人中心修改；preference=用户偏好（回答语言/风格/格式等长期规则）——可追加新规则，调用前先对照系统提示词中已有的用户偏好，语义重复的不要重复记录。仅与当前智能体/当前项目相关的记忆请用 SaveMemory，不要用本工具。content 为精炼后的具体内容（一句话）。"
-                }));
-            }
-            #endregion
-            #region 文生图工具（仅在开启 IsImageGeneration 时注入，独立于 IsAITools）
+            await MountMemoryToolsAsync(aiapp, chatAgOs);
+            MountUserPreferenceTool(chatAgOs);
             await TryMountImageGenToolAsync(aiapp, chatAgOs);
-            #endregion
-            if (aiapp.IsSkill)
-            {
-                var skillPaths = await _aIAgentToolSkillService.GetUserAIAgentSkillsAsync(aiapp.Id.ToString(), (CurrentUser?.UserId ?? 0).ToString(), perRound?.SelectedSkillIds, perRound?.ExcludeDefaultSkills ?? false);
-                var skillsProvider = new AgentSkillsProviderBuilder()
-                                         .UseOptions(t =>
-                                         {
-                                             t.DisableLoadSkillApproval = true;
-                                             t.DisableReadSkillResourceApproval = true;
-                                             t.DisableRunSkillScriptApproval = true;
-                                         })
-                                         .UseFileScriptRunner(_pySubprocessScriptRunner.StaticRunAsync);
-                foreach (var skillPath in skillPaths)
-                {
-                    skillsProvider.UseFileSkill(Path.Combine(AppContext.BaseDirectory, "Skills", skillPath), new AgentFileSkillsSourceOptions
-                    {
-                        SearchDepth = 2
-                    });
-                }
-                var sk = skillsProvider.Build();
-                chatAgOs.AIContextProviders = [sk];
-            }
-            #endregion
-            #region 官方规划/待办提供器（平台级恒挂：plan/execute 模式 + todos 待办，状态随 AgentSession 跨轮落库恢复）
-            {
-                var todoProvider = new TodoProvider(new TodoProviderOptions());
-                var modeProvider = new AgentModeProvider(new AgentModeProviderOptions
-                {
-                    // 默认直接执行（与现有默认轮一致）；计划轮由应用侧 SetModeAsync 切换，用户确认后再切回 execute
-                    DefaultMode = "execute",
-                    // 官方默认说明要求把计划写入文件内存，本平台无文件内存工具，必须自定义模式说明
-                    Instructions = "## 工作模式协议\n- plan（规划）：分析需求，用 todos_add 建立待办清单，向用户展示计划并征求确认；未获用户确认前禁止执行任何实际操作。\n- execute（执行）：任务较复杂或涉及多个步骤时，无需用户要求，先调用 todos_add 拆分为待办清单，再按清单逐项执行；每完成一项必须立即调用 todos_complete 标记（reason 写明完成原因），全部完成后输出最终结果；已有待办时先调用 get_remaining 查看进度再继续；细节不明时作出合理选择；用户调整需求时用 todos_add 追加新项。\n用户明确要求切换模式时用 mode_set，其余时候不主动切换。"
-                });
-                // 与技能提供器合并挂载：无技能时同样挂上（todo/mode 与技能开关无关，AI 技能关闭时框架层也会保留这两个提供器）
-                chatAgOs.AIContextProviders = chatAgOs.AIContextProviders == null
-                    ? new List<AIContextProvider> { todoProvider, modeProvider }
-                    : new List<AIContextProvider>(chatAgOs.AIContextProviders) { todoProvider, modeProvider };
-            }
-            #endregion
-            #region 外部工具白名单（OpenAI 兼容接口 tools 字段：客户端声明收敛本轮工具集）
-            // 声明非空时只保留智能体已配置工具中命中声明的部分（命中即由服务端执行），未声明的工具本轮不挂载；未命中的声明直接忽略
-            if (par.ExternalTools is { Count: > 0 } && chatAgOs.ChatOptions?.Tools is { Count: > 0 } tools)
-            {
-                var declared = new HashSet<string>(par.ExternalTools.Where(t => t != default && !string.IsNullOrWhiteSpace(t.Name)).Select(t => t.Name), StringComparer.Ordinal);
-                chatAgOs.ChatOptions.Tools = tools.Where(t => declared.Contains(t.Name)).ToList();
-            }
-            if (chatAgOs.ChatOptions != default && !string.IsNullOrWhiteSpace(par.ToolMode))
-            {
-                chatAgOs.ChatOptions.ToolMode = par.ToolMode switch
-                {
-                    "none" => ChatToolMode.None,
-                    "required" => ChatToolMode.RequireAny,
-                    "function" when !string.IsNullOrWhiteSpace(par.ToolModeFunctionName) => ChatToolMode.RequireSpecific(par.ToolModeFunctionName!),
-                    _ => ChatToolMode.Auto,
-                };
-            }
-            // 工具列表顺序稳定化 + 全局兜底去重：工具来自多个挂载入口（智能体默认工具/子智能体/MCP/知识库/记忆/偏好等），
-            // 与外部动态选择（弹层本轮传入）合并后可能出现同名工具，框架要求工具名唯一、重名直接抛错；
-            // 先按 Name 去重（保留先挂载的默认版本，后到的同名工具跳过），再按 Name 排序：
-            // 工具定义属于提示词前缀的一部分，顺序抖动会导致缓存前缀变化、命中率下降，统一排序保证跨轮稳定
-            if (chatAgOs.ChatOptions?.Tools is { Count: > 1 })
-            {
-                chatAgOs.ChatOptions.Tools = chatAgOs.ChatOptions.Tools
-                    .GroupBy(t => t.Name, StringComparer.Ordinal)
-                    .Select(g => g.First())
-                    .OrderBy(t => t.Name, StringComparer.Ordinal)
-                    .ToList();
-            }
+            await MountSkillsAsync(aiapp, chatAgOs, perRound?.SelectedSkillIds, perRound?.ExcludeDefaultSkills ?? false);
+            MountPlanContextProviders(chatAgOs);
+            ApplyExternalToolConstraints(chatAgOs, par);
+            DedupeAndSortTools(chatAgOs);
             #endregion
             return chatAgOs;
         }
@@ -695,16 +598,7 @@ namespace kevin.Application.Services.AI
             var userContextPrompt = await _userAIContextService.BuildUserContextPromptAsync(CurrentUser?.UserId ?? 0);
             if (!string.IsNullOrWhiteSpace(userContextPrompt)) systemPrompt += "\n" + userContextPrompt;
             systemPrompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
-            // 记忆管理协议提示词（仅在开启智能体记忆 IsMemory 时注入）
-            if (aiapp.IsMemory)
-            {
-                systemPrompt += "\n" + SystemPrompt.MemoryPromptText;
-            }
-            // 文生图协议提示词（仅在开启 IsImageGeneration 时注入，约束模型把工具返回的 markdown 图片链接原样透传）
-            if (aiapp.IsImageGeneration)
-            {
-                systemPrompt += "\n" + SystemPrompt.ImageGenerationPromptText;
-            }
+            systemPrompt = AppendCapabilityPrompts(systemPrompt, aiapp);
             // 获取压缩聊天记录提示词：追加在历史尾部（与主路径同口径），摘要每轮重算，放 system prompt 会让前缀漂移、缓存失效
             var compactionContext = string.Empty;
             if (aiapp.IsAutoGetAIMessageCompaction && aiapp.IsAIMessageCompaction)
@@ -727,89 +621,23 @@ namespace kevin.Application.Services.AI
             #region AI配置
             if (aiapp.IsAITools)
             {
-                if (chatAgOs.ChatOptions != default)
+                await MountUserToolsAsync(aiapp, chatAgOs);
+                if (referenceDepth < MaxReferenceDepth)
                 {
-                    // 🔑 能力层：工具
-                    chatAgOs.ChatOptions.Tools ??= new List<AITool>();
-                    chatAgOs.ChatOptions.Tools.AddRange(await _aIAgentToolSkillService.GetUserAIAgentToolsAsync(aiapp.Id.ToString(), (CurrentUser?.UserId ?? 0).ToString()));
-                    if (referenceDepth < MaxReferenceDepth)
-                    {
-                        if (aiapp.BindIds.Where(x => x.Contains("agent_")).Count() > 0)
-                        {
-                            referenceDepth++;
-                            var agentIds = aiapp.BindIds.Where(x => x.Contains("agent_")).Select(t => t.Replace("agent_", "")).ToList();
-                            foreach (var item in agentIds)
-                            {
-                                var appitem = await GetNoPerDetails(item.ToTryInt64());
-                                var aIAgent = await GetAppAIAgent(appitem, par, cancellationToken, referenceDepth);
-                                chatAgOs.ChatOptions.Tools.AddRange(aIAgent.AsAIFunction());
-                            }
-                        }
-                    }
+                    // 深度为 0 可获取子智能体，为 1 可获取子智能体的子智能体，以此类推，最多 MaxReferenceDepth 级
+                    await MountSubAgentToolsAsync(aiapp, par, chatAgOs, cancellationToken, referenceDepth + 1, MaxReferenceDepth);
                 }
             }
             if (aiapp.IsMcp)
             {
-                if (chatAgOs.ChatOptions != default)
-                {
-                    chatAgOs.ChatOptions.Tools ??= new List<AITool>();
-                    chatAgOs.ChatOptions.Tools.AddRange(await _aIAgentToolSkillService.GetUserAIAgentMcpToolsAsync(aiapp.Id.ToString(), (CurrentUser?.UserId ?? 0).ToString()));
-                }
+                await MountMcpToolsAsync(aiapp, chatAgOs);
             }
-            #region 知识库工具（绑定了 KmsId 就挂载，独立于 IsAITools）
             await TryMountKnowledgeSearchToolAsync(aiapp, chatAgOs);
-            #endregion
-            #region 记忆工具（仅在开启智能体记忆 IsMemory 时注入，独立于 IsAITools）
-            if (aiapp.IsMemory)
-            {
-                chatAgOs.ChatOptions.Tools ??= new List<AITool>();
-                chatAgOs.ChatOptions.Tools.AddRange(await _aIAgentToolSkillService.GetMemoryToolsAsync());
-            }
-            #endregion
-            #region 用户AI偏好工具（平台级：用户说“记住...”时写入个人中心的身份设定/用户偏好，与系统提示词注入的用户上下文配套）
-            {
-                chatAgOs.ChatOptions.Tools ??= new List<AITool>();
-                chatAgOs.ChatOptions.Tools.Add(AIFunctionFactory.Create(_userAIContextService.SaveUserAIPreferenceAsync, new AIFunctionFactoryOptions
-                {
-                    Name = "SaveUserAIPreference",
-                    Description = "仅当用户明确要求长期记住关于自己的身份或偏好（如“记住：…”“以后…”“我希望你总是…”）时调用，写入用户个人资料后所有智能体对话自动生效。type：identity=身份设定（用户是谁、职业/角色/工作背景）——长期稳定，仅在该字段为空时写入一次，已有内容时不要调用本工具，改为引导用户到个人中心修改；preference=用户偏好（回答语言/风格/格式等长期规则）——可追加新规则，调用前先对照系统提示词中已有的用户偏好，语义重复的不要重复记录。仅与当前智能体/当前项目相关的记忆请用 SaveMemory，不要用本工具。content 为精炼后的具体内容（一句话）。"
-                }));
-            }
-            #endregion
-            #region 文生图工具（仅在开启 IsImageGeneration 时注入，独立于 IsAITools）
+            await MountMemoryToolsAsync(aiapp, chatAgOs);
+            MountUserPreferenceTool(chatAgOs);
             await TryMountImageGenToolAsync(aiapp, chatAgOs);
-            #endregion
-            if (aiapp.IsSkill)
-            {
-                var skillPaths = await _aIAgentToolSkillService.GetUserAIAgentSkillsAsync(aiapp.Id.ToString(), (CurrentUser?.UserId ?? 0).ToString());
-                var skillsProvider = new AgentSkillsProviderBuilder()
-                                       .UseOptions(t =>
-                                       {
-                                           t.DisableLoadSkillApproval = true;
-                                           t.DisableReadSkillResourceApproval = true;
-                                           t.DisableRunSkillScriptApproval = true;
-                                       })
-                                       .UseFileScriptRunner(_pySubprocessScriptRunner.StaticRunAsync);
-                foreach (var skillPath in skillPaths)
-                {
-                    skillsProvider.UseFileSkill(Path.Combine(AppContext.BaseDirectory, "Skills", skillPath), new AgentFileSkillsSourceOptions
-                    {
-                        SearchDepth = 2
-                    });
-                }
-                var sk = skillsProvider.Build();
-                chatAgOs.AIContextProviders = [sk];
-            }
-            // 工具列表顺序稳定化 + 全局兜底去重：与主路径同口径，合并后按 Name 去重（保留先挂载的默认版本）再排序，
-            // MCP 工具顺序无规范保证，统一按 Name 排序保证跨轮稳定；同名工具（含子智能体叠加）只保留首个
-            if (chatAgOs.ChatOptions?.Tools is { Count: > 1 })
-            {
-                chatAgOs.ChatOptions.Tools = chatAgOs.ChatOptions.Tools
-                    .GroupBy(t => t.Name, StringComparer.Ordinal)
-                    .Select(g => g.First())
-                    .OrderBy(t => t.Name, StringComparer.Ordinal)
-                    .ToList();
-            }
+            await MountSkillsAsync(aiapp, chatAgOs);
+            DedupeAndSortTools(chatAgOs);
             #endregion
 
             return (await aIAgentService.CreateOpenAIAgent(new AISetting
@@ -828,6 +656,190 @@ namespace kevin.Application.Services.AI
                 IsKnowledgeBase = aiapp.KmsId.HasValue && aiapp.KmsId.Value > 0,
             }, chatAgOs,
           cancellationToken: cancellationToken));
+        }
+
+        /// <summary>
+        /// 追加能力相关协议提示词（记忆管理协议、文生图透传约束），对应能力未开启时不追加
+        /// </summary>
+        private static string AppendCapabilityPrompts(string systemPrompt, AIAppsDto aiapp)
+        {
+            if (aiapp.IsMemory)
+            {
+                systemPrompt += "\n" + SystemPrompt.MemoryPromptText;
+            }
+            if (aiapp.IsImageGeneration)
+            {
+                systemPrompt += "\n" + SystemPrompt.ImageGenerationPromptText;
+            }
+            return systemPrompt;
+        }
+
+        /// <summary>
+        /// 挂载智能体自身配置的工具（IsAITools 开关控制）
+        /// </summary>
+        private async Task MountUserToolsAsync(AIAppsDto aiapp, ChatClientAgentOptions chatAgOs)
+        {
+            if (chatAgOs.ChatOptions == default) return;
+            // 🔑 能力层：工具
+            chatAgOs.ChatOptions.Tools ??= new List<AITool>();
+            chatAgOs.ChatOptions.Tools.AddRange(await _aIAgentToolSkillService.GetUserAIAgentToolsAsync(aiapp.Id.ToString(), (CurrentUser?.UserId ?? 0).ToString()));
+        }
+
+        /// <summary>
+        /// 挂载绑定子智能体工具（IsAITools 开关与引用深度由调用方控制）
+        /// </summary>
+        /// <param name="childReferenceDepth">子智能体的引用深度；为 null 表示主配置路径（沿用 GetAppAIAgent 默认深度），否则传入递归深度</param>
+        private async Task MountSubAgentToolsAsync(AIAppsDto aiapp, AIChatHistorysDto par, ChatClientAgentOptions chatAgOs, CancellationToken cancellationToken, int? childReferenceDepth = null, int maxReferenceDepth = 8)
+        {
+            if (chatAgOs.ChatOptions == default) return;
+            var agentIds = (aiapp.BindIds ?? new List<string>())
+                .Where(x => !string.IsNullOrEmpty(x) && x.Contains("agent_"))
+                .Select(t => t.Replace("agent_", ""))
+                .ToList();
+            if (agentIds.Count == 0) return;
+            chatAgOs.ChatOptions.Tools ??= new List<AITool>();
+            foreach (var item in agentIds)
+            {
+                var appitem = await GetNoPerDetails(item.ToTryInt64());
+                var aIAgent = childReferenceDepth.HasValue
+                    ? await GetAppAIAgent(appitem, par, cancellationToken, childReferenceDepth.Value, maxReferenceDepth)
+                    : await GetAppAIAgent(appitem, par, cancellationToken);
+                chatAgOs.ChatOptions.Tools.AddRange(aIAgent.AsAIFunction());
+            }
+        }
+
+        /// <summary>
+        /// 挂载聊天记录压缩摘要查询工具（关闭自动压缩但开启压缩时，由模型按需调用 GetAIToolThreadPrompt）
+        /// </summary>
+        private void MountCompactionHistoryTool(AIAppsDto aiapp, ChatClientAgentOptions chatAgOs)
+        {
+            if (chatAgOs.ChatOptions == default) return;
+            if (aiapp.IsAutoGetAIMessageCompaction || !aiapp.IsAIMessageCompaction) return;
+            chatAgOs.ChatOptions.Tools ??= new List<AITool>();
+            chatAgOs.ChatOptions.Tools.Add(AIFunctionFactory.Create(_aIChatMessageStoreCompactionService.GetAIToolThreadPrompt, new AIFunctionFactoryOptions
+            {
+                Name = "GetAIToolThreadPrompt",
+                Description = "获取聊天对话历史记录，当用户询问聊天记录时调用，返回用户历史对话(压缩摘要版本)。"
+            }));
+        }
+
+        /// <summary>
+        /// 挂载 MCP 工具（IsMcp 开关控制）
+        /// </summary>
+        private async Task MountMcpToolsAsync(AIAppsDto aiapp, ChatClientAgentOptions chatAgOs, List<long>? selectedMcpIds = null)
+        {
+            if (chatAgOs.ChatOptions == default) return;
+            chatAgOs.ChatOptions.Tools ??= new List<AITool>();
+            chatAgOs.ChatOptions.Tools.AddRange(await _aIAgentToolSkillService.GetUserAIAgentMcpToolsAsync(aiapp.Id.ToString(), (CurrentUser?.UserId ?? 0).ToString(), selectedMcpIds));
+        }
+
+        /// <summary>
+        /// 挂载记忆工具（仅在开启智能体记忆 IsMemory 时，独立于 IsAITools）
+        /// </summary>
+        private async Task MountMemoryToolsAsync(AIAppsDto aiapp, ChatClientAgentOptions chatAgOs)
+        {
+            if (!aiapp.IsMemory) return;
+            chatAgOs.ChatOptions.Tools ??= new List<AITool>();
+            chatAgOs.ChatOptions.Tools.AddRange(await _aIAgentToolSkillService.GetMemoryToolsAsync());
+        }
+
+        /// <summary>
+        /// 挂载用户 AI 偏好工具（平台级：用户说“记住...”时写入个人中心的身份设定/用户偏好，与系统提示词注入的用户上下文配套）
+        /// </summary>
+        private void MountUserPreferenceTool(ChatClientAgentOptions chatAgOs)
+        {
+            chatAgOs.ChatOptions.Tools ??= new List<AITool>();
+            chatAgOs.ChatOptions.Tools.Add(AIFunctionFactory.Create(_userAIContextService.SaveUserAIPreferenceAsync, new AIFunctionFactoryOptions
+            {
+                Name = "SaveUserAIPreference",
+                Description = "仅当用户明确要求长期记住关于自己的身份或偏好（如“记住：…”“以后…”“我希望你总是…”）时调用，写入用户个人资料后所有智能体对话自动生效。type：identity=身份设定（用户是谁、职业/角色/工作背景）——长期稳定，仅在该字段为空时写入一次，已有内容时不要调用本工具，改为引导用户到个人中心修改；preference=用户偏好（回答语言/风格/格式等长期规则）——可追加新规则，调用前先对照系统提示词中已有的用户偏好，语义重复的不要重复记录。仅与当前智能体/当前项目相关的记忆请用 SaveMemory，不要用本工具。content 为精炼后的具体内容（一句话）。"
+            }));
+        }
+
+        /// <summary>
+        /// 挂载技能提供器（IsSkill 开关控制）
+        /// </summary>
+        private async Task MountSkillsAsync(AIAppsDto aiapp, ChatClientAgentOptions chatAgOs, List<long>? additionalSkillIds = null, bool excludeDefault = false)
+        {
+            if (!aiapp.IsSkill) return;
+            var skillPaths = await _aIAgentToolSkillService.GetUserAIAgentSkillsAsync(aiapp.Id.ToString(), (CurrentUser?.UserId ?? 0).ToString(), additionalSkillIds, excludeDefault);
+            var skillsProvider = new AgentSkillsProviderBuilder()
+                                     .UseOptions(t =>
+                                     {
+                                         t.DisableLoadSkillApproval = true;
+                                         t.DisableReadSkillResourceApproval = true;
+                                         t.DisableRunSkillScriptApproval = true;
+                                     })
+                                     .UseFileScriptRunner(_pySubprocessScriptRunner.StaticRunAsync);
+            foreach (var skillPath in skillPaths)
+            {
+                skillsProvider.UseFileSkill(Path.Combine(AppContext.BaseDirectory, "Skills", skillPath), new AgentFileSkillsSourceOptions
+                {
+                    SearchDepth = 2
+                });
+            }
+            var sk = skillsProvider.Build();
+            chatAgOs.AIContextProviders = [sk];
+        }
+
+        /// <summary>
+        /// 挂载官方规划/待办提供器（平台级恒挂：plan/execute 模式 + todos 待办，状态随 AgentSession 跨轮落库恢复）
+        /// </summary>
+        private static void MountPlanContextProviders(ChatClientAgentOptions chatAgOs)
+        {
+            var todoProvider = new TodoProvider(new TodoProviderOptions());
+            var modeProvider = new AgentModeProvider(new AgentModeProviderOptions
+            {
+                // 默认直接执行（与现有默认轮一致）；计划轮由应用侧 SetModeAsync 切换，用户确认后再切回 execute
+                DefaultMode = "execute",
+                // 官方默认说明要求把计划写入文件内存，本平台无文件内存工具，必须自定义模式说明
+                Instructions = "## 工作模式协议\n- plan（规划）：分析需求，用 todos_add 建立待办清单，向用户展示计划并征求确认；未获用户确认前禁止执行任何实际操作。\n- execute（执行）：任务较复杂或涉及多个步骤时，无需用户要求，先调用 todos_add 拆分为待办清单，再按清单逐项执行；每完成一项必须立即调用 todos_complete 标记（reason 写明完成原因），全部完成后输出最终结果；已有待办时先调用 get_remaining 查看进度再继续；细节不明时作出合理选择；用户调整需求时用 todos_add 追加新项。\n用户明确要求切换模式时用 mode_set，其余时候不主动切换。"
+            });
+            // 与技能提供器合并挂载：无技能时同样挂上（todo/mode 与技能开关无关，AI 技能关闭时框架层也会保留这两个提供器）
+            chatAgOs.AIContextProviders = chatAgOs.AIContextProviders == null
+                ? new List<AIContextProvider> { todoProvider, modeProvider }
+                : new List<AIContextProvider>(chatAgOs.AIContextProviders) { todoProvider, modeProvider };
+        }
+
+        /// <summary>
+        /// 应用调用方外部工具白名单与 ToolMode（OpenAI 兼容接口 tools 字段：客户端声明收敛本轮工具集）
+        /// </summary>
+        private static void ApplyExternalToolConstraints(ChatClientAgentOptions chatAgOs, AIChatHistorysDto par)
+        {
+            // 声明非空时只保留智能体已配置工具中命中声明的部分（命中即由服务端执行），未声明的工具本轮不挂载；未命中的声明直接忽略
+            if (par.ExternalTools is { Count: > 0 } && chatAgOs.ChatOptions?.Tools is { Count: > 0 } tools)
+            {
+                var declared = new HashSet<string>(par.ExternalTools.Where(t => t != default && !string.IsNullOrWhiteSpace(t.Name)).Select(t => t.Name), StringComparer.Ordinal);
+                chatAgOs.ChatOptions.Tools = tools.Where(t => declared.Contains(t.Name)).ToList();
+            }
+            if (chatAgOs.ChatOptions != default && !string.IsNullOrWhiteSpace(par.ToolMode))
+            {
+                chatAgOs.ChatOptions.ToolMode = par.ToolMode switch
+                {
+                    "none" => ChatToolMode.None,
+                    "required" => ChatToolMode.RequireAny,
+                    "function" when !string.IsNullOrWhiteSpace(par.ToolModeFunctionName) => ChatToolMode.RequireSpecific(par.ToolModeFunctionName!),
+                    _ => ChatToolMode.Auto,
+                };
+            }
+        }
+
+        /// <summary>
+        /// 工具列表顺序稳定化 + 全局兜底去重：工具来自多个挂载入口（智能体默认工具/子智能体/MCP/知识库/记忆/偏好等），
+        /// 与外部动态选择合并后可能出现同名工具，框架要求工具名唯一、重名直接抛错；
+        /// 先按 Name 去重（保留先挂载的默认版本，后到的同名工具跳过），再按 Name 排序：
+        /// 工具定义属于提示词前缀的一部分，顺序抖动会导致缓存前缀变化、命中率下降，统一排序保证跨轮稳定
+        /// </summary>
+        private static void DedupeAndSortTools(ChatClientAgentOptions chatAgOs)
+        {
+            if (chatAgOs.ChatOptions?.Tools is { Count: > 1 })
+            {
+                chatAgOs.ChatOptions.Tools = chatAgOs.ChatOptions.Tools
+                    .GroupBy(t => t.Name, StringComparer.Ordinal)
+                    .Select(g => g.First())
+                    .OrderBy(t => t.Name, StringComparer.Ordinal)
+                    .ToList();
+            }
         }
 
         /// <summary>

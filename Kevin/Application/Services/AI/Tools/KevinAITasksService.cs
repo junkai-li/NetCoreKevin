@@ -1186,74 +1186,19 @@ namespace kevin.Application.Services.AI.Tools
                     }
                     taskdata ??= new AIShareInfoDto();
                     // 解析绑定智能体：优先快照 AIAppsId，回退旧数据（快照仅有会话ID时从会话反查智能体）
-                    long appId = taskdata.AIAppsId;
-                    if (appId <= 0)
-                    {
-                        var legacyChatId = JsonHelper.GetValueByKeyTry(taskdata.ToJson(), "ai_chats_id").ToTryInt64();
-                        if (legacyChatId != default)
-                        {
-                            var legacyChat = aIChatsRp.FirstOrDefault(t => t.Id == legacyChatId, isDataPer: false, isTenant: false);
-                            appId = legacyChat?.AppId ?? 0;
-                        }
-                    }
+                    var appId = ResolveBoundAppId(taskdata);
                     var _aIAppsService = _serviceProvider?.GetService<IAIAppsService>();
                     if (appId <= 0 || _aIAppsService == null)
                     {
                         var failMsg = "任务未绑定智能体，无法执行，请编辑任务选择智能体";
                         await WriteTaskRunLogAsync(taskConfig, userIdL, taskName, taskContent, 0, "fail", failMsg, (DateTime.UtcNow - runStart).TotalSeconds);
-                        await _messageService.AddAIMessage(new Domain.Share.Dtos.Msg.MessageDto
-                        {
-                            SendUserId = userId,
-                            Title = "AI:RunTask：执行任务" + taskName,
-                            MessageContent = failMsg,
-                            SysMsgType = MessageType.AI,
-                            RecipientUserId = userId
-                        });
+                        await NotifyTaskCompletedAsync(userId, taskName, failMsg, 0);
                         return "执行定时任务失败：" + userId + taskName + "，" + failMsg;
                     }
                     var aiapp = await _aIAppsService.GetNoPerDetails(appId);
                     // 每次执行新建一个隐藏对话（不进入聊天列表），本次的问题与回复都留存到该对话供执行记录查看详情
                     var tenantId = taskdata.TenantId > 0 ? taskdata.TenantId : (taskConfig?.TenantId ?? 0);
-                    var chat = new TAIChats
-                    {
-                        Id = SnowflakeIdService.GetNextId(),
-                        IsDelete = false,
-                        CreateTime = DateTime.Now,
-                        CreateUserId = userIdL,
-                        TenantId = tenantId,
-                        UserId = userIdL,
-                        AppId = appId,
-                        Name = "[自动任务] " + taskName,
-                        IsHidden = true
-                    };
-                    aIChatsRp.Add(chat);
-                    var askRow = new TAIChatHistorys
-                    {
-                        Id = SnowflakeIdService.GetNextId(),
-                        IsDelete = false,
-                        CreateTime = DateTime.Now,
-                        CreateUserId = userIdL,
-                        TenantId = tenantId,
-                        AIChatsId = chat.Id,
-                        Content = taskContent,
-                        IsSend = true,
-                        SendStatus = AIChatHistorysSendStatusEnums.Success
-                    };
-                    var answerRow = new TAIChatHistorys
-                    {
-                        Id = SnowflakeIdService.GetNextId(),
-                        IsDelete = false,
-                        CreateTime = DateTime.Now,
-                        CreateUserId = userIdL,
-                        TenantId = tenantId,
-                        AIChatsId = chat.Id,
-                        IsSend = false,
-                        SendStatus = AIChatHistorysSendStatusEnums.Fail,
-                        FailReason = "任务执行中断"
-                    };
-                    aIChatHistorysRp.Add(askRow);
-                    aIChatHistorysRp.Add(answerRow);
-                    await aIChatHistorysRp.SaveChangesAsync();
+                    var (chat, answerRow) = await CreateHiddenTaskChatAsync(userIdL, tenantId, appId, taskName, taskContent);
                     // 更新共享上下文：工具/记忆按本次新建的隐藏对话上下文运行
                     taskdata.AIChatsId = chat.Id;
                     taskdata.AIChatHistorysId = answerRow.Id;
@@ -1262,101 +1207,23 @@ namespace kevin.Application.Services.AI.Tools
                     _aIShareInfoService.InitData(taskdata);
                     // Auto模式解析：与聊天链路（AIChatHistorysService）同语义——随机选主模型，其余全部进备选池。
                     // 失败（限流429/网络/5xx）时由 AIAgentService 自动换未用过的备选模型整轮重试，避免任务卡死在被打满的模型上；参数类错误不浪费备选
-                    List<AIFallbackModel> taskFallbackModels = new();
-                    if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var _aIModelsService = _serviceProvider?.GetService<IAIModelsService>();
-                        var allModels = _aIModelsService == null ? new System.Collections.Generic.List<AIModelsDto>() : await _aIModelsService.GetNoPerALLList(1);
-                        if (allModels.Count == 0)
-                            throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
-                        var mainIndex = Random.Shared.Next(allModels.Count);
-                        aiapp.ChatModelID = allModels[mainIndex].Id.ToString();
-                        taskFallbackModels = allModels
-                            .Where((m, i) => i != mainIndex)
-                            .Select(m => new AIFallbackModel
-                            {
-                                AIUrl = m.EndPoint,
-                                AIKeySecret = m.ModelKey,
-                                AIDefaultModel = m.ModelName,
-                                MaxAskPromptSize = m.MaxAskPromptSize,
-                                AnswerTokens = m.AnswerTokens
-                            }).ToList();
-                    }
+                    var taskFallbackModels = await ResolveTaskFallbackModelsAsync(aiapp);
                     var aIModels = _aIModelsRp.FirstOrDefault(t => t.Id == aiapp.ChatModelID.ToTryInt64(), isDataPer: false, isTenant: false);
                     var aIPrompts = _aIPromptsRp.FirstOrDefault(t => t.Id == aiapp.AIPromptID, isDataPer: false, isTenant: false).MapTo<AIPromptsDto>();
-                    string systemPrompt = SystemPrompt.SystemPromptText;
-                    // 用户 AI 上下文（个人中心的身份设定/用户偏好）：定时任务按任务归属用户注入，无请求上下文仍可读库
-                    var userContextPrompt = await _userAIContextService.BuildUserContextPromptAsync(userIdL);
-                    if (!string.IsNullOrWhiteSpace(userContextPrompt)) systemPrompt += "\n" + userContextPrompt;
-                    systemPrompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
+                    var systemPrompt = await BuildTaskSystemPromptAsync(aIPrompts, userIdL);
                     var chatAgOs = await _aIAppsService.GetAppAIAgentOptions(aiapp, aIPrompts, systemPrompt, new AIChatHistorysDto
                     {
                         AIChatsId = chat.Id,
                         Id = answerRow.Id,
                         CreateTime = DateTime.Now
                     }, userQuery: taskContent, aIChatHistorysId: answerRow.Id);
-                    string messageContent;
-                    TokenConsumptionInfo? tokens = null;
-                    switch (aIModels.AIType)
-                    {
-                        case Domain.Share.Enums.AIType.OpenAI:
-                        case Domain.Share.Enums.AIType.ZhiPuAI:
-                        case Domain.Share.Enums.AIType.AzureOpenAI:
-                        default:
-                            var sendResult = await _aIAgentService.CreateOpenAIAgentAndSendMSG(new AISetting
-                            {
-                                AIUrl = aIModels.EndPoint,
-                                AIKeySecret = aIModels.ModelKey,
-                                AIDefaultModel = aIModels.ModelName,
-                                IsStreame = false,
-                                IsHttpLog = aiapp.IsHttpLog,
-                                MaxRetries = aiapp.MaxRetries,
-                                IsAISkills = aiapp.IsSkill,
-                                IsAITools = aiapp.IsAITools,
-                                IsMcpTools = aiapp.IsMcp,
-                                IsMemory = aiapp.IsMemory,
-                                IsKnowledgeBase = aiapp.KmsId.HasValue && aiapp.KmsId.Value > 0,
-                                NetworkTimeout = aiapp.NetworkTimeout,
-                                FallbackModels = taskFallbackModels,
-                            }, chatAgOs, new ChatMessage(ChatRole.User, [new TextContent($"{taskContent} \n 必须根据相关技能，一次性完成所有步骤在返回结果")]));
-                            messageContent = sendResult.Item4 ?? "（模型未返回内容）";
-                            tokens = sendResult.Item5;
-                            break;
-                    }
+                    var (messageContent, tokens) = await SendTaskMessageAsync(aiapp, aIModels, chatAgOs, taskContent, taskFallbackModels);
                     // 回填回复记录（含token统计与耗时）与对话摘要
-                    answerRow.Content = messageContent;
-                    answerRow.SendStatus = AIChatHistorysSendStatusEnums.Success;
-                    answerRow.FailReason = null;
-                    answerRow.InputTokenCount = tokens?.InputTokenCount;
-                    answerRow.OutputTokenCount = tokens?.OutputTokenCount;
-                    answerRow.TotalTokenCount = tokens?.TotalTokenCount;
-                    answerRow.CachedInputTokenCount = tokens?.CachedInputTokenCount;
-                    answerRow.ReasoningTokenCount = tokens?.ReasoningTokenCount;
-                    answerRow.DurationSeconds = (DateTime.UtcNow - runStart).TotalSeconds;
-                    await aIChatHistorysRp.SaveChangesAsync();
-                    chat.LastMessage = CharLimits.Truncate(messageContent, CharLimits.ChatPreview, "...");
-                    await aIChatsRp.SaveChangesAsync();
-                    await _messageService.AddAIMessage(new Domain.Share.Dtos.Msg.MessageDto
-                    {
-                        SendUserId = userId,
-                        Title = "AI:RunTask：执行任务" + taskName,
-                        MessageContent = messageContent,
-                        SysMsgType = MessageType.AI,
-                        RecipientUserId = userId,
-                        // 关联本次执行的隐藏对话：从站内消息可直接定位到该次任务执行的全过程（消息存储/聊天记录）
-                        AssociatedId = chat.Id > 0 ? chat.Id.ToString() : "",
-                        AssociatedTable = chat.Id > 0 ? "TAIChats" : ""
-                    });
+                    await PersistTaskReplyAsync(chat, answerRow, messageContent, tokens, runStart);
+                    await NotifyTaskCompletedAsync(userId, taskName, messageContent, chat.Id);
                     // 执行记录：关联本次新建的隐藏对话，可在任务执行记录里点击查看 AI 对话详情
                     await WriteTaskRunLogAsync(taskConfig, userIdL, taskName, taskContent, chat.Id, "success", messageContent, (DateTime.UtcNow - runStart).TotalSeconds);
-                    if (taskConfig != null)
-                    {
-                        // 收尾记账不走变更跟踪：执行期间该行可能被并发修改（手动触发归档/暂停恢复等），
-                        // 乐观并发令牌必然过期导致 0 行异常；改为原子 UPDATE 只刷 LastRunTime，行被删时静默跳过
-                        await _aITaskConfigRp.Query(isDataPer: false, isTenant: false)
-                            .Where(t => t.Id == taskConfig.Id)
-                            .ExecuteUpdateAsync(s => s.SetProperty(c => c.LastRunTime, DateTime.Now));
-                    }
+                    await UpdateTaskLastRunTimeAsync(taskConfig);
                     return $"执行任务：{taskName}，内容：{taskContent} 执行结果：成功";
                 }
                 catch (Exception ex)
@@ -1365,6 +1232,205 @@ namespace kevin.Application.Services.AI.Tools
                     await WriteTaskRunLogAsync(taskConfig, userIdL, taskName, taskContent, 0, "fail", ex.Message, (DateTime.UtcNow - runStart).TotalSeconds);
                     return "执行定时任务失败：" + userId + taskName + ",异常信息：" + ex.Message;
                 }
+            }
+        }
+
+        /// <summary>
+        /// 解析任务绑定的智能体 Id：优先快照 AIAppsId，回退旧数据（快照仅有会话ID时从会话反查智能体）
+        /// </summary>
+        private long ResolveBoundAppId(AIShareInfoDto taskdata)
+        {
+            long appId = taskdata.AIAppsId;
+            if (appId <= 0)
+            {
+                var legacyChatId = JsonHelper.GetValueByKeyTry(taskdata.ToJson(), "ai_chats_id").ToTryInt64();
+                if (legacyChatId != default)
+                {
+                    var legacyChat = aIChatsRp.FirstOrDefault(t => t.Id == legacyChatId, isDataPer: false, isTenant: false);
+                    appId = legacyChat?.AppId ?? 0;
+                }
+            }
+            return appId;
+        }
+
+        /// <summary>
+        /// 新建本次执行的隐藏对话与提问/回复记录（不进入聊天列表，供执行记录查看详情）
+        /// </summary>
+        private async Task<(TAIChats Chat, TAIChatHistorys AnswerRow)> CreateHiddenTaskChatAsync(long userIdL, int tenantId, long appId, string taskName, string taskContent)
+        {
+            var chat = new TAIChats
+            {
+                Id = SnowflakeIdService.GetNextId(),
+                IsDelete = false,
+                CreateTime = DateTime.Now,
+                CreateUserId = userIdL,
+                TenantId = tenantId,
+                UserId = userIdL,
+                AppId = appId,
+                Name = "[自动任务] " + taskName,
+                IsHidden = true
+            };
+            aIChatsRp.Add(chat);
+            var askRow = new TAIChatHistorys
+            {
+                Id = SnowflakeIdService.GetNextId(),
+                IsDelete = false,
+                CreateTime = DateTime.Now,
+                CreateUserId = userIdL,
+                TenantId = tenantId,
+                AIChatsId = chat.Id,
+                Content = taskContent,
+                IsSend = true,
+                SendStatus = AIChatHistorysSendStatusEnums.Success
+            };
+            var answerRow = new TAIChatHistorys
+            {
+                Id = SnowflakeIdService.GetNextId(),
+                IsDelete = false,
+                CreateTime = DateTime.Now,
+                CreateUserId = userIdL,
+                TenantId = tenantId,
+                AIChatsId = chat.Id,
+                IsSend = false,
+                SendStatus = AIChatHistorysSendStatusEnums.Fail,
+                FailReason = "任务执行中断"
+            };
+            aIChatHistorysRp.Add(askRow);
+            aIChatHistorysRp.Add(answerRow);
+            await aIChatHistorysRp.SaveChangesAsync();
+            return (chat, answerRow);
+        }
+
+        /// <summary>
+        /// Auto 模式解析主模型并构造备选模型池；非 auto 时返回空备选池
+        /// </summary>
+        private async Task<List<AIFallbackModel>> ResolveTaskFallbackModelsAsync(AIAppsDto aiapp)
+        {
+            List<AIFallbackModel> taskFallbackModels = new();
+            if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
+            {
+                var _aIModelsService = _serviceProvider?.GetService<IAIModelsService>();
+                var allModels = _aIModelsService == null ? new System.Collections.Generic.List<AIModelsDto>() : await _aIModelsService.GetNoPerALLList(1);
+                if (allModels.Count == 0)
+                    throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
+                var mainIndex = Random.Shared.Next(allModels.Count);
+                aiapp.ChatModelID = allModels[mainIndex].Id.ToString();
+                taskFallbackModels = allModels
+                    .Where((m, i) => i != mainIndex)
+                    .Select(m => new AIFallbackModel
+                    {
+                        AIUrl = m.EndPoint,
+                        AIKeySecret = m.ModelKey,
+                        AIDefaultModel = m.ModelName,
+                        MaxAskPromptSize = m.MaxAskPromptSize,
+                        AnswerTokens = m.AnswerTokens
+                    }).ToList();
+            }
+            return taskFallbackModels;
+        }
+
+        /// <summary>
+        /// 拼装定时任务的系统提示词：基础提示词 + 用户 AI 上下文（身份设定/用户偏好）+ 智能体提示词
+        /// </summary>
+        private async Task<string> BuildTaskSystemPromptAsync(AIPromptsDto aIPrompts, long userIdL)
+        {
+            string systemPrompt = SystemPrompt.SystemPromptText;
+            // 用户 AI 上下文（个人中心的身份设定/用户偏好）：定时任务按任务归属用户注入，无请求上下文仍可读库
+            var userContextPrompt = await _userAIContextService.BuildUserContextPromptAsync(userIdL);
+            if (!string.IsNullOrWhiteSpace(userContextPrompt)) systemPrompt += "\n" + userContextPrompt;
+            systemPrompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
+            return systemPrompt;
+        }
+
+        /// <summary>
+        /// 调用模型执行任务并返回回复内容与 Token 统计
+        /// </summary>
+        private async Task<(string MessageContent, TokenConsumptionInfo? Tokens)> SendTaskMessageAsync(AIAppsDto aiapp, TAIModels aIModels, ChatClientAgentOptions chatAgOs, string taskContent, List<AIFallbackModel> taskFallbackModels)
+        {
+            string messageContent;
+            TokenConsumptionInfo? tokens = null;
+            switch (aIModels.AIType)
+            {
+                case Domain.Share.Enums.AIType.OpenAI:
+                case Domain.Share.Enums.AIType.ZhiPuAI:
+                case Domain.Share.Enums.AIType.AzureOpenAI:
+                default:
+                    var sendResult = await _aIAgentService.CreateOpenAIAgentAndSendMSG(new AISetting
+                    {
+                        AIUrl = aIModels.EndPoint,
+                        AIKeySecret = aIModels.ModelKey,
+                        AIDefaultModel = aIModels.ModelName,
+                        IsStreame = false,
+                        IsHttpLog = aiapp.IsHttpLog,
+                        MaxRetries = aiapp.MaxRetries,
+                        IsAISkills = aiapp.IsSkill,
+                        IsAITools = aiapp.IsAITools,
+                        IsMcpTools = aiapp.IsMcp,
+                        IsMemory = aiapp.IsMemory,
+                        IsKnowledgeBase = aiapp.KmsId.HasValue && aiapp.KmsId.Value > 0,
+                        NetworkTimeout = aiapp.NetworkTimeout,
+                        FallbackModels = taskFallbackModels,
+                    }, chatAgOs, new ChatMessage(ChatRole.User, [new TextContent($"{taskContent} \n 必须根据相关技能，一次性完成所有步骤在返回结果")]));
+                    messageContent = sendResult.Item4 ?? "（模型未返回内容）";
+                    tokens = sendResult.Item5;
+                    break;
+            }
+            return (messageContent, tokens);
+        }
+
+        /// <summary>
+        /// 回填回复记录（含token统计与耗时）与对话摘要
+        /// </summary>
+        private async Task PersistTaskReplyAsync(TAIChats chat, TAIChatHistorys answerRow, string messageContent, TokenConsumptionInfo? tokens, DateTime runStart)
+        {
+            answerRow.Content = messageContent;
+            answerRow.SendStatus = AIChatHistorysSendStatusEnums.Success;
+            answerRow.FailReason = null;
+            answerRow.InputTokenCount = tokens?.InputTokenCount;
+            answerRow.OutputTokenCount = tokens?.OutputTokenCount;
+            answerRow.TotalTokenCount = tokens?.TotalTokenCount;
+            answerRow.CachedInputTokenCount = tokens?.CachedInputTokenCount;
+            answerRow.ReasoningTokenCount = tokens?.ReasoningTokenCount;
+            answerRow.DurationSeconds = (DateTime.UtcNow - runStart).TotalSeconds;
+            await aIChatHistorysRp.SaveChangesAsync();
+            chat.LastMessage = CharLimits.Truncate(messageContent, CharLimits.ChatPreview, "...");
+            await aIChatsRp.SaveChangesAsync();
+        }
+
+        /// <summary>
+        /// 发送任务执行结果站内消息（有关联隐藏对话时一并带上，便于从消息直接定位到执行过程）
+        /// </summary>
+        private async Task NotifyTaskCompletedAsync(string userId, string taskName, string messageContent, long chatId)
+        {
+            var message = new Domain.Share.Dtos.Msg.MessageDto
+            {
+                SendUserId = userId,
+                Title = "AI:RunTask：执行任务" + taskName,
+                MessageContent = messageContent,
+                SysMsgType = MessageType.AI,
+                RecipientUserId = userId
+            };
+            if (chatId > 0)
+            {
+                // 关联本次执行的隐藏对话：从站内消息可直接定位到该次任务执行的全过程（消息存储/聊天记录）
+                message.AssociatedId = chatId.ToString();
+                message.AssociatedTable = "TAIChats";
+            }
+            await _messageService.AddAIMessage(message);
+        }
+
+        /// <summary>
+        /// 收尾记账：原子 UPDATE 只刷 LastRunTime（不跑变更跟踪，避免并发修改导致乐观并发令牌过期）
+        /// </summary>
+        private async Task UpdateTaskLastRunTimeAsync(TAITaskConfig? taskConfig)
+        {
+            if (taskConfig != null)
+            {
+                // 收尾记账不走变更跟踪：执行期间该行可能被并发修改（手动触发归档/暂停恢复等），
+                // 乐观并发令牌必然过期导致 0 行异常；改为原子 UPDATE 只刷 LastRunTime，行被删时静默跳过
+                await _aITaskConfigRp.Query(isDataPer: false, isTenant: false)
+                    .Where(t => t.Id == taskConfig.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(c => c.LastRunTime, DateTime.Now));
             }
         }
 
