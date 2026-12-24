@@ -1951,6 +1951,27 @@
             全部合法记忆类型（小写）
             </summary>
         </member>
+        <member name="F:kevin.Domain.Share.Enums.MemoryTypes.RuleTypes">
+            <summary>
+            规则型记忆类型：命中后可直接遵守（偏好、决策、技能经验）
+            </summary>
+        </member>
+        <member name="F:kevin.Domain.Share.Enums.MemoryTypes.ObservationTypes">
+            <summary>
+            观察型记忆类型：描述的是记录当时的情况（事实、任务、踩坑、其他），
+            命中后仅作历史线索，涉及现状必须现场验证
+            </summary>
+        </member>
+        <member name="M:kevin.Domain.Share.Enums.MemoryTypes.IsRuleType(System.String)">
+            <summary>
+            是否为规则型记忆（preference/decision/skill）：可直接遵守
+            </summary>
+        </member>
+        <member name="M:kevin.Domain.Share.Enums.MemoryTypes.IsObservationType(System.String)">
+            <summary>
+            是否为观察型记忆（fact/task/pitfall/other）：仅作历史线索，涉及现状须验证
+            </summary>
+        </member>
         <member name="M:kevin.Domain.Share.Enums.MemoryTypes.IsValid(System.String)">
             <summary>
             校验记忆类型是否合法（不区分大小写）

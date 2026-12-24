@@ -39,6 +39,41 @@ namespace kevin.Domain.Share.Enums
         };
 
         /// <summary>
+        /// 规则型记忆类型：命中后可直接遵守（偏好、决策、技能经验）
+        /// </summary>
+        public static readonly string[] RuleTypes = new[]
+        {
+            Preference, Decision, Skill
+        };
+
+        /// <summary>
+        /// 观察型记忆类型：描述的是记录当时的情况（事实、任务、踩坑、其他），
+        /// 命中后仅作历史线索，涉及现状必须现场验证
+        /// </summary>
+        public static readonly string[] ObservationTypes = new[]
+        {
+            Fact, Task, Pitfall, Other
+        };
+
+        /// <summary>
+        /// 是否为规则型记忆（preference/decision/skill）：可直接遵守
+        /// </summary>
+        public static bool IsRuleType(string? memoryType)
+        {
+            if (string.IsNullOrWhiteSpace(memoryType)) return false;
+            return RuleTypes.Contains(memoryType.Trim().ToLowerInvariant());
+        }
+
+        /// <summary>
+        /// 是否为观察型记忆（fact/task/pitfall/other）：仅作历史线索，涉及现状须验证
+        /// </summary>
+        public static bool IsObservationType(string? memoryType)
+        {
+            if (string.IsNullOrWhiteSpace(memoryType)) return true;
+            return ObservationTypes.Contains(memoryType.Trim().ToLowerInvariant());
+        }
+
+        /// <summary>
         /// 校验记忆类型是否合法（不区分大小写）
         /// </summary>
         /// <param name="memoryType">待校验的记忆类型字符串</param>

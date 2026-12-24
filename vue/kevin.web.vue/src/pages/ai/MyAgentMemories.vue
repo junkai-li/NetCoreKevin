@@ -71,6 +71,18 @@
               <template v-else-if="column.key === 'memoryType'">
                 <a-tag :color="memoryTypeColor(record.memoryType)">{{ memoryTypeText(record.memoryType) }}</a-tag>
               </template>
+              <template v-else-if="column.key === 'verifyStatus'">
+                <template v-if="record.isResolved">
+                  <a-tag color="default">已解决/失效</a-tag>
+                </template>
+                <template v-else-if="isObservationType(record.memoryType)">
+                  <a-tag :color="record.lastVerifiedTime ? 'green' : 'orange'">
+                    {{ record.lastVerifiedTime ? '已确认' : '未验证' }}
+                  </a-tag>
+                  <div v-if="record.lastVerifiedTime" class="expire-time">{{ formatTime(record.lastVerifiedTime) }}</div>
+                </template>
+                <span v-else class="rule-type-tip">规则型</span>
+              </template>
               <template v-else-if="column.key === 'importance'">
                 <a-tag :color="importanceColor(record.importance)">{{ record.importance }}</a-tag>
               </template>
@@ -90,6 +102,11 @@
               <template v-else-if="column.key === 'action'">
                 <a-space>
                   <a @click="openEditModal(record)">编辑</a>
+                  <template v-if="isObservationType(record.memoryType)">
+                    <a v-if="!record.isResolved" @click="confirmMemoryValid(record)">确认有效</a>
+                    <a v-if="!record.isResolved" @click="confirmResolve(record)">标记已解决</a>
+                    <a v-else @click="confirmRecover(record)">恢复有效</a>
+                  </template>
                   <a class="danger-link" @click="confirmDelete(record)">删除</a>
                 </a-space>
               </template>
@@ -153,6 +170,7 @@ import {
   getMemoryPageData,
   addEditMemory,
   deleteMemory,
+  setMemoryResolved,
   getMemoryCountsByAIApps
 } from '@/api/ai/aiagentmemories';
 
@@ -181,14 +199,15 @@ const memoryTypeMap = {
 };
 
 const columns = [
-  { title: '内容', key: 'content', ellipsis: true },
-  { title: '类型', key: 'memoryType', width: 110 },
-  { title: '重要程度', key: 'importance', width: 100 },
+  { title: '内容', key: 'content', dataIndex: 'content', ellipsis: true },
+  { title: '类型', key: 'memoryType', dataIndex: 'memoryType', width: 110 },
+  { title: '确认状态', key: 'verifyStatus', width: 120 },
+  { title: '重要程度', key: 'importance', dataIndex: 'importance', width: 100 },
   { title: '期限', key: 'memoryTerm', width: 150 },
-  { title: '关键词', key: 'keywords', ellipsis: true },
-  { title: '命中次数', key: 'hitCount', width: 100 },
-  { title: '创建时间', key: 'createTime', width: 170 },
-  { title: '操作', key: 'action', width: 120 }
+  { title: '关键词', key: 'keywords', dataIndex: 'keywords', ellipsis: true },
+  { title: '命中次数', key: 'hitCount', dataIndex: 'hitCount', width: 100 },
+  { title: '创建时间', key: 'createTime', dataIndex: 'createTime', width: 170 },
+  { title: '操作', key: 'action', width: 230 }
 ];
 
 const agentMemoryList = ref([]);
@@ -216,6 +235,10 @@ const editForm = reactive({
 
 const memoryTypeText = (type) => memoryTypeMap[type]?.text || type || '其他';
 const memoryTypeColor = (type) => memoryTypeMap[type]?.color || 'default';
+
+// 观察型记忆（fact/task/pitfall/other）仅作历史线索，支持标记已解决/失效；规则型（preference/decision/skill）不提供该操作
+const OBSERVATION_TYPES = ['fact', 'task', 'pitfall', 'other'];
+const isObservationType = (type) => !type || OBSERVATION_TYPES.includes(type);
 
 const importanceColor = (importance) => {
   if (importance >= 8) return 'red';
@@ -371,6 +394,54 @@ const confirmDelete = (record) => {
   });
 };
 
+// 确认有效 / 恢复有效 / 标记已解决：均为管理端显式确认动作，会刷新最近确认时间；
+// 仅编辑文字不算核实，不会刷新确认状态
+const confirmMemoryValid = (record) => {
+  Modal.confirm({
+    title: '确认有效',
+    content: '确认后刷新最近确认时间并标记为已确认。确定该记忆描述的结论/问题当前仍然成立吗？',
+    okText: '确认有效',
+    cancelText: '取消',
+    onOk: () => handleToggleResolved(record, false)
+  });
+};
+
+const confirmRecover = (record) => {
+  Modal.confirm({
+    title: '恢复有效',
+    content: '恢复后该记忆重新参与自动召回，并刷新最近确认时间。确定恢复有效吗？',
+    okText: '恢复有效',
+    cancelText: '取消',
+    onOk: () => handleToggleResolved(record, false)
+  });
+};
+
+const confirmResolve = (record) => {
+  Modal.confirm({
+    title: '标记已解决/失效',
+    content: '标记后该记忆不再参与自动召回（SearchMemory 仍可查到并标注为历史记录）。确定问题已解决或该记忆已失效吗？',
+    okText: '标记已解决',
+    okType: 'danger',
+    cancelText: '取消',
+    onOk: () => handleToggleResolved(record, true)
+  });
+};
+
+const handleToggleResolved = async (record, isResolved) => {
+  try {
+    const response = await setMemoryResolved(record.id, isResolved);
+    if (response && response.code === 200) {
+      message.success(isResolved ? '已标记为已解决/失效' : '已确认有效');
+      await loadMemoryData();
+    } else {
+      message.error(response?.msg || '操作失败');
+    }
+  } catch (error) {
+    console.error('更新记忆确认状态失败:', error);
+    message.error('更新记忆确认状态失败: ' + (error.message || '未知错误'));
+  }
+};
+
 const handleDelete = async (record) => {
   try {
     const response = await deleteMemory(record.id);
@@ -512,6 +583,11 @@ onMounted(async () => {
   color: #999;
   line-height: 14px;
   white-space: nowrap;
+}
+
+.rule-type-tip {
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.45);
 }
 
 .danger-link {

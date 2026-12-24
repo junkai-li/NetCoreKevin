@@ -351,6 +351,11 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnName("is_delete")
                         .HasComment("是否删除");
 
+                    b.Property<ulong>("IsResolved")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_resolved")
+                        .HasComment("是否已确认失效/已解决");
+
                     b.Property<string>("Keywords")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -362,6 +367,11 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnType("datetime(6)")
                         .HasColumnName("last_hit_time")
                         .HasComment("最近一次自动召回时间");
+
+                    b.Property<DateTime?>("LastVerifiedTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("last_verified_time")
+                        .HasComment("最近验证时间");
 
                     b.Property<string>("MemoryType")
                         .IsRequired()

@@ -35,6 +35,12 @@ namespace kevin.Domain.Interfaces.IServices.AI
         Task UpsertMemoryVectorAsync(TAIAgentMemory memory);
 
         /// <summary>
+        /// 仅更新记忆向量 payload 中的确认状态字段（isResolved/lastVerifiedTime），不重算 embedding
+        /// </summary>
+        /// <param name="memory">已完成数据库持久化的记忆实体</param>
+        Task UpdateMemoryMetadataAsync(TAIAgentMemory memory);
+
+        /// <summary>
         /// 语义搜索记忆（Qdrant 向量检索 + 可选 Rerank 重排）
         /// </summary>
         /// <param name="keyword">搜索关键词</param>

@@ -72,6 +72,21 @@ namespace Kevin.Web.Basics.AI
         }
 
         /// <summary>
+        /// 标记记忆为「已确认失效/已解决」或恢复有效（已解决的记忆不再参与自动召回，SearchMemory 仍可查到并标注为历史记录）
+        /// </summary>
+        /// <param name="Id"></param>
+        /// <param name="IsResolved"></param>
+        /// <returns></returns>
+        [HttpPost("SetResolved")]
+        [ActionDescription("标记记忆已解决/恢复有效")]
+        [HttpLog("智能体记忆管理", "标记记忆已解决/恢复有效")]
+        public async Task<bool> SetResolved([FromQuery][Required] long Id, [FromQuery] bool IsResolved)
+        {
+            var result = await _service.SetMemoryResolved(Id, IsResolved);
+            return result;
+        }
+
+        /// <summary>
         /// 按智能体分组统计当前用户的有效记忆数（左栏记忆数徽标）
         /// </summary>
         /// <returns></returns>

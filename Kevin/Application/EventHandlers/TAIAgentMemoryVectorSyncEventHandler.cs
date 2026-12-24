@@ -73,4 +73,36 @@ namespace kevin.Application.EventHandlers
             }
         }
     }
+
+    /// <summary>
+    /// 智能体记忆确认状态变更事件处理器：仅更新 Qdrant 向量 payload 中的确认状态字段（失败静默降级）。
+    /// </summary>
+    public class TAIAgentMemoryMetadataChangedEventHandler : INotificationHandler<TAIAgentMemoryMetadataChangedEvent>
+    {
+        private readonly IServiceScopeFactory _scopeFactory;
+
+        public TAIAgentMemoryMetadataChangedEventHandler(IServiceScopeFactory scopeFactory)
+        {
+            _scopeFactory = scopeFactory;
+        }
+
+        public async Task Handle(TAIAgentMemoryMetadataChangedEvent notification, CancellationToken cancellationToken)
+        {
+            var memory = notification.Value;
+            try
+            {
+                using var scope = _scopeFactory.CreateScope();
+                var qdrant = scope.ServiceProvider.GetService<IAIQdrantAgentMemoryService>();
+                if (qdrant?.IsAvailable != true)
+                {
+                    return;
+                }
+                await qdrant.UpdateMemoryMetadataAsync(memory);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.logger.Warn($"[AIAgentMemory] Qdrant 元数据同步失败（记忆Id：{memory.Id}），已降级到数据库模式: {ex.Message}");
+            }
+        }
+    }
 }

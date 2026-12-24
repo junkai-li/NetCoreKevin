@@ -12,6 +12,7 @@ using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Linq.Expressions;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace kevin.Application.Services.AI
 {
@@ -55,6 +56,12 @@ namespace kevin.Application.Services.AI
         /// 自动召回：Qdrant 相似度阈值（高于工具搜索的 0.4，宁可不召回也不注入无关记忆）
         /// </summary>
         private const float AutoRecallMinScore = 0.55f;
+
+        /// <summary>
+        /// 自动召回：Qdrant 候选池条数（先多取候选，剔除已解决/已失效后用数据库元信息过滤再取 TopN，
+        /// 避免 TopN 正好被失效记忆占满导致漏召回）
+        /// </summary>
+        private const int AutoRecallCandidateN = 6;
 
         /// <summary>
         /// 自动召回：去掉空白/标点后的有效字符数低于该值（“嗯”“好”“ok”）不检索，避免无意义开销。
@@ -245,6 +252,18 @@ namespace kevin.Application.Services.AI
                 }
             }
 
+            // 瞬时状态拦截（对所有记忆类型生效，preference 与已设 expireTime 的短期记忆除外）：
+            // 把“某接口当前 500/报错”这类会瞬变的现象写成长期结论，即使后来已修复也会被反复当成当前问题。
+            // 长期记忆只允许写可复用经验（根因/正确做法/适用边界）；确实要记录会变化的现状时，
+            // 必须传 expireTime 成为到期自动清理的短期记忆。限定所有类型是为防止换个 memoryType 绕过。
+            if (normalizedType != MemoryTypes.Preference
+                && parsedExpireTime == null
+                && LooksLikeTransientState(content)
+                && (!ContainsReusableLesson(content) || (LooksLikeResolvedNarration(content) && !ContainsRootCauseLesson(content))))
+            {
+                return "❌ 保存记忆失败：内容像是在记录瞬时状态（如接口报错/返回 500）或“已修复”的记录，可能已变化，不能写成长期记忆。请按「根因 → 正确做法 → 适用边界」改写为可复用经验再保存；若确实要记录一段时间内有效的现状，请传 expireTime 设为短期记忆。";
+            }
+
             // 去重检查：用 keywords 查询同用户/租户/智能体下已有记忆，若 content 高度相似则拒绝
             var words = keywords
                 .Split(new[] { ',', '，', '|', '、', ' ', '　' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -258,7 +277,7 @@ namespace kevin.Application.Services.AI
                 var aiAppsId = AIShareInfoService.GetData().AIAppsId;
                 var keyPredicate = BuildKeywordPredicate(words);
                 var existing = await AIAgentMemoryRp.Query(isDataPer: false, isTenant: false)
-                    .Where(t => t.IsDelete == false && t.UserId == userId && t.TenantId == tenantId && t.AIAppsId == aiAppsId && (t.ExpireTime == null || t.ExpireTime > now))
+                    .Where(t => t.IsDelete == false && t.IsResolved == false && t.UserId == userId && t.TenantId == tenantId && t.AIAppsId == aiAppsId && (t.ExpireTime == null || t.ExpireTime > now))
                     .Where(keyPredicate)
                     .OrderByDescending(t => t.Importance)
                     .ThenByDescending(t => t.HitCount)
@@ -321,6 +340,82 @@ namespace kevin.Application.Services.AI
             var prefixLen = Math.Min(30, Math.Min(e.Length, i.Length));
             if (prefixLen >= 10 && string.Equals(e.Substring(0, prefixLen), i.Substring(0, prefixLen), StringComparison.OrdinalIgnoreCase)) return true;
             return false;
+        }
+
+        /// <summary>
+        /// 瞬时状态关键词：描述“此刻有问题”的表述（可能很快被修复，不能写成长期结论）
+        /// </summary>
+        private static readonly string[] TransientStateKeywords =
+        {
+            "报错", "错误", "异常", "失败", "超时", "无法访问", "打不开", "连不上", "连接失败",
+            "不可用", "宕机", "挂了", "崩溃"
+        };
+
+        /// <summary>
+        /// HTTP 状态码模式（4xx/5xx，前后不能紧邻数字，避免把“1500 字”误判成 500）
+        /// </summary>
+        private static readonly Regex HttpErrorCodeRegex = new(@"(?<!\d)[45]\d{2}(?!\d)", RegexOptions.Compiled);
+
+        /// <summary>
+        /// 可复用经验标记：出现根因/解法/适用边界等表述，说明已沉淀为经验而非单纯记录报错状态
+        /// </summary>
+        private static readonly string[] ReusableLessonKeywords =
+        {
+            "根因", "原因", "因为", "导致", "由于", "正确做法", "解决", "修复", "避免",
+            "适用边界", "适用条件", "条件", "改用", "替代", "注意", "建议", "排查", "规避", "预防", "做法", "方案"
+        };
+
+        /// <summary>
+        /// 根因/边界类标记：用于区分“带根因的已修复教训”和单纯的“已修复”结果记录
+        /// </summary>
+        private static readonly string[] RootCauseLessonKeywords =
+        {
+            "根因", "原因", "因为", "导致", "由于", "正确做法", "适用边界", "适用条件", "避免", "改用", "替代"
+        };
+
+        /// <summary>
+        /// “已修复/已解决”类结果叙述：不带动因与做法时不应作为长期记忆
+        /// </summary>
+        private static readonly string[] ResolvedNarrationKeywords =
+        {
+            "已修复", "已解决", "已恢复", "修好了", "搞定了"
+        };
+
+        /// <summary>
+        /// 判断内容是否像在描述当前的瞬时状态（如“XX 接口访问返回 500”）
+        /// </summary>
+        private static bool LooksLikeTransientState(string content)
+        {
+            if (string.IsNullOrWhiteSpace(content)) return false;
+            return HttpErrorCodeRegex.IsMatch(content)
+                || TransientStateKeywords.Any(k => content.Contains(k, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// 判断内容是否包含可复用经验要素（根因/正确做法/适用边界等）
+        /// </summary>
+        private static bool ContainsReusableLesson(string content)
+        {
+            if (string.IsNullOrWhiteSpace(content)) return false;
+            return ReusableLessonKeywords.Any(k => content.Contains(k, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// 是否为“已修复/已解决”的结果叙述（不带动因与做法时不应作为长期记忆）
+        /// </summary>
+        private static bool LooksLikeResolvedNarration(string content)
+        {
+            if (string.IsNullOrWhiteSpace(content)) return false;
+            return ResolvedNarrationKeywords.Any(k => content.Contains(k, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// 判断内容是否包含根因/适用边界等可复用要素（不含“修复/注意”等泛词）
+        /// </summary>
+        private static bool ContainsRootCauseLesson(string content)
+        {
+            if (string.IsNullOrWhiteSpace(content)) return false;
+            return RootCauseLessonKeywords.Any(k => content.Contains(k, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -413,12 +508,13 @@ namespace kevin.Application.Services.AI
                 for (int i = 0; i < fallback.Count; i++)
                 {
                     var m = fallback[i];
-                    sbFallback.AppendLine($"{i + 1}. [Id:{m.Id}] [类型:{m.MemoryType}] [重要度:{m.Importance}] {m.Content}");
+                    sbFallback.AppendLine($"{i + 1}. [Id:{m.Id}] [类型:{m.MemoryType}] [重要度:{m.Importance}]{BuildMemoryFlags(m)} {m.Content}");
                     if (!string.IsNullOrWhiteSpace(m.Keywords))
                     {
                         sbFallback.AppendLine($"   关键词: {m.Keywords}");
                     }
                 }
+                sbFallback.AppendLine("观察型记忆（fact/task/pitfall/other）仅作历史线索，涉及接口/服务/配置现状须先核实；标有 [已确认失效/已解决] 的仅为历史记录，不得当作当前状态。");
                 return sbFallback.ToString();
             }
             var sb = new System.Text.StringBuilder();
@@ -426,13 +522,13 @@ namespace kevin.Application.Services.AI
             for (int i = 0; i < list.Count; i++)
             {
                 var m = list[i];
-                sb.AppendLine($"{i + 1}. [Id:{m.Id}] [类型:{m.MemoryType}] [重要度:{m.Importance}] {m.Content}");
+                sb.AppendLine($"{i + 1}. [Id:{m.Id}] [类型:{m.MemoryType}] [重要度:{m.Importance}]{BuildMemoryFlags(m)} {m.Content}");
                 if (!string.IsNullOrWhiteSpace(m.Keywords))
                 {
                     sb.AppendLine($"   关键词：{m.Keywords}");
                 }
             }
-            sb.AppendLine("如需更新或删除某条记忆，请使用对应的 Id。");
+            sb.AppendLine("观察型记忆（fact/task/pitfall/other）仅作历史线索，涉及接口/服务/配置现状须先核实；标有 [已确认失效/已解决] 的仅为历史记录，不得当作当前状态。如需更新或删除某条记忆，请使用对应的 Id。");
             return sb.ToString();
         }
 
@@ -458,7 +554,7 @@ namespace kevin.Application.Services.AI
             List<AIQdrantMemoryHit> hits;
             try
             {
-                hits = await QdrantVectorService.SearchMemoryVectorHitsAsync(q, share.UserId, share.TenantId, share.AIAppsId, AutoRecallTopN, AutoRecallMinScore);
+                hits = await QdrantVectorService.SearchMemoryVectorHitsAsync(q, share.UserId, share.TenantId, share.AIAppsId, AutoRecallCandidateN, AutoRecallMinScore);
             }
             catch (Exception ex)
             {
@@ -467,18 +563,33 @@ namespace kevin.Application.Services.AI
             }
             if (hits.Count == 0) return "";
 
-            var hitCounts = await TouchHitsAsync(hits.Select(t => t.Id).ToList());
+            // 以数据库元信息为准：已确认失效/已解决的不再自动召回（SearchMemory 仍可查到并标注为历史记录）；
+            // 未验证不按天数剔除——写入侧已强制瞬时状态必须带 expireTime，长期保留的观察型记忆本身是可复用经验，
+            // 只做「观察型·仅作线索 / 未验证·记录于 日期」标注，由模型在应用时核实
+            var metas = await LoadRecallMetasAsync(hits.Select(t => t.Id).ToList());
+            var selected = new List<(AIQdrantMemoryHit Hit, RecallMeta Meta)>();
+            foreach (var h in hits)
+            {
+                if (!metas.TryGetValue(h.Id, out var meta) || meta.IsResolved) continue;
+                selected.Add((h, meta));
+                if (selected.Count >= AutoRecallTopN) break;
+            }
+            if (selected.Count == 0) return "";
+
+            var hitCounts = await TouchHitsAsync(selected.Select(t => t.Hit.Id).ToList());
 
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("## 自动召回的用户记忆");
-            sb.AppendLine("以下记忆由系统按当前提问自动召回，可能不完全相关：");
-            for (int i = 0; i < hits.Count; i++)
+            sb.AppendLine("以下记忆由系统按当前提问自动召回，可能不完全相关。标有 [观察型·仅作线索] 的记忆只代表被记录当时或最近确认的情况，不代表此刻现状；标有 [已确认失效/已解决] 的仅为历史记录：");
+            for (int i = 0; i < selected.Count; i++)
             {
-                var h = hits[i];
-                var hitInfo = hitCounts.TryGetValue(h.Id, out var count) ? $" [已命中:{count}]" : "";
-                sb.AppendLine($"{i + 1}. [Id:{h.Id}] [类型:{h.MemoryType}] [重要度:{h.Importance}]{hitInfo} {CharLimits.Truncate(h.Content, CharLimits.AutoRecallContent, "...")}");
+                var h = selected[i].Hit;
+                var meta = selected[i].Meta;
+                var hitInfo = hitCounts.TryGetValue(h.Id, out var count) ? $" [曾被召回:{count}次]" : "";
+                var flags = BuildRecallFlags(meta);
+                sb.AppendLine($"{i + 1}. [Id:{h.Id}] [类型:{meta.MemoryType}] [重要度:{meta.Importance}]{flags}{hitInfo} {CharLimits.Truncate(h.Content, CharLimits.AutoRecallContent, "...")}");
             }
-            sb.AppendLine("使用规则：与本次任务相关的记忆必须遵守；与当前代码、配置、工具结果或用户当前指令冲突时以当前事实为准，并立即用 UpdateMemory 更正或 DeleteMemory 删除；不相关则忽略。不要向用户提及自动召回过程。");
+            sb.AppendLine("使用规则：规则型记忆（preference/decision/skill）与本次任务相关时必须遵守；观察型记忆（fact/task/pitfall/other）只是历史线索，不代表当前状态——涉及接口、服务、配置、环境或代码现状时必须先用工具或向用户核实，核实前只能以“历史上/曾经”表述，禁止直接断言现状（例如旧记忆说某接口 500 就断言现在仍然 500）；核实后发现已修复或已变化，立即用 UpdateMemory 改写为当前结论（传 verified=true 刷新最近确认）或 DeleteMemory 删除。任何记忆与当前代码、配置、工具结果或用户当前指令冲突时以当前事实为准，并立即更正或删除；不相关则忽略。不要向用户提及自动召回过程。");
             return sb.ToString();
         }
 
@@ -589,9 +700,98 @@ namespace kevin.Application.Services.AI
         }
 
         /// <summary>
-        /// 更新记忆
+        /// 自动召回回读的记忆元信息（类型/重要度/验证状态以数据库为准，向量 payload 只作检索）
         /// </summary>
-        public async Task<string> UpdateMemoryAsync(long id, string content, string keywords = "", int importance = -1)
+        private sealed class RecallMeta
+        {
+            public long Id { get; set; }
+            public string MemoryType { get; set; } = "";
+            public int Importance { get; set; }
+            public DateTime CreateTime { get; set; }
+            public DateTime? LastVerifiedTime { get; set; }
+            public bool IsResolved { get; set; }
+        }
+
+        /// <summary>
+        /// 按命中 Id 回读数据库元信息（归属三维与自动召回一致，失败只记日志）
+        /// </summary>
+        private async Task<Dictionary<long, RecallMeta>> LoadRecallMetasAsync(List<long> ids)
+        {
+            var result = new Dictionary<long, RecallMeta>();
+            if (ids.Count == 0) return result;
+            try
+            {
+                var share = AIShareInfoService.GetData();
+                var list = await AIAgentMemoryRp.Query(isDataPer: false, isTenant: false)
+                    .Where(t => t.IsDelete == false && ids.Contains(t.Id)
+                        && t.UserId == share.UserId && t.TenantId == share.TenantId && t.AIAppsId == share.AIAppsId)
+                    .Select(t => new RecallMeta
+                    {
+                        Id = t.Id,
+                        MemoryType = t.MemoryType,
+                        Importance = t.Importance,
+                        CreateTime = t.CreateTime,
+                        LastVerifiedTime = t.LastVerifiedTime,
+                        IsResolved = t.IsResolved
+                    })
+                    .ToListAsync();
+                foreach (var item in list)
+                {
+                    result[item.Id] = item;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[AIAgentMemory] 召回元信息回读失败（本轮跳过自动召回）: {ex.Message}");
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 构建自动召回条目的类型与确认状态标注
+        /// </summary>
+        private static string BuildRecallFlags(RecallMeta meta)
+        {
+            if (MemoryTypes.IsRuleType(meta.MemoryType))
+            {
+                return " [规则型·可直接遵守]";
+            }
+            if (meta.IsResolved)
+            {
+                return " [观察型·仅作线索] [已确认失效/已解决]";
+            }
+            if (meta.LastVerifiedTime.HasValue)
+            {
+                return $" [观察型·仅作线索] [最近确认:{meta.LastVerifiedTime.Value:yyyy-MM-dd}]";
+            }
+            return $" [观察型·仅作线索] [未验证·记录于{meta.CreateTime:yyyy-MM-dd}]";
+        }
+
+        /// <summary>
+        /// 构建 SearchMemory 数据库路径条目的类型与确认状态标注
+        /// </summary>
+        private static string BuildMemoryFlags(TAIAgentMemory m)
+        {
+            if (MemoryTypes.IsRuleType(m.MemoryType))
+            {
+                return " [规则型]";
+            }
+            if (m.IsResolved)
+            {
+                return " [观察型·仅作线索] [已确认失效/已解决]";
+            }
+            if (m.LastVerifiedTime.HasValue)
+            {
+                return $" [观察型·仅作线索] [最近确认:{m.LastVerifiedTime.Value:yyyy-MM-dd}]";
+            }
+            return $" [观察型·仅作线索] [未验证·记录于{m.CreateTime:yyyy-MM-dd}]";
+        }
+
+        /// <summary>
+        /// 更新记忆。verified=true 表示本轮已实际核实该记忆结论（刷新最近确认时间并恢复有效）；
+        /// 默认 false 仅修改内容/关键词/重要度，不改动确认状态
+        /// </summary>
+        public async Task<string> UpdateMemoryAsync(long id, string content, string keywords = "", int importance = -1, bool verified = false)
         {
             if (AIShareInfoService.GetData().UserId <= 0)
             {
@@ -638,6 +838,13 @@ namespace kevin.Application.Services.AI
             {
                 data.Importance = importance;
             }
+            // 只有显式 verified=true（本轮实际核实过）才刷新最近确认时间并恢复有效；
+            // 仅修改文字不等于核实，避免给未验证记忆打上「最近确认」的假信号
+            if (verified)
+            {
+                data.LastVerifiedTime = DateTime.Now;
+                data.IsResolved = false;
+            }
             data.UpdateTime = DateTime.Now;
             data.AddDomainEvent(new TAIAgentMemorySavedEvent(data), EventBusEnums.Modified);
             try
@@ -650,7 +857,8 @@ namespace kevin.Application.Services.AI
                 return $"❌ 更新记忆失败：数据库写入异常，请稍后重试（Id：{id}）。";
             }
 
-            return $"✅ 记忆已更新（Id：{id}）。";
+            // 同步向量到 Qdrant（内容/关键词变更后需更新向量）
+            return verified ? $"✅ 记忆已更新并确认有效（Id：{id}）。" : $"✅ 记忆已更新（Id：{id}）。";
         }
 
         /// <summary>
@@ -724,6 +932,7 @@ namespace kevin.Application.Services.AI
                     throw new UserFriendlyException("数据不存在或已删除");
                 }
             }
+            TAIAgentMemory affected;
             if (isAdd)
             {
                 var add = data.MapTo<TAIAgentMemory>();
@@ -740,6 +949,7 @@ namespace kevin.Application.Services.AI
                 add.TenantId = CurrentUser.TenantId;
                 AIAgentMemoryRp.Add(add);
                 add.AddDomainEvent(new TAIAgentMemorySavedEvent(add), EventBusEnums.Add);
+                affected = add;
             }
             else
             {
@@ -763,6 +973,7 @@ namespace kevin.Application.Services.AI
                     upData.LastHitTime = originalLastHitTime;
                     upData.UpdateTime = DateTime.Now;
                     upData.AddDomainEvent(new TAIAgentMemorySavedEvent(upData), EventBusEnums.Modified);
+                    affected = upData;
                 }
                 else
                 {
@@ -770,6 +981,7 @@ namespace kevin.Application.Services.AI
                 }
             }
             await AIAgentMemoryRp.SaveChangesAsync();
+
             return true;
         }
 
@@ -793,6 +1005,7 @@ namespace kevin.Application.Services.AI
                 throw new UserFriendlyException("无法获取当前登录用户，请重新登录后再操作记忆");
             }
 
+            TAIAgentMemory affected;
             if (data.Id == default)
             {
                 // 新增：由 DTO 白名单字段构造实体，归属强制当前登录用户（AIAppsId 来自入参，仅新增生效）
@@ -815,6 +1028,7 @@ namespace kevin.Application.Services.AI
                 };
                 AIAgentMemoryRp.Add(add);
                 add.AddDomainEvent(new TAIAgentMemorySavedEvent(add), EventBusEnums.Add);
+                affected = add;
             }
             else
             {
@@ -849,10 +1063,42 @@ namespace kevin.Application.Services.AI
                 {
                     upData.ExpireTime = data.ExpireTime;
                 }
-                // 归属三维与 HitCount/LastHitTime 不赋值，天然保留 original 原值（DTO 已不可能携带）
+                // 归属三维与 HitCount/LastHitTime/IsResolved/LastVerifiedTime 不赋值，天然保留 original 原值（DTO 已不可能携带）；
+                // 仅修改内容不算核实，确认有效/恢复有效通过 SetMemoryResolved 显式动作
                 upData.UpdateTime = DateTime.Now;
                 upData.AddDomainEvent(new TAIAgentMemorySavedEvent(upData), EventBusEnums.Modified);
+                affected = upData;
             }
+            await AIAgentMemoryRp.SaveChangesAsync();
+
+            return true;
+        }
+
+        /// <summary>
+        /// 管理端手工标记记忆为「已确认失效/已解决」或恢复有效（观察型记忆用）。
+        /// 已解决的记忆不再参与自动召回，但 SearchMemory 仍可查到并标注为历史记录。
+        /// </summary>
+        public async Task<bool> SetMemoryResolved(long id, bool isResolved)
+        {
+            if (CurrentUser == null || CurrentUser.UserId <= 0)
+            {
+                throw new UserFriendlyException("无法获取当前登录用户，请重新登录后再操作记忆");
+            }
+            var data = await AIAgentMemoryRp.Query(isDataPer: false, isTenant: false)
+                .Where(t => t.IsDelete == false && t.Id == id
+                    && t.UserId == CurrentUser.UserId
+                    && t.TenantId == CurrentUser.TenantId)
+                .FirstOrDefaultAsync();
+            if (data == default)
+            {
+                throw new UserFriendlyException("数据不存在或已删除");
+            }
+            data.IsResolved = isResolved;
+            // 管理端显式确认：标记已解决=确认问题已修复；恢复有效/确认有效=重新确认结论仍成立，两种情况都刷新最近确认时间
+            data.LastVerifiedTime = DateTime.Now;
+            data.UpdateTime = DateTime.Now;
+            // 仅确认状态变化（内容未变），发布元数据变更事件只更新 Qdrant payload，不重算 embedding
+            data.AddDomainEvent(new TAIAgentMemoryMetadataChangedEvent(data), EventBusEnums.Modified);
             await AIAgentMemoryRp.SaveChangesAsync();
             return true;
         }

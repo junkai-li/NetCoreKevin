@@ -612,11 +612,11 @@ namespace kevin.Application.Services.AI
             var aiTools = new List<AITool>
             {
                 AIFunctionFactory.Create(_aiAgentMemoryService.SaveMemoryAsync,
-                    new AIFunctionFactoryOptions { Name = "SaveMemory", Description = "保存长期或短期记忆。先 SearchMemory；重复则 UpdateMemory。memoryType、importance 必填；task 必须传 expireTime；任意类型内容含明确时间范围（本周/今天/未来 X 天等）时必须按当前时间推算截止时间传 expireTime，使其成为到期自动清理的短期记忆；无时间范围不传即为长期记忆。仅用于当前智能体范围内的记忆；跨智能体、长期生效的用户身份设定/用户偏好请用 SaveUserAIPreference，不要用本工具重复保存。" }),
+                    new AIFunctionFactoryOptions { Name = "SaveMemory", Description = "保存长期或短期记忆。先 SearchMemory；重复则 UpdateMemory。memoryType、importance 必填；task 必须传 expireTime；任意类型内容含明确时间范围（本周/今天/未来 X 天等）时必须按当前时间推算截止时间传 expireTime，使其成为到期自动清理的短期记忆；无时间范围不传即为长期记忆。观察型记忆（fact/task/pitfall/other）只记可复用经验（pitfall 按 根因→正确做法→适用边界），禁止把“某接口当前 500/报错”这类瞬时状态写成长期结论——要记录会过期的现状必须传 expireTime 记为短期记忆。仅用于当前智能体范围内的记忆；跨智能体、长期生效的用户身份设定/用户偏好请用 SaveUserAIPreference，不要用本工具重复保存。" }),
                 AIFunctionFactory.Create(_aiAgentMemoryService.SearchMemoryAsync,
-                    new AIFunctionFactoryOptions { Name = "SearchMemory", Description = "搜索当前用户有效记忆（长期与未过期短期记忆）；可按 memoryType 过滤（多类型逗号分隔）。" }),
+                    new AIFunctionFactoryOptions { Name = "SearchMemory", Description = "搜索当前用户有效记忆（长期与未过期短期记忆）；可按 memoryType 过滤（多类型逗号分隔）。结果带 [规则型]/[观察型·仅作线索]/[最近确认:日期]/[未验证·记录于日期]/[已确认失效/已解决] 标注：观察型记忆只代表记录当时或最近确认的情况，涉及接口/服务/配置现状必须现场核实，已确认失效的不得当作当前状态。" }),
                 AIFunctionFactory.Create(_aiAgentMemoryService.UpdateMemoryAsync,
-                    new AIFunctionFactoryOptions { Name = "UpdateMemory", Description = "用户纠正、记忆变化或需要强化时更新；可改 content、keywords、importance（传 -1 表示不修改，0-10 为有效值），类型与过期时间不可改；content 是覆盖写入，只改重要度时必须原样回传现有 content，不得缩写；先 SearchMemory 获取记忆Id。" }),
+                    new AIFunctionFactoryOptions { Name = "UpdateMemory", Description = "用户纠正、记忆变化、已修复/已失效需要更正或需要强化时更新；可改 content、keywords、importance（传 -1 表示不修改，0-10 为有效值），类型与过期时间不可改；content 是覆盖写入，只改重要度时必须原样回传现有 content，不得缩写；先 SearchMemory 获取记忆Id。verified 默认 false（仅改内容，不刷新确认状态）；本轮实际调用接口/查代码/用户确认核实过结论，或确认旧问题已修复时传 verified=true，刷新最近确认时间并恢复有效。" }),
                 AIFunctionFactory.Create(_aiAgentMemoryService.DeleteMemoryAsync,
                     new AIFunctionFactoryOptions { Name = "DeleteMemory", Description = "用户要求忘记、记忆失效或重复时删除；先 SearchMemory 获取记忆Id。" })
             };

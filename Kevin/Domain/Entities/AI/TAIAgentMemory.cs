@@ -76,6 +76,19 @@ namespace kevin.Domain.Entities.AI
         public int HitCount { get; set; }
 
         /// <summary>
+        /// 是否已确认失效/已解决（观察型记忆被确认已修复或不再成立时置为 true：
+        /// 不再参与自动召回，SearchMemory 仍可查到并标注为历史记录）
+        /// </summary>
+        [Description("是否已确认失效/已解决")]
+        public bool IsResolved { get; set; }
+
+        /// <summary>
+        /// 最近验证时间（观察型记忆经工具/用户核实有效，或经管理端/AI 更新确认的时间；为空表示从未验证）
+        /// </summary>
+        [Description("最近验证时间")]
+        public DateTime? LastVerifiedTime { get; set; }
+
+        /// <summary>
         /// 最近一次被自动召回的时间
         /// </summary>
         [Description("最近一次自动召回时间")]

@@ -138,11 +138,32 @@ namespace kevin.Application.Services.AI.Tools
                     ["content"] = memory.Content ?? "",
                     ["importance"] = memory.Importance.ToString(),
                     ["createTime"] = memory.CreateTime.ToString("yyyy-MM-dd HH:mm:ss"),
-                    ["expireTime"] = memory.ExpireTime?.ToString("O") ?? ""
+                    ["expireTime"] = memory.ExpireTime?.ToString("O") ?? "",
+                    ["isResolved"] = memory.IsResolved ? "1" : "0",
+                    ["lastVerifiedTime"] = memory.LastVerifiedTime?.ToString("yyyy-MM-dd HH:mm:ss") ?? ""
                 }
             };
 
             await Client.UpsertAsync(collectionName, new List<PointStruct> { point });
+        }
+
+        /// <summary>
+        /// 仅更新记忆向量 payload 中的确认状态字段（isResolved/lastVerifiedTime），不重算 embedding。
+        /// 用于管理端「确认有效/标记已解决/恢复有效」等只改状态不改内容的场景。
+        /// </summary>
+        public async Task UpdateMemoryMetadataAsync(TAIAgentMemory memory)
+        {
+            if (!IsAvailable) return;
+
+            var collectionName = GetCollectionName(memory.TenantId, memory.AIAppsId, memory.UserId);
+            if (!await IsCollectionExistsAsync(collectionName)) return;
+
+            var payload = new Dictionary<string, Value>
+            {
+                ["isResolved"] = memory.IsResolved ? "1" : "0",
+                ["lastVerifiedTime"] = memory.LastVerifiedTime?.ToString("yyyy-MM-dd HH:mm:ss") ?? ""
+            };
+            await Client.SetPayloadAsync(collectionName, payload, new List<ulong> { (ulong)memory.Id });
         }
 
         #endregion
@@ -438,15 +459,27 @@ namespace kevin.Application.Services.AI.Tools
                 var importance = GetPayloadString(r, "importance");
                 var content = GetPayloadString(r, "content");
                 var keywords = GetPayloadString(r, "keywords");
+                // 类型与确认状态标注：观察型记忆仅作历史线索，已解决/失效的不得当作当前状态
+                var isResolved = GetPayloadString(r, "isResolved") == "1";
+                var lastVerifiedTime = GetPayloadString(r, "lastVerifiedTime");
+                var createTime = GetPayloadString(r, "createTime");
+                var createdDate = createTime.Length >= 10 ? createTime.Substring(0, 10) : createTime;
+                var typeFlags = MemoryTypes.IsRuleType(memoryType)
+                    ? " [规则型]"
+                    : (isResolved
+                        ? " [观察型·仅作线索] [已确认失效/已解决]"
+                        : (string.IsNullOrWhiteSpace(lastVerifiedTime)
+                            ? $" [观察型·仅作线索] [未验证·记录于{createdDate}]"
+                            : $" [观察型·仅作线索] [最近确认:{(lastVerifiedTime.Length >= 10 ? lastVerifiedTime.Substring(0, 10) : lastVerifiedTime)}]"));
 
-                sb.AppendLine($"{i + 1}. [Id:{id}] [类型:{memoryType}] [重要度:{importance}] {content}");
+                sb.AppendLine($"{i + 1}. [Id:{id}] [类型:{memoryType}] [重要度:{importance}]{typeFlags} {content}");
                 if (!string.IsNullOrWhiteSpace(keywords))
                 {
                     sb.AppendLine($"   关键词：{keywords}");
                 }
             }
 
-            sb.AppendLine("如需更新或删除某条记忆，请使用对应的 Id。");
+            sb.AppendLine("观察型记忆（fact/task/pitfall/other）仅作历史线索，涉及接口/服务/配置现状须先核实，未验证不得当作现状；标有 [已确认失效/已解决] 的仅为历史记录。如需更新或删除某条记忆，请使用对应的 Id。");
             return sb.ToString();
         }
 
