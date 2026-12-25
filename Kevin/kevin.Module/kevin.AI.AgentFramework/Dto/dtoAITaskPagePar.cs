@@ -51,7 +51,7 @@ namespace kevin.AI.AgentFramework.Dto
         public long appId { get; set; }
 
         /// <summary>
-        /// 任务类型：cron 周期性 / once 一次性
+        /// 任务类型：cron 周期性 / once 一次性 / range 日期区间
         /// </summary>
         public string taskType { get; set; } = "cron";
 
@@ -59,6 +59,16 @@ namespace kevin.AI.AgentFramework.Dto
         /// cron 表达式（周期性任务）
         /// </summary>
         public string cron { get; set; } = "";
+
+        /// <summary>
+        /// 日期区间任务开始时间（yyyy-MM-dd HH:mm:ss）
+        /// </summary>
+        public string startTime { get; set; } = "";
+
+        /// <summary>
+        /// 日期区间任务结束时间（yyyy-MM-dd HH:mm:ss）
+        /// </summary>
+        public string endTime { get; set; } = "";
 
         /// <summary>
         /// 任务内容
@@ -71,12 +81,12 @@ namespace kevin.AI.AgentFramework.Dto
         public bool isPaused { get; set; }
 
         /// <summary>
-        /// 是否已执行结束（仅一次性任务：执行时间已过且未暂停）
+        /// 是否已执行结束（一次性：执行时间已过且未暂停；日期区间：结束时间已过且未暂停）
         /// </summary>
         public bool isExecuted { get; set; }
 
         /// <summary>
-        /// 下次执行时间（周期性=Hangfire 计算值；一次性=执行时间点；暂停任务为空）
+        /// 下次执行时间（周期性=Hangfire 计算值；一次性=执行时间点；日期区间=区间内下一个执行点；暂停任务为空）
         /// </summary>
         public string next { get; set; } = "";
 
@@ -123,7 +133,7 @@ namespace kevin.AI.AgentFramework.Dto
         public string oldName { get; set; } = "";
 
         /// <summary>
-        /// 任务类型：cron 周期性 / once 一次性
+        /// 任务类型：cron 周期性 / once 一次性 / range 日期区间
         /// </summary>
         public string taskType { get; set; } = "cron";
 
@@ -136,6 +146,16 @@ namespace kevin.AI.AgentFramework.Dto
         /// 一次性任务执行时间点字符串（yyyy-MM-dd HH:mm）
         /// </summary>
         public string executeTime { get; set; } = "";
+
+        /// <summary>
+        /// 日期区间任务首次执行时间（开始日期 + 每日执行时间，yyyy-MM-dd HH:mm）
+        /// </summary>
+        public string startTime { get; set; } = "";
+
+        /// <summary>
+        /// 日期区间任务末次执行时间（结束日期 + 每日执行时间，yyyy-MM-dd HH:mm）
+        /// </summary>
+        public string endTime { get; set; } = "";
 
         /// <summary>
         /// AI 上下文快照（AIShareInfoDto JSON，至少含 AIAppsId 绑定智能体ID；后端会用智能体配置补全其余上下文）

@@ -22,6 +22,16 @@ namespace kevin.AI.AgentFramework.Interfaces.Tasks
          );
 
         /// <summary>
+        /// 创建一个按日期区间执行的自动任务：在开始日期到结束日期之间的每天指定时间各执行一次，结束日期后自动停止，无需手动移除；同名重复添加会覆盖旧任务（等同于更新日期区间/时间/内容）
+        /// </summary>
+        Task<string> AddOrUpdateRangeTask([Description("可传入具体的任务名称，不可为空 比如：下周一到周四早八资讯总结，同名重复添加会覆盖旧任务等同于更新")][Required] string name,
+      [Description("可传入具体的任务内容（禁止传入自动任务相关词汇，只能传入任务步骤！！！）。 比如：第一步：搜索并总结AI领域的热门资讯，包括技术突破、产品发布、行业动态等，第二步：生成总结报告为MkD格式")] string content,
+            [Description("开始日期，格式 yyyy-MM-dd，不可为空，如 2026-12-28（需晚于当前时间）")][Required] string startDate,
+            [Description("结束日期，格式 yyyy-MM-dd，不可为空，如 2026-12-31（不早于开始日期，区间最长 366 天）")][Required] string endDate,
+            [Description("每天执行时间，格式 HH:mm，不可为空，如 08:00")][Required] string dailyTime
+         );
+
+        /// <summary>
         /// 创建一个一次性任务：在指定的未来时间点执行一次后自动结束，不会重复执行，也无需移除；同名的未执行一次性任务会被覆盖（等同于更新执行时间）
         /// </summary>
         Task<string> AddOnceTask([Description("可传入具体的任务名称，不可为空 比如：明天上午九点总结AI热门资讯，同名重复添加会覆盖旧任务等同于更新执行时间")][Required] string name,
@@ -30,19 +40,19 @@ namespace kevin.AI.AgentFramework.Interfaces.Tasks
          );
 
         /// <summary>
-        /// 移除任务（同时兼容周期性任务和未执行的一次性任务），已执行完成的一次性任务会自动结束无需移除
+        /// 移除任务（同时兼容周期性任务、未执行的一次性任务和未结束的按日期任务），已执行完成的一次性任务会自动结束无需移除
         /// <param name="name">name ：可传入具体的任务名称，不可为空 比如：每六分钟AI热门资讯总结"</param>
         /// </summary>
-        Task<string> RemoveCronTask([Description("name：可传入具体的任务名称，不可为空（同时兼容周期性任务和一次性任务） 比如：每六分钟AI热门资讯总结")][Required] string name);
+        Task<string> RemoveCronTask([Description("name：可传入具体的任务名称，不可为空（同时兼容周期性任务、一次性任务和按日期任务） 比如：每六分钟AI热门资讯总结")][Required] string name);
 
         /// <summary>
-        /// 立即触发某个任务一次（同时兼容周期性任务和未执行的一次性任务）
+        /// 立即触发某个任务一次（同时兼容周期性任务、未执行的一次性任务和未结束的按日期任务；按日期任务立即触发不影响已排期的执行时间）
         /// <param name="name">name ：可传入具体的任务名称，不可为空 比如：每六分钟AI热门资讯总结"</param>
         /// </summary>
-        Task<string> TriggerCronTask([Description("name：可传入具体的任务名称，不可为空（同时兼容周期性任务和一次性任务） 比如：每六分钟AI热门资讯总结")][Required] string name);
+        Task<string> TriggerCronTask([Description("name：可传入具体的任务名称，不可为空（同时兼容周期性任务、一次性任务和按日期任务） 比如：每六分钟AI热门资讯总结")][Required] string name);
 
         /// <summary>
-        /// 获取我的所有任务列表（包含周期性任务和未执行的一次性任务），返回任务名称列表
+        /// 获取我的所有任务列表（包含周期性任务、未执行的一次性任务和按日期任务），返回任务名称列表
         /// </summary>
         Task<List<string>> GetTaskList();
 

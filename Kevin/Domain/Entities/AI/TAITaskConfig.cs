@@ -32,9 +32,9 @@ namespace kevin.Domain.Entities.AI
         public string Name { get; set; } = "";
 
         /// <summary>
-        /// 任务类型：cron 周期性 / once 一次性
+        /// 任务类型：cron 周期性 / once 一次性 / range 日期区间
         /// </summary>
-        [Description("任务类型：cron 周期性 / once 一次性")]
+        [Description("任务类型：cron 周期性 / once 一次性 / range 日期区间")]
         [MaxLength(20)]
         public string TaskType { get; set; } = "cron";
 
@@ -50,6 +50,18 @@ namespace kevin.Domain.Entities.AI
         /// </summary>
         [Description("一次性任务执行时间点")]
         public DateTime? ExecuteTime { get; set; }
+
+        /// <summary>
+        /// 日期区间任务首次执行时间（开始日期 + 每日执行时间）
+        /// </summary>
+        [Description("日期区间任务首次执行时间")]
+        public DateTime? StartTime { get; set; }
+
+        /// <summary>
+        /// 日期区间任务末次执行时间（结束日期 + 每日执行时间）
+        /// </summary>
+        [Description("日期区间任务末次执行时间")]
+        public DateTime? EndTime { get; set; }
 
         /// <summary>
         /// 任务内容（恢复/重新注册时回放用）

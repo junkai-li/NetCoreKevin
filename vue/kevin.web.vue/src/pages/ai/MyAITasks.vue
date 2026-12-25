@@ -45,18 +45,22 @@
             {{ appNameMap[String(record.appId)] || '—' }}
           </template>
           <template v-else-if="column.key === 'type'">
-            <a-tag :color="record.taskType === 'cron' ? 'blue' : 'purple'">
-              {{ record.taskType === 'cron' ? '周期性' : '一次性' }}
+            <a-tag :color="record.taskType === 'cron' ? 'blue' : (record.taskType === 'range' ? 'cyan' : 'purple')">
+              {{ record.taskType === 'cron' ? '周期性' : (record.taskType === 'range' ? '按日期' : '一次性') }}
             </a-tag>
           </template>
           <template v-else-if="column.key === 'state'">
-            <a-tag v-if="record.isExecuted" color="default">已执行</a-tag>
+            <a-tag v-if="record.isExecuted" color="default">{{ record.taskType === 'range' ? '已结束' : '已执行' }}</a-tag>
             <a-tag v-else :color="record.isPaused ? 'orange' : 'green'">
               {{ record.isPaused ? '已暂停' : '运行中' }}
             </a-tag>
           </template>
+          <template v-else-if="column.key === 'cron'">
+            <span v-if="record.taskType === 'range'">{{ formatRangeRule(record) }}</span>
+            <span v-else>{{ record.cron }}</span>
+          </template>
           <template v-else-if="column.key === 'next'">
-            {{ record.isExecuted ? '已执行' : (record.isPaused ? '—（已暂停）' : (record.next || '—')) }}
+            {{ record.isExecuted ? (record.taskType === 'range' ? '已结束' : '已执行') : (record.isPaused ? '—（已暂停）' : (record.next || '—')) }}
           </template>
           <template v-else-if="column.key === 'last'">
             {{ record.last || '—' }}
@@ -133,6 +137,7 @@
           <a-radio-group v-model:value="taskModal.taskType">
             <a-radio value="cron">周期性</a-radio>
             <a-radio value="once">一次性</a-radio>
+            <a-radio value="range">按日期</a-radio>
           </a-radio-group>
         </a-form-item>
         <template v-if="taskModal.taskType === 'cron'">
@@ -171,7 +176,7 @@
             <a-input v-model:value="taskModal.customCron" placeholder="5字段格式，如：0 9 * * *" />
           </a-form-item>
         </template>
-        <template v-else>
+        <template v-else-if="taskModal.taskType === 'once'">
           <a-form-item label="执行时间" required>
             <a-date-picker
               v-model:value="taskModal.executeTime"
@@ -180,6 +185,28 @@
               placeholder="选择执行时间（必须晚于当前时间）"
               style="width: 100%"
             />
+          </a-form-item>
+        </template>
+        <template v-else>
+          <a-form-item label="开始日期" required>
+            <a-date-picker
+              v-model:value="taskModal.rangeStartDate"
+              format="YYYY-MM-DD"
+              placeholder="选择开始日期"
+              style="width: 100%"
+            />
+          </a-form-item>
+          <a-form-item label="结束日期" required>
+            <a-date-picker
+              v-model:value="taskModal.rangeEndDate"
+              format="YYYY-MM-DD"
+              placeholder="选择结束日期"
+              style="width: 100%"
+            />
+          </a-form-item>
+          <a-form-item label="每天执行时间" required>
+            <a-time-picker v-model:value="taskModal.rangeTime" format="HH:mm" style="width: 120px" />
+            <span class="range-tip">区间内每天到点执行一次，结束日期后自动停止</span>
           </a-form-item>
         </template>
         <a-form-item label="智能体" required>
@@ -334,10 +361,10 @@ const columns = [
     width: 90,
   },
   {
-    title: "Cron表达式",
+    title: "执行规则",
     dataIndex: "cron",
     key: "cron",
-    width: 180,
+    width: 210,
     ellipsis: true,
   },
   {
@@ -530,6 +557,9 @@ const taskModal = reactive({
   monthDay: 1,
   customCron: "",
   executeTime: null,
+  rangeStartDate: null,
+  rangeEndDate: null,
+  rangeTime: null,
   appId: undefined,
   content: "",
 });
@@ -548,6 +578,9 @@ const openAddModal = () => {
     monthDay: 1,
     customCron: "",
     executeTime: null,
+    rangeStartDate: null,
+    rangeEndDate: null,
+    rangeTime: dayjs().hour(9).minute(0).second(0),
     appId: undefined,
     content: "",
   });
@@ -559,19 +592,41 @@ const openEditModal = (record) => {
   taskModal.mode = "edit";
   taskModal.name = record.name || "";
   taskModal.oldName = record.name || "";
-  taskModal.taskType = record.taskType === "once" ? "once" : "cron";
+  taskModal.taskType = record.taskType === "once" ? "once" : (record.taskType === "range" ? "range" : "cron");
   taskModal.content = record.content || "";
   taskModal.appId = record.appId ? String(record.appId) : undefined;
   taskModal.time = dayjs().hour(9).minute(0).second(0);
+  taskModal.rangeStartDate = null;
+  taskModal.rangeEndDate = null;
+  taskModal.rangeTime = dayjs().hour(9).minute(0).second(0);
   if (taskModal.taskType === "cron") {
     // 已保存的 cron 原样回填到自定义输入框，可修改后重新保存
     taskModal.preset = "custom";
     taskModal.customCron = record.cron || "";
+  } else if (taskModal.taskType === "range") {
+    taskModal.preset = "daily";
+    const parsedStart = dayjs(record.startTime);
+    const parsedEnd = dayjs(record.endTime);
+    if (parsedStart.isValid()) {
+      taskModal.rangeStartDate = parsedStart.startOf("day");
+      taskModal.rangeTime = parsedStart;
+    }
+    if (parsedEnd.isValid()) {
+      taskModal.rangeEndDate = parsedEnd.startOf("day");
+    }
   } else {
     taskModal.preset = "daily";
     const parsed = dayjs(record.next, "YYYY-MM-DD HH:mm");
     taskModal.executeTime = parsed.isValid() ? parsed : dayjs(record.next);
   }
+};
+
+// 按日期任务在表格中的执行规则展示：2026-12-28 ~ 2026-12-31 每天 08:00
+const formatRangeRule = (record) => {
+  const s = record.startTime || "";
+  const e = record.endTime || "";
+  if (s.length < 16 || e.length < 16) return record.cron || "按日期任务";
+  return `${s.slice(0, 10)} ~ ${e.slice(0, 10)} 每天 ${s.slice(11, 16)}`;
 };
 
 // 按所选周期预设拼装 5 字段 cron 表达式
@@ -604,12 +659,50 @@ const handleTaskSave = async () => {
   }
   let cron = "";
   let executeTime = "";
+  let startTime = "";
+  let endTime = "";
   if (m.taskType === "cron") {
     cron = buildCronExpression();
     if (!cron) {
       message.warning("请填写Cron表达式");
       return;
     }
+  } else if (m.taskType === "range") {
+    if (!m.rangeStartDate || !m.rangeStartDate.isValid()) {
+      message.warning("请选择开始日期");
+      return;
+    }
+    if (!m.rangeEndDate || !m.rangeEndDate.isValid()) {
+      message.warning("请选择结束日期");
+      return;
+    }
+    const t = m.rangeTime && m.rangeTime.isValid() ? m.rangeTime : dayjs().hour(9).minute(0).second(0);
+    const start = m.rangeStartDate
+      .startOf("day")
+      .hour(t.hour())
+      .minute(t.minute())
+      .second(0)
+      .millisecond(0);
+    const end = m.rangeEndDate
+      .startOf("day")
+      .hour(t.hour())
+      .minute(t.minute())
+      .second(0)
+      .millisecond(0);
+    if (!start.isAfter(dayjs())) {
+      message.warning("开始日期时间必须晚于当前时间");
+      return;
+    }
+    if (end.isBefore(start)) {
+      message.warning("结束日期不能早于开始日期");
+      return;
+    }
+    if (end.diff(start, "day") + 1 > 366) {
+      message.warning("日期区间最长支持 366 天");
+      return;
+    }
+    startTime = start.format("YYYY-MM-DD HH:mm");
+    endTime = end.format("YYYY-MM-DD HH:mm");
   } else {
     if (!m.executeTime || !m.executeTime.isValid()) {
       message.warning("请选择执行时间");
@@ -629,6 +722,8 @@ const handleTaskSave = async () => {
       taskType: m.taskType,
       cron,
       executeTime,
+      startTime,
+      endTime,
       // AI 上下文快照（AIShareInfoDto JSON）：与后端全局 JSON 约定一致（snake_case + long 字符串），只传绑定智能体ID，后端用智能体配置补全其余上下文
       taskData: JSON.stringify({ ai_apps_id: String(m.appId) }),
       content: m.content.trim(),
@@ -751,6 +846,12 @@ onMounted(() => {
 .empty-state {
   padding: 40px 0;
   text-align: center;
+}
+
+.range-tip {
+  margin-left: 12px;
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
 }
 
 :deep(.ant-table-thead > tr > th) {

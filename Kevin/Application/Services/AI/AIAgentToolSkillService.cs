@@ -289,7 +289,11 @@ namespace kevin.Application.Services.AI
                         case "iKevinAITasksService.AddOrUpdateCronTask":
                             aiTools.Add(
                                 AIFunctionFactory.Create(_kevinAITaskService.AddOrUpdateCronTask,
-                                new AIFunctionFactoryOptions { Name = "AddOrUpdateCronTask", Description = "创建或更新一个周期性自动任务" }
+                                new AIFunctionFactoryOptions { Name = "AddOrUpdateCronTask", Description = "创建或更新一个周期性（长期重复）自动任务，如每天/每周/每月/每隔几分钟。只在某几天或某段日期内每天执行的需求不要用本工具，请用 AddOrUpdateRangeTask" }
+                            ));
+                            aiTools.Add(
+                                AIFunctionFactory.Create(_kevinAITaskService.AddOrUpdateRangeTask,
+                                new AIFunctionFactoryOptions { Name = "AddOrUpdateRangeTask", Description = "创建或更新一个按日期区间执行的自动任务：在开始日期到结束日期之间的每天指定时间各执行一次，结束日期过后自动停止，无需手动移除。适用于「下周一到周四每天早上八点」「12月28日到31日每天8点」这类只在若干天内每天执行的需求；同名重复添加会覆盖旧任务等同于修改。当用户要求在指定日期区间内每天某时刻执行时使用本工具" }
                             ));
                             break;
                         case "iKevinAITasksService.AddOnceTask":
@@ -301,19 +305,19 @@ namespace kevin.Application.Services.AI
                         case "iKevinAITasksService.RemoveCronTask":
                             aiTools.Add(
                                 AIFunctionFactory.Create(_kevinAITaskService.RemoveCronTask,
-                                new AIFunctionFactoryOptions { Name = "RemoveCronTask", Description = "移除任务（同时兼容周期性任务和未执行的一次性任务），已执行完成的一次性任务会自动结束无需移除" }
+                                new AIFunctionFactoryOptions { Name = "RemoveCronTask", Description = "移除任务（同时兼容周期性任务、未执行的一次性任务和按日期任务），已执行完成的一次性任务和已结束的按日期任务会自动结束无需移除" }
                             ));
                             break;
                         case "iKevinAITasksService.TriggerCronTask":
                             aiTools.Add(
                                 AIFunctionFactory.Create(_kevinAITaskService.TriggerCronTask,
-                                new AIFunctionFactoryOptions { Name = "TriggerCronTask", Description = "立即触发某个任务一次（同时兼容周期性任务和未执行的一次性任务）" }
+                                new AIFunctionFactoryOptions { Name = "TriggerCronTask", Description = "立即触发某个任务一次（同时兼容周期性任务、未执行的一次性任务和未结束的按日期任务；按日期任务立即触发不影响已排期的执行时间）" }
                             ));
                             break;
                         case "iKevinAITasksService.GetTaskList":
                             aiTools.Add(
                             AIFunctionFactory.Create(_kevinAITaskService.GetTaskList,
-                            new AIFunctionFactoryOptions { Name = "GetTaskList", Description = "获取我的所有任务列表（包含周期性任务和未执行的一次性任务）" }
+                            new AIFunctionFactoryOptions { Name = "GetTaskList", Description = "获取我的所有任务列表（包含周期性任务、未执行的一次性任务和按日期任务）" }
                         ));
                             break;
 

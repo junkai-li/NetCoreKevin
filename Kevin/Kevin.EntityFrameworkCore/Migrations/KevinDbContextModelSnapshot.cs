@@ -3490,6 +3490,11 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnName("delete_time")
                         .HasComment("删除时间");
 
+                    b.Property<DateTime?>("EndTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("end_time")
+                        .HasComment("日期区间任务末次执行时间");
+
                     b.Property<DateTime?>("ExecuteTime")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("execute_time")
@@ -3523,6 +3528,11 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnName("row_version")
                         .HasComment("行版本标记");
 
+                    b.Property<DateTime?>("StartTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("start_time")
+                        .HasComment("日期区间任务首次执行时间");
+
                     b.Property<string>("TaskContent")
                         .IsRequired()
                         .HasColumnType("longtext")
@@ -3540,7 +3550,7 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)")
                         .HasColumnName("task_type")
-                        .HasComment("任务类型：cron 周期性 / once 一次性");
+                        .HasComment("任务类型：cron 周期性 / once 一次性 / range 日期区间");
 
                     b.Property<int>("TenantId")
                         .HasColumnType("int")
