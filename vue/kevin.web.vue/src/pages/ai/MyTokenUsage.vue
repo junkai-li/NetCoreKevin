@@ -342,7 +342,7 @@ const appColumns = [
 const usageList = ref([]);
 const usageLoading = ref(false);
 const dateRange = ref([]);
-const filterAppId = ref(0);
+const filterAppId = ref('0');
 const searchKey = ref('');
 const pagination = reactive({
   current: 1,
@@ -354,10 +354,10 @@ const pagination = reactive({
 });
 
 const appOptions = computed(() => {
-  const options = [{ value: 0, label: '全部智能体' }];
+  const options = [{ value: '0', label: '全部智能体' }];
   summary.value.appStats.forEach((t) => {
-    const id = toNumber(t.appId);
-    if (id > 0 && !options.some((o) => o.value === id)) {
+    const id = t.appId != null ? String(t.appId) : '';
+    if (id && id !== '0' && !options.some((o) => o.value === id)) {
       options.push({ value: id, label: t.appName });
     }
   });
@@ -382,7 +382,7 @@ const loadUsageList = async () => {
       pageNum: pagination.current,
       pageSize: pagination.pageSize,
       searchKey: searchKey.value || '',
-      AppId: filterAppId.value || 0,
+      AppId: filterAppId.value && filterAppId.value !== '0' ? String(filterAppId.value) : 0,
       StartTime: dateRange.value && dateRange.value.length === 2 ? dateRange.value[0] : null,
       EndTime: dateRange.value && dateRange.value.length === 2 ? dateRange.value[1] : null,
     };
@@ -409,7 +409,7 @@ const onFilterChange = () => {
 
 const resetFilter = () => {
   dateRange.value = [];
-  filterAppId.value = 0;
+  filterAppId.value = '0';
   searchKey.value = '';
   pagination.current = 1;
   loadUsageList();
