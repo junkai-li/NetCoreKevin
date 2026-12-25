@@ -29,6 +29,8 @@ import MyAITasks from '@/pages/ai/MyAITasks.vue';
 import MyAgentList from '@/pages/ai/MyAgentList.vue';
 import MyAgentMemories from '@/pages/ai/MyAgentMemories.vue';
 import OpenAICompatibleKey from '@/pages/ai/OpenAICompatibleKey.vue';
+import MyTokenUsage from '@/pages/ai/MyTokenUsage.vue';
+import TokenUsageManagement from '@/pages/ai/TokenUsageManagement.vue';
 //组织架构相关页面
 import PositionManagement from '@/pages/organizational/PositionManagement.vue';
 import DepartmentManagement from '@/pages/organizational/DepartmentManagement.vue';
@@ -147,6 +149,11 @@ const routes = [
         component: OpenAICompatibleKey
       },
       {
+        path: 'my/ai-token-usage',
+        name: 'MyTokenUsage',
+        component: MyTokenUsage
+      },
+      {
         path: 'underdevelopment',
         name: 'UnderDevelopment',
         component: UnderDevelopment
@@ -185,6 +192,11 @@ const routes = [
         path: 'aimanagement/aigroupchatmg',
         name: 'aigroupchatmg',
         component: AiGroupChatMg
+      },
+      {
+        path: 'aimanagement/aitokenusage',
+        name: 'aitokenusage',
+        component: TokenUsageManagement
       },
       {
         path: 'position/management',

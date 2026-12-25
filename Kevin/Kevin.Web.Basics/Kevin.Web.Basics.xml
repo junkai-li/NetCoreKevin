@@ -331,6 +331,45 @@
             <param name="Id"></param>
             <returns></returns>
         </member>
+        <member name="T:Kevin.Web.Basics.AI.AITokenUsageController">
+            <summary>
+            Token 消耗统计（我的 Token 消耗 + AI 管理全平台统计）
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AITokenUsageController.GetMySummary(System.String)">
+            <summary>
+            我的 Token 消耗统计汇总（概览 + 趋势 + 智能体维度）
+            </summary>
+            <param name="range">统计范围：week / month / year</param>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AITokenUsageController.GetMyUsagePage(kevin.Domain.Share.Dtos.AI.AITokenUsagePagePar)">
+            <summary>
+            我的 Token 消耗明细（分页）
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AITokenUsageController.GetMyUsageDetail(System.Int64)">
+            <summary>
+            我的消耗明细详情（查看对话内容）
+            </summary>
+            <param name="Id">消耗明细Id</param>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AITokenUsageController.GetPlatformSummary(System.String)">
+            <summary>
+            全平台 Token 消耗统计汇总（概览 + 趋势 + 智能体维度）
+            </summary>
+            <param name="range">统计范围：week / month / year</param>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AITokenUsageController.GetPlatformUsagePage(kevin.Domain.Share.Dtos.AI.AITokenUsagePagePar)">
+            <summary>
+            全平台 Token 消耗明细（分页）
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AITokenUsageController.GetPlatformUsageDetail(System.Int64)">
+            <summary>
+            全平台消耗明细详情（查看对话内容）
+            </summary>
+            <param name="Id">消耗明细Id</param>
+        </member>
         <member name="T:Kevin.Web.Basics.AI.AIUserTokenQuotaController">
             <summary>
             用户 Token 额度

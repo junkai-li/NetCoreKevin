@@ -29,6 +29,7 @@
     "dayjs": "^1.11.21",
     "docx-preview": "^0.3.2",
     "dompurify": "^3.5.2",
+    "echarts": "^5.5.0",
     "file-saver": "^2.0.5",
     "jszip": "^3.10.1",
     "marked": "^18.0.4",

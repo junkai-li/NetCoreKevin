@@ -1,4 +1,5 @@
 ﻿using kevin.Domain.Share.Enums;
+using Microsoft.EntityFrameworkCore;
 
 namespace kevin.Domain.Entities.AI
 {
@@ -7,6 +8,7 @@ namespace kevin.Domain.Entities.AI
     /// </summary>
     [Table("TAIChatHistorys")]
     [Description("AI聊天记录")]
+    [Index(nameof(AIChatsId), nameof(IsSend), nameof(Id), Name = "IX_TAIChatHistorys_Chat_IsSend_Id")]
     public class TAIChatHistorys : CD_User
     {
         /// <summary>

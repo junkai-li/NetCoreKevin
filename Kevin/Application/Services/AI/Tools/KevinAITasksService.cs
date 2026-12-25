@@ -10,6 +10,8 @@ using kevin.AI.AgentFramework.ScriptRunners;
 using kevin.AI.AgentFramework.TextLimits;
 using kevin.AI.AgentFramework.Tools;
 using kevin.Domain.Entities.AI;
+using kevin.Domain.EventBus;
+using kevin.Domain.Events;
 using kevin.Domain.Interfaces.IRepositories.AI;
 using kevin.Domain.Interfaces.IServices.AI;
 using kevin.Domain.Share.Dtos.AI;
@@ -1392,6 +1394,12 @@ namespace kevin.Application.Services.AI.Tools
             answerRow.CachedInputTokenCount = tokens?.CachedInputTokenCount;
             answerRow.ReasoningTokenCount = tokens?.ReasoningTokenCount;
             answerRow.DurationSeconds = (DateTime.UtcNow - runStart).TotalSeconds;
+            // 自动任务回复落库前发布 Token 记账事件：与单聊/群聊同路径写入使用明细并累加当月额度
+            // 回复行先建后改，此处 SaveChanges 时实体状态为 Modified，需按 Modified 事件发布
+            if ((answerRow.InputTokenCount ?? 0) + (answerRow.OutputTokenCount ?? 0) > 0)
+            {
+                answerRow.AddDomainEvent(new TAIChatHistorysCreatedEvent(answerRow), EventBusEnums.Modified);
+            }
             await aIChatHistorysRp.SaveChangesAsync();
             chat.LastMessage = CharLimits.Truncate(messageContent, CharLimits.ChatPreview, "...");
             await aIChatsRp.SaveChangesAsync();

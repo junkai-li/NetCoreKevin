@@ -982,8 +982,6 @@ namespace Kevin.EntityFrameworkCore.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AIChatsId");
-
                     b.HasIndex("AuthorAppId");
 
                     b.HasIndex("CreateTime");
@@ -995,6 +993,8 @@ namespace Kevin.EntityFrameworkCore.Migrations
                     b.HasIndex("DeleteUserId");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex(new[] { "AIChatsId", "IsSend", "Id" }, "IX_TAIChatHistorys_Chat_IsSend_Id");
 
                     b.ToTable("t_a_i_chat_historys", null, t =>
                         {
@@ -3847,6 +3847,10 @@ namespace Kevin.EntityFrameworkCore.Migrations
 
                     b.HasIndex("UserId", "QuotaMonth");
 
+                    b.HasIndex(new[] { "TenantId", "IsDelete", "CreateTime", "UserId" }, "IX_TAIUserTokenUsage_Tenant_Time_User");
+
+                    b.HasIndex(new[] { "TenantId", "UserId", "IsDelete", "CreateTime" }, "IX_TAIUserTokenUsage_Tenant_User_Time");
+
                     b.ToTable("t_a_i_user_token_usage", null, t =>
                         {
                             t.HasComment("用户Token使用明细");
@@ -5420,6 +5424,23 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         },
                         new
                         {
+                            Id = "1000/Menu/MyMenu/MyTokenUsage",
+                            Action = "MyTokenUsage",
+                            ActionName = "我的Token消耗",
+                            Area = "Menu",
+                            AreaName = "菜单",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            FullName = "菜单/我的/我的Token消耗",
+                            IsDelete = 0ul,
+                            IsManual = 1ul,
+                            Module = "MyMenu",
+                            ModuleName = "我的",
+                            PermissionType = 1,
+                            TenantId = 1000
+                        },
+                        new
+                        {
                             Id = "1000/Menu/MyMenu/MyAiMemories",
                             Action = "MyAiMemories",
                             ActionName = "我的智能体记忆",
@@ -5547,6 +5568,23 @@ namespace Kevin.EntityFrameworkCore.Migrations
                             CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
                             CreateUserId = 4514140314251222771L,
                             FullName = "菜单/AI管理/智能体群聊管理",
+                            IsDelete = 0ul,
+                            IsManual = 1ul,
+                            Module = "AIManagement",
+                            ModuleName = "AI管理",
+                            PermissionType = 1,
+                            TenantId = 1000
+                        },
+                        new
+                        {
+                            Id = "1000/Menu/AIManagement/AITokenUsage",
+                            Action = "AITokenUsage",
+                            ActionName = "Token消耗统计",
+                            Area = "Menu",
+                            AreaName = "菜单",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            FullName = "菜单/AI管理/Token消耗统计",
                             IsDelete = 0ul,
                             IsManual = 1ul,
                             Module = "AIManagement",

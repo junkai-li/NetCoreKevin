@@ -284,6 +284,7 @@ import {
   BankOutlined,
   CodeOutlined,
   HistoryOutlined,
+  PieChartOutlined,
   FullscreenOutlined,
   FullscreenExitOutlined,
   CloseOutlined,
@@ -326,6 +327,8 @@ import MyAITasks from "./ai/MyAITasks.vue";
 import MyAgentList from "./ai/MyAgentList.vue";
 import MyAgentMemories from "./ai/MyAgentMemories.vue";
 import OpenAICompatibleKey from "./ai/OpenAICompatibleKey.vue";
+import MyTokenUsage from "./ai/MyTokenUsage.vue";
+import TokenUsageManagement from "./ai/TokenUsageManagement.vue";
 import PositionManagement from "./organizational/PositionManagement.vue";
 import DepartmentManagement from "./organizational/DepartmentManagement.vue";
 import TenantManagement from "./TenantManagement.vue";
@@ -362,6 +365,7 @@ const routeComponentMap = {
   'ai-modelmg': AiModelMg,
   'ai-skilltoolmg': AiSkillToolMg,
   'ai-groupchatmg': AiGroupChatMg,
+  'ai-tokenusage': TokenUsageManagement,
   'my-message': MyMessages,
   'my-ai-chat': MyAIChat,
   'my-group-chat': MyGroupChat,
@@ -370,6 +374,7 @@ const routeComponentMap = {
   'my-ai-agents': MyAgentList,
   'my-ai-memories': MyAgentMemories,
     'my-openai-compatible-key': OpenAICompatibleKey,
+  'my-ai-token-usage': MyTokenUsage,
   'organizational-position': PositionManagement,
   'organizational-department': DepartmentManagement,
   'system-tenant': TenantManagement,
@@ -410,6 +415,7 @@ const pageTitleMap = {
   'ai-modelmg': '模型配置管理',
   'ai-skilltoolmg': 'AI技能工具管理',
   'ai-groupchatmg': '智能体群聊管理',
+  'ai-tokenusage': 'Token消耗统计',
   'my-message': '我的消息',
   'my-ai-chat': '我的AI对话',
   'my-group-chat': '我的群聊',
@@ -418,6 +424,7 @@ const pageTitleMap = {
   'my-ai-agents': '我的可用智能体',
   'my-ai-memories': '我的智能体记忆',
     'my-openai-compatible-key': 'OpenAI 对接密钥',
+  'my-ai-token-usage': '我的Token消耗',
   'organizational-position': '岗位管理',
   'organizational-department': '部门管理',
   'system-tenant': '租户管理',
@@ -485,6 +492,7 @@ const routePathMap = {
   'ai-modelmg': '/home/aimanagement/aimodelmg',
   'ai-skilltoolmg': '/home/aimanagement/aiskilltoolmg',
   'ai-groupchatmg': '/home/aimanagement/aigroupchatmg',
+  'ai-tokenusage': '/home/aimanagement/aitokenusage',
   'my-message': '/home/my/message',
   'my-ai-chat': '/home/my/ai-chat',
   'my-group-chat': '/home/my/group-chat',
@@ -492,6 +500,7 @@ const routePathMap = {
   'my-ai-agents': '/home/my/ai-agents',
   'my-ai-memories': '/home/my/ai-memories',
     'my-openai-compatible-key': '/home/my/openai-compatible-key',
+  'my-ai-token-usage': '/home/my/ai-token-usage',
   'my-ai-chat-room': '/home/my/ai-chat-room',
   'organizational-position': '/home/position/management',
   'organizational-department': '/home/department/management',
@@ -688,6 +697,7 @@ const menuList = ref([
       { key: 'my-ai-tasks', title: '我的AI自动任务', permission: 'Menu/MyMenu/MyAiTasks', icon: ScheduleOutlined },
       { key: 'my-ai-agents', title: '我的可用智能体', permission: 'Menu/MyMenu/MyAiAgents', icon: AppstoreOutlined },
       { key: 'my-openai-compatible-key', title: 'OpenAI 对接密钥', permission: 'Menu/MyMenu/MyOpenAICompatibleKey', icon: KeyOutlined },
+      { key: 'my-ai-token-usage', title: '我的Token消耗', permission: 'Menu/MyMenu/MyTokenUsage', icon: PieChartOutlined },
       { key: 'my-ai-memories', title: '我的智能体记忆', permission: 'Menu/MyMenu/MyAiMemories', icon: BookOutlined }
     ]
   },
@@ -702,7 +712,8 @@ const menuList = ref([
       { key: 'ai-kmssmg', title: '知识库管理', permission: 'Menu/AIManagement/AIKmssManagement', icon: BookOutlined },
       { key: 'ai-modelmg', title: '模型配置管理', permission: 'Menu/AIManagement/AIModelManagement', icon: SettingOutlined },
       { key: 'ai-skilltoolmg', title: 'AI技能工具管理', permission: 'Menu/AIManagement/AISkillToolManagement', icon: ToolOutlined },
-      { key: 'ai-groupchatmg', title: '智能体群聊管理', permission: 'Menu/AIManagement/AIGroupChatManagement', icon: TeamOutlined }
+      { key: 'ai-groupchatmg', title: '智能体群聊管理', permission: 'Menu/AIManagement/AIGroupChatManagement', icon: TeamOutlined },
+      { key: 'ai-tokenusage', title: 'Token消耗统计', permission: 'Menu/AIManagement/AITokenUsage', icon: PieChartOutlined }
     ]
   },
   {

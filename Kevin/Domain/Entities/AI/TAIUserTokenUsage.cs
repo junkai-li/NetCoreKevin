@@ -9,6 +9,8 @@ namespace kevin.Domain.Entities.AI
     [Description("用户Token使用明细")]
     [Index(nameof(UserId), nameof(QuotaMonth))]
     [Index(nameof(AIChatHistorysId), IsUnique = true)]
+    [Index(nameof(TenantId), nameof(IsDelete), nameof(CreateTime), nameof(UserId), Name = "IX_TAIUserTokenUsage_Tenant_Time_User")]
+    [Index(nameof(TenantId), nameof(UserId), nameof(IsDelete), nameof(CreateTime), Name = "IX_TAIUserTokenUsage_Tenant_User_Time")]
     public class TAIUserTokenUsage : CD
     {
         /// <summary>
