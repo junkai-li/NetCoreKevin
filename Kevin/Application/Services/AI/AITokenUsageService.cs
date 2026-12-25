@@ -3,7 +3,6 @@ using kevin.Domain.Interfaces.IRepositories;
 using kevin.Domain.Interfaces.IRepositories.AI;
 using kevin.Domain.Interfaces.IServices.AI;
 using kevin.Domain.Share.Dtos.AI;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace kevin.Application.Services.AI
 {
@@ -26,24 +25,18 @@ namespace kevin.Application.Services.AI
 
         public IUserRp UserRp { get; set; }
 
-        private readonly IMemoryCache _memoryCache;
-
         public AITokenUsageService(IHttpContextAccessor httpContextAccessor, IAIUserTokenUsageRp aiUserTokenUsageRp, IAIChatHistorysRp aiChatHistorysRp,
-            IAIChatsRp aiChatsRp, IAIAppsRp aiAppsRp, IUserRp userRp, IMemoryCache memoryCache) : base(httpContextAccessor)
+            IAIChatsRp aiChatsRp, IAIAppsRp aiAppsRp, IUserRp userRp) : base(httpContextAccessor)
         {
             AIUserTokenUsageRp = aiUserTokenUsageRp;
             AIChatHistorysRp = aiChatHistorysRp;
             AIChatsRp = aiChatsRp;
             AIAppsRp = aiAppsRp;
             UserRp = userRp;
-            _memoryCache = memoryCache;
         }
 
         /// <summary>明细列表里提问/回复摘要的最大展示长度</summary>
         private const int SummaryContentMaxLength = 120;
-
-        /// <summary>汇总结果缓存的秒数（页面切范围/多人查看管理页时避免重复全量聚合）</summary>
-        private const int SummaryCacheSeconds = 30;
 
         #region 汇总统计
 
@@ -54,29 +47,12 @@ namespace kevin.Application.Services.AI
             {
                 throw new UserFriendlyException("无法获取当前用户，请先登录");
             }
-            return await GetSummaryCachedAsync(userId, range);
+            return await BuildSummaryAsync(userId, range);
         }
 
         public async Task<AITokenUsageSummaryDto> GetPlatformSummaryAsync(string? range)
         {
-            return await GetSummaryCachedAsync(null, range);
-        }
-
-        /// <summary>
-        /// 汇总缓存：同租户同用户同范围 30 秒内直接返回，避免重复执行聚合查询
-        /// </summary>
-        private async Task<AITokenUsageSummaryDto> GetSummaryCachedAsync(long? onlyUserId, string? range)
-        {
-            var tenantId = CurrentUser.TenantId;
-            var window = ResolveRange(range);
-            var cacheKey = $"AITokenUsage:Summary:{tenantId}:{onlyUserId?.ToString() ?? "platform"}:{window.Range}";
-            if (_memoryCache.TryGetValue(cacheKey, out AITokenUsageSummaryDto? cached) && cached != null)
-            {
-                return cached;
-            }
-            var summary = await BuildSummaryAsync(onlyUserId, range);
-            _memoryCache.Set(cacheKey, summary, TimeSpan.FromSeconds(SummaryCacheSeconds));
-            return summary;
+            return await BuildSummaryAsync(null, range);
         }
 
         /// <summary>

@@ -1,10 +1,13 @@
-﻿namespace kevin.Domain.Entities.AI
+﻿using Microsoft.EntityFrameworkCore;
+
+namespace kevin.Domain.Entities.AI
 {
     /// <summary>
     /// AI对话
     /// </summary>
     [Table("TAIChats")]
     [Description("AI对话记录")]
+    [Index(nameof(IsHidden))]
     public class TAIChats : CUD_User
     {
         /// <summary>

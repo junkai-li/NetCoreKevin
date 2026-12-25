@@ -757,7 +757,7 @@ const loadConversations = async () => {
     // 调用真实API获取对话列表
     const response = await getAIChatsMyPageData({
       pageNum: 1,
-      pageSize: 200, // 获取足够多的对话记录
+      pageSize: 100, // 获取足够多的对话记录
     });
 
     if (response && response.code === 200 && response.data) {

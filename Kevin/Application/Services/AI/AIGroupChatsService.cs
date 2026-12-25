@@ -373,6 +373,21 @@ namespace kevin.Application.Services.AI
         };
 
         /// <summary>
+        /// 群聊流式事件序列化选项：long（群聊Id、智能体Id 等雪花Id）输出为字符串，避免浏览器 Number 精度丢失
+        /// </summary>
+        private static readonly JsonSerializerOptions GroupEventJsonOptions = CreateGroupEventJsonOptions();
+
+        private static JsonSerializerOptions CreateGroupEventJsonOptions()
+        {
+            var options = new JsonSerializerOptions
+            {
+                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            };
+            options.Converters.Add(new Common.Json.LongConverter());
+            return options;
+        }
+
+        /// <summary>
         /// 群聊执行引擎：装配群聊与成员 → 提问落库并写入共享历史 → 优先级+终结者协调循环 → 收尾
         /// </summary>
         public async Task<AIChatHistorysDto> SendToGroupAsync(AIChatHistorysDto par, Func<string, IChatStreamOutput> outputFactory, CancellationToken cancellationToken)
@@ -1521,7 +1536,7 @@ namespace kevin.Application.Services.AI
         private static Task WriteGroupEventAsync(IChatStreamOutput output, string type, Dictionary<string, object?> fields)
         {
             fields["type"] = type;
-            return output.WriteAsync("groupchatmsg", JsonSerializer.Serialize(fields));
+            return output.WriteAsync("groupchatmsg", JsonSerializer.Serialize(fields, GroupEventJsonOptions));
         }
 
         #endregion

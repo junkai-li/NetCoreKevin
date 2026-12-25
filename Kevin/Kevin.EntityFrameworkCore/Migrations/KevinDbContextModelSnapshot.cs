@@ -1601,6 +1601,8 @@ namespace Kevin.EntityFrameworkCore.Migrations
 
                     b.HasIndex("GroupChatId");
 
+                    b.HasIndex("IsHidden");
+
                     b.HasIndex("TenantId");
 
                     b.HasIndex("UpdateTime");
