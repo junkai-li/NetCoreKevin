@@ -55,6 +55,7 @@ An enterprise AI-agent platform on .NET 10 — RAG, skills, memory, multi-tenanc
 - **一库多租户**：共享库按 `TenantId` 隔离，接口层强制过滤，不用每个租户一套库。
 - **RBAC 权限**：菜单与 API 两个维度，权限点跟角色走；调试期可以用 `IsOpenPermission` 一把关掉。
 - **额度与审计**：每用户每月 Token 额度由定时任务颁发、请求时扣减；审计日志、慢查询告警、分环境文件日志都内置。
+- **Token 消耗统计**：个人端（我的 Token 消耗）按日统计趋势、智能体消耗占比与明细，明细可点开查看对应对话的提问与回复；管理端（AI 管理 → Token 消耗统计）查看全平台每日/每月消耗趋势、智能体消耗排行与占比饼图，支持最近一周 / 最近一月 / 最近一年切换；单聊、群聊与自动任务的消耗都纳入记账。
 - **对外集成**：腾讯云 / 阿里云 / 七牛三种对象存储，腾讯与阿里短信，钉钉消息，RabbitMQ / CAP 消息总线，Consul 服务发现，SignalR 实时推送。
 
 ### 给别的客户端留了口子
@@ -112,6 +113,12 @@ An enterprise AI-agent platform on .NET 10 — RAG, skills, memory, multi-tenanc
 | 任务列表 | 任务配置 | 执行记录 |
 |---|---|---|
 | ![任务列表](Doc/Img/list4/1.png) | ![任务配置](Doc/Img/list4/2.png) | ![执行记录](Doc/Img/list4/3.png) |
+
+### Token 消耗统计
+
+| 我的 Token 消耗 | 全平台 Token 消耗统计（最近一周） | 全平台 Token 消耗统计（最近一年） |
+|---|---|---|
+| ![我的 Token 消耗](Doc/Img/list9/1.png) | ![全平台 Token 消耗统计（最近一周）](Doc/Img/list9/2.png) | ![全平台 Token 消耗统计（最近一年）](Doc/Img/list9/3.png) |
 
 ### 后台管理（Vue 3 + Ant Design Vue）
 
@@ -546,6 +553,7 @@ kevin.abp.core/
 | **OpenAI 兼容** | `/v1/models`、`/v1/chat/completions`、Key 管理 | ✅ |
 | **任务调度** | Hangfire 定时任务与面板 | ✅ |
 | **Token 额度** | 月度额度颁发、请求扣减 | ✅ |
+| **Token 消耗统计** | 个人 / 全平台消耗趋势、智能体占比与明细（含自动任务） | ✅ |
 | **文件存储** | 腾讯云 / 阿里云 / 七牛 | ✅ |
 | **消息服务** | 钉钉消息、站内 SignalR 推送 | ✅ |
 
