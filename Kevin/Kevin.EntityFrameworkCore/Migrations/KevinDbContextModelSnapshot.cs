@@ -4717,6 +4717,18 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnName("id")
                         .HasComment("主键标识ID");
 
+                    b.Property<long>("AppId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("app_id")
+                        .HasComment("app_id");
+
+                    b.Property<string>("AppName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("app_name")
+                        .HasComment("app_name");
+
                     b.Property<string>("AssociatedId")
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)")

@@ -15,6 +15,10 @@
       <template v-else-if="column.dataIndex === 'sendUserName'">
         {{ record.sendUserName }}
       </template>
+
+      <template v-else-if="column.dataIndex === 'appName'">
+        {{ record.appName || '-' }}
+      </template>
       
       <template v-else-if="column.dataIndex === 'createUser'">
         {{ record.createUser }}
@@ -93,6 +97,11 @@ const allColumns = [
     key: 'sendUserName'
   },
   {
+    title: '智能体',
+    dataIndex: 'appName',
+    key: 'appName'
+  },
+  {
     title: '发布人',
     dataIndex: 'createUser',
     key: 'createUser'
@@ -121,6 +130,9 @@ const filteredColumns = computed(() => {
     case 'system':
       // 公告和系统消息显示发布人
       return allColumns.filter(col => col.dataIndex !== 'sendUserName')
+    case 'ai-user':
+      // AI消息显示来源智能体
+      return allColumns.filter(col => ['title', 'appName', 'createTime', 'action'].includes(col.dataIndex))
     default:
       return allColumns
   }

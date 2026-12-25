@@ -1192,7 +1192,7 @@ namespace kevin.Application.Services.AI.Tools
                     {
                         var failMsg = "任务未绑定智能体，无法执行，请编辑任务选择智能体";
                         await WriteTaskRunLogAsync(taskConfig, userIdL, taskName, taskContent, 0, "fail", failMsg, (DateTime.UtcNow - runStart).TotalSeconds);
-                        await NotifyTaskCompletedAsync(userId, taskName, failMsg, 0);
+                        await NotifyTaskCompletedAsync(userId, taskName, failMsg, 0, 0, "");
                         return "执行定时任务失败：" + userId + taskName + "，" + failMsg;
                     }
                     var aiapp = await _aIAppsService.GetNoPerDetails(appId);
@@ -1220,7 +1220,7 @@ namespace kevin.Application.Services.AI.Tools
                     var (messageContent, tokens) = await SendTaskMessageAsync(aiapp, aIModels, chatAgOs, taskContent, taskFallbackModels);
                     // 回填回复记录（含token统计与耗时）与对话摘要
                     await PersistTaskReplyAsync(chat, answerRow, messageContent, tokens, runStart);
-                    await NotifyTaskCompletedAsync(userId, taskName, messageContent, chat.Id);
+                    await NotifyTaskCompletedAsync(userId, taskName, messageContent, chat.Id, aiapp.Id, aiapp.Name);
                     // 执行记录：关联本次新建的隐藏对话，可在任务执行记录里点击查看 AI 对话详情
                     await WriteTaskRunLogAsync(taskConfig, userIdL, taskName, taskContent, chat.Id, "success", messageContent, (DateTime.UtcNow - runStart).TotalSeconds);
                     await UpdateTaskLastRunTimeAsync(taskConfig);
@@ -1400,7 +1400,7 @@ namespace kevin.Application.Services.AI.Tools
         /// <summary>
         /// 发送任务执行结果站内消息（有关联隐藏对话时一并带上，便于从消息直接定位到执行过程）
         /// </summary>
-        private async Task NotifyTaskCompletedAsync(string userId, string taskName, string messageContent, long chatId)
+        private async Task NotifyTaskCompletedAsync(string userId, string taskName, string messageContent, long chatId, long appId, string appName)
         {
             var message = new Domain.Share.Dtos.Msg.MessageDto
             {
@@ -1408,7 +1408,9 @@ namespace kevin.Application.Services.AI.Tools
                 Title = "AI:RunTask：执行任务" + taskName,
                 MessageContent = messageContent,
                 SysMsgType = MessageType.AI,
-                RecipientUserId = userId
+                RecipientUserId = userId,
+                AppId = appId,
+                AppName = appName ?? ""
             };
             if (chatId > 0)
             {

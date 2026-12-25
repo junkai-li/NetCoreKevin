@@ -106,8 +106,8 @@
           <a-descriptions-item label="标题">
             {{ detailData.title }}
           </a-descriptions-item>
-          <a-descriptions-item :label="activeTab === '3' ? '发布人' : '发送人'">
-            {{ activeTab === '3' ? detailData.createUser : detailData.sendUserName }}
+          <a-descriptions-item :label="activeTab === '3' ? '发布人' : activeTab === '6' ? '智能体' : '发送人'">
+            {{ activeTab === '3' ? detailData.createUser : activeTab === '6' ? (detailData.appName || '-') : detailData.sendUserName }}
           </a-descriptions-item>
           <a-descriptions-item label="时间">
             {{ detailData.createdTime ? formatDate(detailData.createdTime) : '' }}

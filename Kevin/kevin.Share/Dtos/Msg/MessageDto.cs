@@ -58,6 +58,17 @@ namespace kevin.Domain.Share.Dtos.Msg
         public string? RecipientUserName { get; set; } = "";
 
         /// <summary>
+        /// 智能体Id（AI消息来源智能体，0 表示无）
+        /// </summary>
+        public long AppId { get; set; }
+
+        /// <summary>
+        /// 智能体名称（AI消息来源智能体）
+        /// </summary>
+        [MaxLength(100)]
+        public string AppName { get; set; } = "";
+
+        /// <summary>
         /// 关联Id
         /// </summary>
         public string? AssociatedId { get; set; } = "";

@@ -1304,6 +1304,16 @@
             接收人信息
             </summary>
         </member>
+        <member name="P:kevin.Domain.Share.Dtos.Msg.MessageDto.AppId">
+            <summary>
+            智能体Id（AI消息来源智能体，0 表示无）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.Msg.MessageDto.AppName">
+            <summary>
+            智能体名称（AI消息来源智能体）
+            </summary>
+        </member>
         <member name="P:kevin.Domain.Share.Dtos.Msg.MessageDto.AssociatedId">
             <summary>
             关联Id

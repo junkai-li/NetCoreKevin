@@ -14,6 +14,7 @@
     <div class="msg-notify-title">
       <div class="msg-notify-title-left">
         <a-tag class="msg-notify-type" :color="msgTypeInfo(notify.sysMsgType).color">{{ msgTypeInfo(notify.sysMsgType).text }}</a-tag>
+        <a-tag v-if="notify.appName" class="msg-notify-app">{{ notify.appName }}</a-tag>
         <span class="msg-notify-title-text">{{ notify.title || '新消息' }}</span>
       </div>
       <CloseOutlined class="msg-notify-close" @click="emit('close')" />
