@@ -834,7 +834,7 @@ const showAgentSelectionModal = () => {
             href: "javascript:void(0)",
             onClick: () => {
               modal.destroy();
-              router.push("/aimanagement/aigroupchatmg");
+              router.push("/home/aimanagement/aigroupchatmg");
             },
           }, "管理群聊（新建/编辑/删除） →"),
         ]),
@@ -1786,7 +1786,11 @@ const handleGroupChatMsg = (raw) => {
       aiToolsContent: turn ? (turn.toolLog || '') : '',
       aiReasoningContent: turn ? (turn.reasonLog || '') : '',
       createdAt: new Date().toISOString(),
-      totalTokenCount: 0,
+      cachedInputTokenCount: evt.cachedInputTokenCount || 0,
+      inputTokenCount: evt.inputTokenCount || 0,
+      outputTokenCount: evt.outputTokenCount || 0,
+      totalTokenCount: evt.totalTokenCount || 0,
+      reasoningTokenCount: evt.reasoningTokenCount || 0,
       dbId: evt.dbId || null,
       sendStatus: evt.isSuccess ? 0 : 1,
       failReason: evt.isSuccess ? '' : '该成员发言失败',

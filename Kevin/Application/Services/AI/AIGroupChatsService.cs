@@ -38,6 +38,8 @@ namespace kevin.Application.Services.AI
 
         public IAIGroupChatMembersRp aIGroupChatMembersRp { get; set; }
 
+        public IAIGroupChatsBindIdService aIGroupChatsBindIdService { get; set; }
+
         public IAIAppsService aIAppsService { get; set; }
 
         public IAIPromptsService aIPromptsService { get; set; }
@@ -70,7 +72,7 @@ namespace kevin.Application.Services.AI
 
         private readonly IServiceScopeFactory _scopeFactory;
 
-        public AIGroupChatsService(IHttpContextAccessor _httpContextAccessor, IAIGroupChatsRp _aIGroupChatsRp, IAIGroupChatMembersRp _aIGroupChatMembersRp,
+        public AIGroupChatsService(IHttpContextAccessor _httpContextAccessor, IAIGroupChatsRp _aIGroupChatsRp, IAIGroupChatMembersRp _aIGroupChatMembersRp, IAIGroupChatsBindIdService _aIGroupChatsBindIdService,
             IAIAppsService _aIAppsService, IAIPromptsService _aIPromptsService, IAIModelsService _aIModelsService, IAIAgentService _aIAgentService,
             IKevinAIChatMessageStore _kevinAIChatMessageStore, IAIChatsService _aIChatsService, IAIChatsRp _aIChatsRp, IAIChatHistorysRp _aIChatHistorysRp,
             IAIGroupChatGateLogRp _aIGroupChatGateLogRp,
@@ -79,6 +81,7 @@ namespace kevin.Application.Services.AI
         {
             this.aIGroupChatsRp = _aIGroupChatsRp;
             this.aIGroupChatMembersRp = _aIGroupChatMembersRp;
+            this.aIGroupChatsBindIdService = _aIGroupChatsBindIdService;
             this.aIAppsService = _aIAppsService;
             this.aIPromptsService = _aIPromptsService;
             this.aIModelsService = _aIModelsService;
@@ -135,8 +138,14 @@ namespace kevin.Application.Services.AI
         /// </summary>
         public async Task<List<AIGroupChatsDto>> GetMyGroupChats()
         {
-            var list = await aIGroupChatsRp.Query(isTenant: true, isDataPer: false)
-                .Where(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId)
+            var query = aIGroupChatsRp.Query(isTenant: true, isDataPer: false)
+                .Where(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId);
+            if (!CurrentUser.IsSuperAdmin)
+            {
+                var groupChatIds = await GetMyGroupChatIdsAsync();
+                query = query.Where(t => groupChatIds.Contains(t.Id));
+            }
+            var list = await query
                 .Include(t => t.Members).ThenInclude(m => m.App)
                 .OrderByDescending(t => t.CreateTime)
                 .ToListAsync();
@@ -152,6 +161,19 @@ namespace kevin.Application.Services.AI
         }
 
         /// <summary>
+        /// 当前用户绑定的可用群聊Id（user_用户Id / role_角色Id 匹配）
+        /// </summary>
+        private async Task<List<long>> GetMyGroupChatIdsAsync()
+        {
+            var bindIds = new List<string> { "user_" + CurrentUser.UserId.ToString() };
+            if (CurrentUser.RoleIds?.Count > 0)
+            {
+                bindIds.AddRange(CurrentUser.RoleIds.Select(t => "role_" + t.ToString()).ToList());
+            }
+            return (await aIGroupChatsBindIdService.GetListById(bindIds)).Select(t => t.TAIGroupChatsId).ToList();
+        }
+
+        /// <summary>
         /// 获取群聊详情（含成员）
         /// </summary>
         public async Task<AIGroupChatsDto> GetDetails(long id)
@@ -162,6 +184,7 @@ namespace kevin.Application.Services.AI
             if (item == default) throw new UserFriendlyException("群聊不存在或已删除");
             var dto = item.MapTo<AIGroupChatsDto>();
             dto.Members = BuildMembersDtos(item);
+            dto.BindIds = (await aIGroupChatsBindIdService.GetListByBindId(dto.Id.ToString())).Select(t => t.BindId).ToList();
             return dto;
         }
 
@@ -238,6 +261,7 @@ namespace kevin.Application.Services.AI
                 });
             }
             await aIGroupChatsRp.SaveChangesAsync();
+            await aIGroupChatsBindIdService.BatchAddIds(add.Id.ToString(), par.BindIds ?? new List<string>());
             return true;
         }
 
@@ -272,6 +296,11 @@ namespace kevin.Application.Services.AI
                 .Include(t => t.Members).ThenInclude(m => m.App)
                 .FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId && t.Id == groupChatId);
             if (groupChat == default) throw new UserFriendlyException("群聊不存在或已删除");
+            if (!CurrentUser.IsSuperAdmin)
+            {
+                var groupChatIds = await GetMyGroupChatIdsAsync();
+                if (!groupChatIds.Contains(groupChat.Id)) throw new UserFriendlyException("该群聊未授权给当前用户使用");
+            }
             var members = groupChat.Members?.Where(t => t.IsDelete == false).OrderBy(t => t.Priority).ThenBy(t => t.Id).ToList() ?? new List<TAIGroupChatMembers>();
             if (members.Count == 0) throw new UserFriendlyException("该群聊没有可用成员，请先配置群聊成员");
 
@@ -357,6 +386,11 @@ namespace kevin.Application.Services.AI
                 .Include(t => t.Members).ThenInclude(m => m.App)
                 .FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId && t.Id == chat.GroupChatId, cancellationToken);
             if (groupChat == default) throw new UserFriendlyException("群聊不存在或已删除，请新建群聊会话");
+            if (!CurrentUser.IsSuperAdmin)
+            {
+                var groupChatIds = await GetMyGroupChatIdsAsync();
+                if (!groupChatIds.Contains(groupChat.Id)) throw new UserFriendlyException("该群聊未授权给当前用户使用");
+            }
             var members = groupChat.Members?.Where(t => t.IsDelete == false).OrderBy(t => t.Priority).ThenBy(t => t.Id).ToList() ?? new List<TAIGroupChatMembers>();
             if (members.Count == 0) throw new UserFriendlyException("该群聊没有可用成员，请先配置群聊成员");
             #endregion
@@ -1011,10 +1045,11 @@ namespace kevin.Application.Services.AI
                 {
                     // 发言写回共享历史（带发言人名称）：后续成员经历史提供器看到本轮完整发言
                     await AppendToGroupHistoryAsync(chat.Id, new ChatMessage(ChatRole.Assistant, reply.Content) { AuthorName = authorName }, reply.Id, ct);
-                    // Token 额度领域事件：与单聊同路径记录用量
+                    // Token 额度领域事件：与单聊同路径记录用量；发言记录先行落库，收尾时为 Modified 状态，
+                    // 领域事件总线按实体状态分派事件，需用 Modified 才能被发布
                     if ((reply.InputTokenCount ?? 0) + (reply.OutputTokenCount ?? 0) > 0)
                     {
-                        reply.AddDomainEvent(new TAIChatHistorysCreatedEvent(reply), EventBusEnums.Add);
+                        reply.AddDomainEvent(new TAIChatHistorysCreatedEvent(reply), EventBusEnums.Modified);
                     }
                     // 成员待办落库：按会话+发言人覆盖（一次性会话不落主表 Session），失败只记日志不影响发言
                     try
@@ -1063,6 +1098,11 @@ namespace kevin.Application.Services.AI
                 ["isSuccess"] = reply.SendStatus == AIChatHistorysSendStatusEnums.Success,
                 ["round"] = round,
                 ["durationSeconds"] = reply.DurationSeconds,
+                ["cachedInputTokenCount"] = reply.CachedInputTokenCount ?? 0,
+                ["inputTokenCount"] = reply.InputTokenCount ?? 0,
+                ["outputTokenCount"] = reply.OutputTokenCount ?? 0,
+                ["totalTokenCount"] = reply.TotalTokenCount ?? 0,
+                ["reasoningTokenCount"] = reply.ReasoningTokenCount ?? 0,
             });
             return reply;
         }

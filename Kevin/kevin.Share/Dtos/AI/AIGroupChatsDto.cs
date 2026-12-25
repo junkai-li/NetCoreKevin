@@ -44,5 +44,10 @@ namespace kevin.Domain.Share.Dtos.AI
         /// 群聊成员（保存时整体提交，服务端按 GroupChatId 全量重建）
         /// </summary>
         public List<AIGroupChatMembersDto>? Members { get; set; }
+
+        /// <summary>
+        /// 关联的绑定ID（user_用户Id / role_角色Id）
+        /// </summary>
+        public List<string> BindIds { get; set; } = new List<string>();
     }
 }

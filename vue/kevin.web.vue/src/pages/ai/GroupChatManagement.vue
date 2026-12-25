@@ -100,62 +100,117 @@
       @ok="handleSubmit"
       @cancel="modalVisible = false"
     >
-      <a-form :label-col="{ span: 4 }" :wrapper-col="{ span: 20 }" class="gc-form">
-        <a-form-item label="群聊名称" required>
-          <a-input v-model:value="formData.name" placeholder="如：方案评审小组" :maxlength="200" />
-        </a-form-item>
-        <a-form-item label="图标">
-          <a-input v-model:value="formData.icon" placeholder="emoji 或图片地址，如 👥" :maxlength="500" />
-        </a-form-item>
-        <a-form-item label="描述">
-          <a-textarea v-model:value="formData.describe" placeholder="这个群聊用来做什么？" :rows="2" :maxlength="500" />
-        </a-form-item>
-        <a-form-item label="最大轮数" extra="每轮：所有非主持人成员按优先级从小到大依次发言一遍；每轮结束后由主持人判断讨论是否已充分，充分则提前总结收尾，否则最多跑满设定轮数。建议 1~2 轮，避免重复发言">
-          <a-input-number v-model:value="formData.maxRounds" :min="1" :max="20" style="width: 160px" />
-        </a-form-item>
-        <a-form-item label="群聊成员" required>
-          <div class="gc-member-editor">
-            <div class="gc-member-row" v-for="(m, i) in formData.members" :key="m._key">
-              <a-select
-                class="gc-member-app"
-                v-model:value="m.appId"
-                placeholder="选择智能体"
-                show-search
-                option-filter-prop="label"
-                :options="appOptions"
+      <a-tabs v-model:activeKey="modalTabKey">
+        <a-tab-pane key="base" tab="群聊配置">
+          <a-form :label-col="{ span: 4 }" :wrapper-col="{ span: 20 }" class="gc-form">
+            <a-form-item label="群聊名称" required>
+              <a-input v-model:value="formData.name" placeholder="如：方案评审小组" :maxlength="200" />
+            </a-form-item>
+            <a-form-item label="图标">
+              <a-input v-model:value="formData.icon" placeholder="emoji 或图片地址，如 👥" :maxlength="500" />
+            </a-form-item>
+            <a-form-item label="描述">
+              <a-textarea v-model:value="formData.describe" placeholder="这个群聊用来做什么？" :rows="2" :maxlength="500" />
+            </a-form-item>
+            <a-form-item label="最大轮数" extra="每轮：所有非主持人成员按优先级从小到大依次发言一遍；每轮结束后由主持人判断讨论是否已充分，充分则提前总结收尾，否则最多跑满设定轮数。建议 1~2 轮，避免重复发言">
+              <a-input-number v-model:value="formData.maxRounds" :min="1" :max="20" style="width: 160px" />
+            </a-form-item>
+            <a-form-item label="群聊成员" required>
+              <div class="gc-member-editor">
+                <div class="gc-member-row" v-for="(m, i) in formData.members" :key="m._key">
+                  <a-select
+                    class="gc-member-app"
+                    v-model:value="m.appId"
+                    placeholder="选择智能体"
+                    show-search
+                    option-filter-prop="label"
+                    :options="appOptions"
+                  />
+                  <a-tooltip title="发言顺序：数字越小越先发言，每轮按 0 → 1 → 2… 轮流；建议间隔 10 留插入余地">
+                    <span class="gc-member-label">优先级(越小越先)</span>
+                  </a-tooltip>
+                  <a-input-number v-model:value="m.priority" :min="0" :max="99" style="width: 100px" />
+                  <a-tooltip title="最多勾选一位：不参与轮次循环，在所有成员讨论结束后做最终总结发言；设大优先级(如 99)使其显示在列表末尾">
+                    <span class="gc-member-label">主持人</span>
+                  </a-tooltip>
+                  <a-switch v-model:checked="m.isTerminator" size="small" />
+                  <a-input class="gc-member-role" v-model:value="m.rolePrompt" placeholder="角色提示词（可选）" :maxlength="2000" />
+                  <a-button type="text" danger @click="removeMember(i)">
+                    <delete-outlined />
+                  </a-button>
+                </div>
+                <a-button type="dashed" block @click="addMember">
+                  <template #icon><PlusOutlined /></template>
+                  添加成员
+                </a-button>
+                <div class="gc-member-tip">
+                  发言顺序：优先级数字越小越先发言（0 最先），每轮所有非主持人成员按此顺序依次发言一遍，共发言 MaxRounds 轮；
+                  勾选"主持人"的成员不参与轮次循环，每轮结束后由它判断讨论是否已充分——充分则提前做最终总结，否则继续下一轮（最多 MaxRounds 轮）；
+                  无主持人时，跑满轮次后最后一位发言的成员即为最终回答。
+                </div>
+              </div>
+            </a-form-item>
+          </a-form>
+        </a-tab-pane>
+        <a-tab-pane key="bind" tab="用户/角色绑定">
+          <a-tabs v-model:activeKey="bindTabKey">
+            <a-tab-pane key="users" tab="绑定用户">
+              <div style="margin-bottom: 8px;">
+                <a-input-search
+                  v-model:value="userSearchValue"
+                  placeholder="搜索用户名或账号"
+                  style="width: 250px;"
+                  @search="handleUserSearch"
+                  allowClear
+                />
+              </div>
+              <a-table
+                :columns="userColumns"
+                :data-source="userList"
+                :pagination="userPagination"
+                :row-selection="userRowSelection"
+                :loading="userLoading"
+                :scroll="{ y: 300 }"
+                row-key="id"
+                size="small"
+                @change="handleUserTableChange"
               />
-              <a-tooltip title="发言顺序：数字越小越先发言，每轮按 0 → 1 → 2… 轮流；建议间隔 10 留插入余地">
-                <span class="gc-member-label">优先级(越小越先)</span>
-              </a-tooltip>
-              <a-input-number v-model:value="m.priority" :min="0" :max="99" style="width: 100px" />
-              <a-tooltip title="最多勾选一位：不参与轮次循环，在所有成员讨论结束后做最终总结发言；设大优先级(如 99)使其显示在列表末尾">
-                <span class="gc-member-label">主持人</span>
-              </a-tooltip>
-              <a-switch v-model:checked="m.isTerminator" size="small" />
-              <a-input class="gc-member-role" v-model:value="m.rolePrompt" placeholder="角色提示词（可选）" :maxlength="2000" />
-              <a-button type="text" danger @click="removeMember(i)">
-                <delete-outlined />
-              </a-button>
-            </div>
-            <a-button type="dashed" block @click="addMember">
-              <template #icon><PlusOutlined /></template>
-              添加成员
-            </a-button>
-            <div class="gc-member-tip">
-              发言顺序：优先级数字越小越先发言（0 最先），每轮所有非主持人成员按此顺序依次发言一遍，共发言 MaxRounds 轮；
-              勾选"主持人"的成员不参与轮次循环，每轮结束后由它判断讨论是否已充分——充分则提前做最终总结，否则继续下一轮（最多 MaxRounds 轮）；
-              无主持人时，跑满轮次后最后一位发言的成员即为最终回答。
-            </div>
+            </a-tab-pane>
+            <a-tab-pane key="roles" tab="绑定角色">
+              <div style="margin-bottom: 8px;">
+                <a-input-search
+                  v-model:value="roleSearchValue"
+                  placeholder="搜索角色名称"
+                  style="width: 250px;"
+                  @search="handleRoleSearch"
+                  allowClear
+                />
+              </div>
+              <a-table
+                :columns="roleColumns"
+                :data-source="roleList"
+                :pagination="rolePagination"
+                :row-selection="roleRowSelection"
+                :loading="roleLoading"
+                :scroll="{ y: 300 }"
+                row-key="id"
+                size="small"
+                @change="handleRoleTableChange"
+              />
+            </a-tab-pane>
+          </a-tabs>
+          <div class="gc-selected-summary" v-if="selectedBindCount > 0">
+            已选择 {{ selectedBindCount }} 个用户/角色
           </div>
-        </a-form-item>
-      </a-form>
+        </a-tab-pane>
+      </a-tabs>
     </a-modal>
   </div>
 </template>
 
 <script setup>
 import '../../css/CardTable.css';
-import { ref, reactive, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted } from 'vue';
 import {
   TeamOutlined,
   PlusOutlined,
@@ -171,6 +226,8 @@ import {
   deleteAIGroupChat
 } from '@/api/ai/aigroupchats';
 import { getMyAIAppsALLList } from '@/api/ai/aiapps';
+import { getUserList } from '@/api/userapi';
+import { getRolePage } from '@/api/roleapi';
 
 const groupChatList = ref([]);
 const appOptions = ref([]);
@@ -184,6 +241,8 @@ const pagination = reactive({
 const modalVisible = ref(false);
 const modalType = ref('add');
 const confirmLoading = ref(false);
+const modalTabKey = ref('base');
+const bindTabKey = ref('users');
 const searchKeyword = ref('');
 const formData = reactive({
   id: 0,
@@ -191,7 +250,8 @@ const formData = reactive({
   icon: '',
   describe: '',
   maxRounds: 1,
-  members: []
+  members: [],
+  bindIds: []
 });
 
 let memberKeySeed = 0;
@@ -203,6 +263,7 @@ const emptyForm = () => {
   formData.describe = '';
   formData.maxRounds = 1;
   formData.members = [];
+  formData.bindIds = [];
 };
 
 const addMember = (m = {}) => {
@@ -228,6 +289,118 @@ const loadAppOptions = async () => {
   } catch (error) {
     console.error('加载智能体列表失败:', error);
   }
+};
+
+// 绑定用户/角色列表状态
+const userList = ref([]);
+const roleList = ref([]);
+const userSearchValue = ref('');
+const roleSearchValue = ref('');
+const userLoading = ref(false);
+const roleLoading = ref(false);
+const userPagination = reactive({
+  current: 1,
+  pageSize: 100,
+  total: 0,
+  showSizeChanger: true,
+  pageSizeOptions: ['100', '500', '1000', '2000'],
+  showTotal: (total) => `共 ${total} 条`
+});
+const rolePagination = reactive({
+  current: 1,
+  pageSize: 100,
+  total: 0,
+  showSizeChanger: true,
+  pageSizeOptions: ['100', '500', '1000', '2000'],
+  showTotal: (total) => `共 ${total} 条`
+});
+const userColumns = [
+  { title: '用户名', dataIndex: 'name', key: 'name' },
+  { title: '账号', dataIndex: 'phone', key: 'phone' }
+];
+const roleColumns = [
+  { title: '角色名称', dataIndex: 'name', key: 'name' }
+];
+const userRowSelection = computed(() => ({
+  selectedRowKeys: formData.bindIds
+    .filter((id) => String(id).startsWith('user_'))
+    .map((id) => String(id).replace('user_', '')),
+  onChange: (selectedRowKeys) => {
+    const roleIds = formData.bindIds.filter((id) => String(id).startsWith('role_'));
+    formData.bindIds = [...roleIds, ...selectedRowKeys.map((id) => `user_${id}`)];
+  },
+  preserveSelectedRows: true
+}));
+const roleRowSelection = computed(() => ({
+  selectedRowKeys: formData.bindIds
+    .filter((id) => String(id).startsWith('role_'))
+    .map((id) => String(id).replace('role_', '')),
+  onChange: (selectedRowKeys) => {
+    const userIds = formData.bindIds.filter((id) => String(id).startsWith('user_'));
+    formData.bindIds = [...userIds, ...selectedRowKeys.map((id) => `role_${id}`)];
+  },
+  preserveSelectedRows: true
+}));
+const selectedBindCount = computed(() => formData.bindIds?.length || 0);
+
+const loadUserList = async () => {
+  try {
+    userLoading.value = true;
+    const response = await getUserList({
+      pageNum: userPagination.current,
+      pageSize: userPagination.pageSize,
+      searchKey: userSearchValue.value || undefined
+    });
+    if (response && response.code === 200 && response.data) {
+      userList.value = response.data.data || response.data.list || [];
+      userPagination.total = response.data.total || 0;
+    }
+  } catch (error) {
+    console.error('加载用户列表失败:', error);
+  } finally {
+    userLoading.value = false;
+  }
+};
+
+const loadRoleList = async () => {
+  try {
+    roleLoading.value = true;
+    const response = await getRolePage({
+      pageNum: rolePagination.current,
+      pageSize: rolePagination.pageSize,
+      searchKey: roleSearchValue.value || undefined
+    });
+    if (response && response.code === 200) {
+      roleList.value = response.data.data || response.data.list || response.data || [];
+      rolePagination.total = response.data.total || 0;
+    }
+  } catch (error) {
+    console.error('加载角色列表失败:', error);
+  } finally {
+    roleLoading.value = false;
+  }
+};
+
+const handleUserSearch = () => {
+  userPagination.current = 1;
+  loadUserList();
+};
+
+const handleRoleSearch = () => {
+  rolePagination.current = 1;
+  loadRoleList();
+};
+
+const handleUserTableChange = (pagination) => {
+  userPagination.current = pagination.current;
+  userPagination.pageSize = pagination.pageSize;
+  loadUserList();
+};
+
+const handleRoleTableChange = (pagination) => {
+  rolePagination.current = pagination.current;
+  rolePagination.pageSize = pagination.pageSize;
+  loadRoleList();
 };
 
 const onSearch = (value) => {
@@ -259,6 +432,7 @@ const loadGroupChatData = async () => {
 
 const showAddModal = () => {
   modalType.value = 'add';
+  modalTabKey.value = 'base';
   emptyForm();
   addMember();
   modalVisible.value = true;
@@ -271,11 +445,13 @@ const showEditModal = async (record) => {
     if (response && response.code === 200) {
       const d = response.data;
       emptyForm();
+      modalTabKey.value = 'base';
       formData.id = d.id;
       formData.name = d.name || '';
       formData.icon = d.icon || '';
       formData.describe = d.describe || '';
       formData.maxRounds = d.maxRounds || 1;
+      formData.bindIds = d.bindIds || [];
       (d.members || []).forEach((m) => addMember(m));
       modalVisible.value = true;
     }
@@ -334,6 +510,7 @@ const handleSubmit = async () => {
       icon: formData.icon || '',
       describe: formData.describe || '',
       maxRounds: formData.maxRounds,
+      bindIds: formData.bindIds || [],
       members: members.map((m) => ({
         appId: m.appId,
         priority: m.priority,
@@ -358,6 +535,8 @@ const handleSubmit = async () => {
 onMounted(() => {
   loadGroupChatData();
   loadAppOptions();
+  loadUserList();
+  loadRoleList();
 });
 </script>
 
@@ -433,5 +612,13 @@ onMounted(() => {
   font-size: 12px;
   color: #999;
   line-height: 1.6;
+}
+.gc-selected-summary {
+  margin-top: 8px;
+  padding: 8px;
+  background: #f0f0f0;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--accent);
 }
 </style>
