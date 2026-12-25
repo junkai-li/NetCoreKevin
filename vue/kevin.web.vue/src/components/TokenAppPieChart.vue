@@ -8,11 +8,11 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
 import * as echarts from 'echarts/core';
 import { PieChart } from 'echarts/charts';
-import { TooltipComponent, LegendComponent } from 'echarts/components';
+import { TooltipComponent, LegendComponent, TitleComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { formatTokenFull, formatTokenShort, toNumber, TOKEN_CHART_COLORS } from '../utils/tokenFormat';
 
-echarts.use([PieChart, TooltipComponent, LegendComponent, CanvasRenderer]);
+echarts.use([PieChart, TooltipComponent, LegendComponent, TitleComponent, CanvasRenderer]);
 
 const props = defineProps({
   // 智能体统计：[{ appId, appName, totalTokens, callCount, percent }]
@@ -71,26 +71,59 @@ const buildOption = () => {
     callCount: toNumber(t.callCount),
     percent: toNumber(t.percent),
   }));
+  const total = seriesData.reduce((sum, t) => sum + toNumber(t.value), 0);
+  const tooltipRow = (label, value) =>
+    `<div style="display:flex;align-items:center;justify-content:space-between;gap:24px;line-height:22px">` +
+    `<span style="color:#6b7280">${label}</span>` +
+    `<b style="font-variant-numeric:tabular-nums">${value}</b></div>`;
+
   return {
     color: TOKEN_CHART_COLORS,
+    title: [
+      {
+        text: formatTokenShort(total),
+        left: 'center',
+        top: '42%',
+        textStyle: { color: '#1f2937', fontSize: 20, fontWeight: 700 },
+      },
+      {
+        text: '总消耗 Token',
+        left: 'center',
+        top: '53%',
+        textStyle: { color: '#9aa4b2', fontSize: 12, fontWeight: 400 },
+      },
+    ],
     tooltip: {
       trigger: 'item',
+      confine: true,
+      backgroundColor: '#fff',
+      borderColor: '#e9eef5',
+      borderWidth: 1,
+      padding: [10, 14],
+      textStyle: { color: '#374151', fontSize: 12 },
+      extraCssText: 'border-radius:10px;box-shadow:0 12px 28px -12px rgba(15, 35, 95, 0.28);',
       formatter: (param) => {
         const item = param.data || {};
         return [
-          `<div style="font-weight:600;margin-bottom:4px">${item.name || ''}</div>`,
-          `<div>消耗 Token：<b>${formatTokenFull(item.value)}</b></div>`,
-          `<div>调用次数：${formatTokenFull(item.callCount)} 次</div>`,
-          `<div>占比：${param.percent}%</div>`,
+          `<div style="font-weight:600;color:#1f2937;margin-bottom:4px">${item.name || ''}</div>`,
+          tooltipRow('消耗 Token', formatTokenFull(item.value)),
+          tooltipRow('调用次数', `${formatTokenFull(item.callCount)} 次`),
+          tooltipRow('占比', `${toNumber(param.percent).toFixed(1)}%`),
         ].join('');
       },
     },
     legend: {
       type: 'scroll',
-      orient: 'vertical',
-      right: 0,
-      top: 'middle',
-      textStyle: { color: '#595959' },
+      orient: 'horizontal',
+      bottom: 0,
+      left: 'center',
+      icon: 'circle',
+      itemWidth: 8,
+      itemHeight: 8,
+      itemGap: 14,
+      textStyle: { color: '#596273', fontSize: 12 },
+      pageIconSize: 10,
+      pageTextStyle: { color: '#9aa4b2' },
       formatter: (name) => {
         const item = seriesData.find((t) => t.name === name);
         return item ? `${name}（${formatTokenShort(item.value)}）` : name;
@@ -100,17 +133,18 @@ const buildOption = () => {
       {
         name: '智能体Token消耗',
         type: 'pie',
-        radius: ['45%', '70%'],
-        center: ['38%', '50%'],
+        radius: ['48%', '68%'],
+        center: ['50%', '50%'],
+        padAngle: 2,
         avoidLabelOverlap: true,
-        itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
-        label: {
-          show: true,
-          formatter: '{b}\n{d}%',
-          color: '#595959',
-          fontSize: 12,
+        itemStyle: { borderRadius: 8, borderColor: '#fff', borderWidth: 3 },
+        label: { show: false },
+        labelLine: { show: false },
+        emphasis: {
+          scale: true,
+          scaleSize: 6,
+          itemStyle: { shadowBlur: 14, shadowColor: 'rgba(15, 35, 95, 0.22)' },
         },
-        labelLine: { length: 10, length2: 8 },
         data: seriesData,
       },
     ],

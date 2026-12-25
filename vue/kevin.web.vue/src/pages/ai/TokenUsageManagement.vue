@@ -4,66 +4,87 @@
     <a-card class="overview-card" :bordered="false">
       <div class="overview-header">
         <div class="overview-title">
-          <BarChartOutlined class="title-icon" />
-          <span>全平台 Token 消耗统计</span>
+          <span class="title-badge"><BarChartOutlined /></span>
+          <div class="title-text">
+            <span class="title-main">全平台 Token 消耗统计</span>
+            <span class="title-desc">全平台用户与智能体的 Token 消耗概览</span>
+          </div>
         </div>
-        <a-radio-group v-model:value="range" button-style="solid" @change="loadSummary">
+        <a-radio-group v-model:value="range" class="range-switch" button-style="solid" @change="loadSummary">
           <a-radio-button value="week">最近一周</a-radio-button>
           <a-radio-button value="month">最近一个月</a-radio-button>
           <a-radio-button value="year">最近一年</a-radio-button>
         </a-radio-group>
       </div>
       <a-row :gutter="[16, 16]" class="overview-stats">
-        <a-col :xs="12" :sm="8" :lg="4">
-          <div class="stat-tile">
-            <div class="stat-label">今日消耗</div>
+        <a-col :xs="24" :sm="12" :md="8" :lg="4">
+          <div class="stat-tile tone-blue">
+            <div class="stat-top">
+              <span class="stat-label">今日消耗</span>
+              <span class="stat-icon"><ThunderboltOutlined /></span>
+            </div>
             <a-tooltip :title="formatTokenFull(overview.todayTokens)">
               <div class="stat-value">{{ formatTokenShort(overview.todayTokens) }}</div>
             </a-tooltip>
-            <div class="stat-sub">{{ overview.todayCount || 0 }} 次调用</div>
+            <div class="stat-sub"><span class="stat-dot"></span>{{ overview.todayCount || 0 }} 次调用</div>
           </div>
         </a-col>
-        <a-col :xs="12" :sm="8" :lg="4">
-          <div class="stat-tile">
-            <div class="stat-label">近一周消耗</div>
+        <a-col :xs="24" :sm="12" :md="8" :lg="4">
+          <div class="stat-tile tone-cyan">
+            <div class="stat-top">
+              <span class="stat-label">近一周消耗</span>
+              <span class="stat-icon"><CalendarOutlined /></span>
+            </div>
             <a-tooltip :title="formatTokenFull(overview.weekTokens)">
               <div class="stat-value">{{ formatTokenShort(overview.weekTokens) }}</div>
             </a-tooltip>
-            <div class="stat-sub">{{ overview.weekCount || 0 }} 次调用</div>
+            <div class="stat-sub"><span class="stat-dot"></span>{{ overview.weekCount || 0 }} 次调用</div>
           </div>
         </a-col>
-        <a-col :xs="12" :sm="8" :lg="4">
-          <div class="stat-tile">
-            <div class="stat-label">近一个月消耗</div>
+        <a-col :xs="24" :sm="12" :md="8" :lg="4">
+          <div class="stat-tile tone-violet">
+            <div class="stat-top">
+              <span class="stat-label">近一个月消耗</span>
+              <span class="stat-icon"><RiseOutlined /></span>
+            </div>
             <a-tooltip :title="formatTokenFull(overview.monthTokens)">
               <div class="stat-value">{{ formatTokenShort(overview.monthTokens) }}</div>
             </a-tooltip>
-            <div class="stat-sub">{{ overview.monthCount || 0 }} 次调用</div>
+            <div class="stat-sub"><span class="stat-dot"></span>{{ overview.monthCount || 0 }} 次调用</div>
           </div>
         </a-col>
-        <a-col :xs="12" :sm="8" :lg="4">
-          <div class="stat-tile">
-            <div class="stat-label">近一年消耗</div>
+        <a-col :xs="24" :sm="12" :md="8" :lg="4">
+          <div class="stat-tile tone-amber">
+            <div class="stat-top">
+              <span class="stat-label">近一年消耗</span>
+              <span class="stat-icon"><LineChartOutlined /></span>
+            </div>
             <a-tooltip :title="formatTokenFull(overview.yearTokens)">
               <div class="stat-value">{{ formatTokenShort(overview.yearTokens) }}</div>
             </a-tooltip>
-            <div class="stat-sub">{{ overview.yearCount || 0 }} 次调用</div>
+            <div class="stat-sub"><span class="stat-dot"></span>{{ overview.yearCount || 0 }} 次调用</div>
           </div>
         </a-col>
-        <a-col :xs="12" :sm="8" :lg="4">
-          <div class="stat-tile">
-            <div class="stat-label">累计消耗</div>
+        <a-col :xs="24" :sm="12" :md="8" :lg="4">
+          <div class="stat-tile tone-primary">
+            <div class="stat-top">
+              <span class="stat-label">累计消耗</span>
+              <span class="stat-icon"><FundOutlined /></span>
+            </div>
             <a-tooltip :title="formatTokenFull(overview.totalTokens)">
               <div class="stat-value">{{ formatTokenShort(overview.totalTokens) }}</div>
             </a-tooltip>
-            <div class="stat-sub">{{ overview.totalCount || 0 }} 次调用</div>
+            <div class="stat-sub"><span class="stat-dot"></span>{{ overview.totalCount || 0 }} 次调用</div>
           </div>
         </a-col>
-        <a-col :xs="12" :sm="8" :lg="4">
-          <div class="stat-tile stat-tile-user">
-            <div class="stat-label">近 30 天活跃用户</div>
+        <a-col :xs="24" :sm="12" :md="8" :lg="4">
+          <div class="stat-tile tone-green">
+            <div class="stat-top">
+              <span class="stat-label">近30天活跃用户</span>
+              <span class="stat-icon"><TeamOutlined /></span>
+            </div>
             <div class="stat-value">{{ overview.monthActiveUsers || 0 }}</div>
-            <div class="stat-sub">有消耗记录的用户数</div>
+            <div class="stat-sub"><span class="stat-dot"></span>有消耗记录的用户数</div>
           </div>
         </a-col>
       </a-row>
@@ -112,7 +133,7 @@
       >
         <template #bodyCell="{ column, record, index }">
           <template v-if="column.key === 'rank'">
-            <span class="rank-badge" :class="{ top: index < 3 }">{{ index + 1 }}</span>
+            <span class="rank-badge" :class="index < 3 ? ['top', 'top-' + (index + 1)] : []">{{ index + 1 }}</span>
           </template>
           <template v-else-if="column.key === 'appName'">
             <span class="app-name">{{ record.appName }}</span>
@@ -132,7 +153,7 @@
                 :percent="Math.min(100, Number(record.percent) || 0)"
                 size="small"
                 :show-info="false"
-                :stroke-color="'#1677ff'"
+                :stroke-color="{ '0%': '#7cb8ff', '100%': '#1677ff' }"
               />
               <span class="percent-text">{{ record.percent }}%</span>
             </div>
@@ -209,7 +230,7 @@
         :pagination="pagination"
         row-key="id"
         size="middle"
-        :scroll="{ x: 1200 }"
+        :scroll="{ x: 1029 }"
         @change="handleTableChange"
       >
         <template #bodyCell="{ column, record }">
@@ -285,7 +306,17 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue';
-import { BarChartOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons-vue';
+import {
+  BarChartOutlined,
+  CalendarOutlined,
+  EyeOutlined,
+  FundOutlined,
+  LineChartOutlined,
+  ReloadOutlined,
+  RiseOutlined,
+  TeamOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons-vue';
 import TokenTrendChart from '../../components/TokenTrendChart.vue';
 import TokenAppPieChart from '../../components/TokenAppPieChart.vue';
 import { getPlatformTokenUsageSummary, getPlatformTokenUsagePage, getPlatformTokenUsageDetail } from '../../api/ai/aitokenusage';
@@ -405,15 +436,15 @@ const appOptions = computed(() => {
 });
 
 const usageColumns = [
-  { title: '时间', dataIndex: 'createTime', key: 'createTime', width: 170 },
-  { title: '使用人', dataIndex: 'userName', key: 'userName', width: 120, ellipsis: true },
-  { title: '智能体', dataIndex: 'appName', key: 'appName', width: 140 },
-  { title: '会话', dataIndex: 'chatName', key: 'chatName', width: 150, ellipsis: true },
-  { title: '提问摘要', dataIndex: 'askContent', key: 'askContent', width: 240 },
-  { title: '输入 Token', dataIndex: 'inputTokenCount', key: 'inputTokenCount', width: 120, align: 'right' },
-  { title: '输出 Token', dataIndex: 'outputTokenCount', key: 'outputTokenCount', width: 120, align: 'right' },
-  { title: '合计 Token', dataIndex: 'totalTokenCount', key: 'totalTokenCount', width: 130, align: 'right' },
-  { title: '操作', key: 'action', width: 120, fixed: 'right' },
+  { title: '时间', dataIndex: 'createTime', key: 'createTime', width: 155 },
+  { title: '使用人', dataIndex: 'userName', key: 'userName', width: 80, ellipsis: true },
+  { title: '智能体', dataIndex: 'appName', key: 'appName', width: 120 },
+  { title: '会话', dataIndex: 'chatName', key: 'chatName', width: 110, ellipsis: true },
+  { title: '提问摘要', dataIndex: 'askContent', key: 'askContent', width: 157 },
+  { title: '输入 Token', dataIndex: 'inputTokenCount', key: 'inputTokenCount', width: 92, align: 'right' },
+  { title: '输出 Token', dataIndex: 'outputTokenCount', key: 'outputTokenCount', width: 92, align: 'right' },
+  { title: '合计 Token', dataIndex: 'totalTokenCount', key: 'totalTokenCount', width: 105, align: 'right' },
+  { title: '操作', key: 'action', width: 118, fixed: 'right' },
 ];
 
 const loadUsageList = async () => {
@@ -488,174 +519,4 @@ onMounted(() => {
 });
 </script>
 
-<style scoped>
-.token-usage-page {
-  padding: 4px;
-}
-.overview-card,
-.chart-card,
-.section-card {
-  border-radius: 10px;
-  margin-bottom: 16px;
-}
-.chart-card {
-  margin-bottom: 0;
-}
-.chart-row {
-  margin-bottom: 16px;
-}
-.overview-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-.overview-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 16px;
-  font-weight: 600;
-  color: #262626;
-}
-.title-icon {
-  color: #1677ff;
-  font-size: 18px;
-}
-.stat-tile {
-  padding: 16px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #f5f9ff 0%, #eef5ff 100%);
-  border: 1px solid #e6f0ff;
-  height: 100%;
-}
-.stat-tile-user {
-  background: linear-gradient(135deg, #f6ffed 0%, #edfbdd 100%);
-  border-color: #d9f7be;
-}
-.stat-tile-user .stat-value {
-  color: #389e0d;
-}
-.stat-label {
-  color: #8c8c8c;
-  font-size: 13px;
-  margin-bottom: 6px;
-}
-.stat-value {
-  font-size: 22px;
-  font-weight: 700;
-  color: #1677ff;
-  line-height: 1.2;
-}
-.stat-sub {
-  margin-top: 6px;
-  color: #8c8c8c;
-  font-size: 12px;
-}
-.card-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: #262626;
-}
-.card-tip {
-  margin-left: 10px;
-  font-size: 12px;
-  font-weight: 400;
-  color: #8c8c8c;
-}
-.num-strong {
-  font-weight: 600;
-  color: #262626;
-}
-.app-name {
-  font-weight: 500;
-}
-.rank-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #f0f0f0;
-  color: #595959;
-  font-size: 12px;
-  font-weight: 600;
-}
-.rank-badge.top {
-  background: #fff7e6;
-  color: #d46b08;
-}
-.percent-cell {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.percent-cell :deep(.ant-progress) {
-  flex: 1;
-  margin: 0;
-  min-width: 90px;
-}
-.percent-text {
-  width: 56px;
-  text-align: right;
-  color: #595959;
-  font-size: 12px;
-}
-.filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
-}
-.ellipsis-text {
-  display: inline-block;
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #595959;
-}
-.detail-body {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.detail-extra {
-  margin-left: 8px;
-  color: #8c8c8c;
-  font-size: 12px;
-}
-.dialog-block {
-  border: 1px solid #f0f0f0;
-  border-radius: 8px;
-  overflow: hidden;
-}
-.dialog-label {
-  padding: 8px 12px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.ask-label {
-  background: #f0f7ff;
-  color: #1677ff;
-}
-.answer-label {
-  background: #f6ffed;
-  color: #389e0d;
-}
-.dialog-content {
-  padding: 12px;
-  max-height: 260px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: #262626;
-  line-height: 1.7;
-  font-size: 13px;
-  background: #fff;
-}
-</style>
+<style scoped src="../../css/tokenUsage.css"></style>
