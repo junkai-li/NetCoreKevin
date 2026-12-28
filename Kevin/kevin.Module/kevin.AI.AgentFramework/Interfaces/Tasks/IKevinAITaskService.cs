@@ -57,6 +57,21 @@ namespace kevin.AI.AgentFramework.Interfaces.Tasks
         Task<List<string>> GetTaskList();
 
         /// <summary>
+        /// AI 工具：移除任务（失败时返回字符串提示，不抛异常）
+        /// </summary>
+        Task<string> AiRemoveCronTask([Description("name：可传入具体的任务名称，不可为空（同时兼容周期性任务、一次性任务和按日期任务） 比如：每六分钟AI热门资讯总结")][Required] string name);
+
+        /// <summary>
+        /// AI 工具：立即触发某个任务一次（失败时返回字符串提示，不抛异常）
+        /// </summary>
+        Task<string> AiTriggerCronTask([Description("name：可传入具体的任务名称，不可为空（同时兼容周期性任务、一次性任务和按日期任务） 比如：每六分钟AI热门资讯总结")][Required] string name);
+
+        /// <summary>
+        /// AI 工具：获取我的所有任务列表（失败时返回包含错误文案的列表，不抛异常）
+        /// </summary>
+        Task<List<string>> AiGetTaskList();
+
+        /// <summary>
         /// 管理端：分页查询当前用户的任务（权威源为 TAITaskConfig 落库配置，Hangfire 侧仅补充下次/上次执行时间），state 支持 running/paused/空
         /// </summary>
         Task<dtoAITaskPage> GetMyTaskPage(dtoAITaskPagePar par);

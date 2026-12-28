@@ -304,19 +304,19 @@ namespace kevin.Application.Services.AI
                             break;
                         case "iKevinAITasksService.RemoveCronTask":
                             aiTools.Add(
-                                AIFunctionFactory.Create(_kevinAITaskService.RemoveCronTask,
+                                AIFunctionFactory.Create(_kevinAITaskService.AiRemoveCronTask,
                                 new AIFunctionFactoryOptions { Name = "RemoveCronTask", Description = "移除任务（同时兼容周期性任务、未执行的一次性任务和按日期任务），已执行完成的一次性任务和已结束的按日期任务会自动结束无需移除" }
                             ));
                             break;
                         case "iKevinAITasksService.TriggerCronTask":
                             aiTools.Add(
-                                AIFunctionFactory.Create(_kevinAITaskService.TriggerCronTask,
+                                AIFunctionFactory.Create(_kevinAITaskService.AiTriggerCronTask,
                                 new AIFunctionFactoryOptions { Name = "TriggerCronTask", Description = "立即触发某个任务一次（同时兼容周期性任务、未执行的一次性任务和未结束的按日期任务；按日期任务立即触发不影响已排期的执行时间）" }
                             ));
                             break;
                         case "iKevinAITasksService.GetTaskList":
                             aiTools.Add(
-                            AIFunctionFactory.Create(_kevinAITaskService.GetTaskList,
+                            AIFunctionFactory.Create(_kevinAITaskService.AiGetTaskList,
                             new AIFunctionFactoryOptions { Name = "GetTaskList", Description = "获取我的所有任务列表（包含周期性任务、未执行的一次性任务和按日期任务）" }
                         ));
                             break;

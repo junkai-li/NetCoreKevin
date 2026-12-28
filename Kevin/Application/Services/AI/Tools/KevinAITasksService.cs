@@ -24,6 +24,7 @@ using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Text.RegularExpressions;
 
 namespace kevin.Application.Services.AI.Tools
@@ -686,6 +687,52 @@ namespace kevin.Application.Services.AI.Tools
 
 
         }
+
+        /// <summary>
+        /// AI 工具：移除任务（失败时返回字符串提示，不抛异常）
+        /// </summary>
+        public async Task<string> AiRemoveCronTask([Description("name：可传入具体的任务名称，不可为空（同时兼容周期性任务、一次性任务和按日期任务） 比如：每六分钟AI热门资讯总结")][Required] string name)
+        {
+            try
+            {
+                return await RemoveCronTask(name);
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// AI 工具：立即触发某个任务一次（失败时返回字符串提示，不抛异常）
+        /// </summary>
+        public async Task<string> AiTriggerCronTask([Description("name：可传入具体的任务名称，不可为空（同时兼容周期性任务、一次性任务和按日期任务） 比如：每六分钟AI热门资讯总结")][Required] string name)
+        {
+            try
+            {
+                return await TriggerCronTask(name);
+            }
+            catch (Exception ex)
+            {
+                return ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// AI 工具：获取我的所有任务列表（失败时返回包含错误文案的列表，不抛异常）
+        /// </summary>
+        public async Task<List<string>> AiGetTaskList()
+        {
+            try
+            {
+                return await GetTaskList();
+            }
+            catch (Exception ex)
+            {
+                return new List<string> { ex.Message };
+            }
+        }
+
         public async Task<string> RemoveCronTask([Description("name：可传入具体的任务名称，不可为空 比如：每六分钟AI热门资讯总结（同时兼容周期性任务和一次性任务，已执行完成的一次性任务会自动结束无需移除）")] string name)
         {
             try
