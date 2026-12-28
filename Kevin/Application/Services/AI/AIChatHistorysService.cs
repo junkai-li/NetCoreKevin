@@ -41,7 +41,7 @@ namespace kevin.Application.Services.AI
         public IAIAppsService aIAppsService { get; set; }
         public IKevinAIChatMessageStore kevinAIChatMessageStore { get; set; }
         public ISignalRMsgService signalRMsgService { get; set; }
-        /// <summary>聊天室流式输出专用：把分片推给 ChatRoomHub 自己的房间分组。</summary>
+        /// <summary>聊天室流式推送</summary>
         public IHubContext<ChatRoomHub> chatRoomHub { get; set; }
 
         public IHttpClientFactory httpClientFactory { get; set; }
@@ -52,25 +52,19 @@ namespace kevin.Application.Services.AI
 
         private readonly IAIInputOutputSafetyService _aIInputOutputSafetyService;
 
-        /// <summary>
-        /// 多模态内容构造器：把远程文件 URL 转成 AIContent（图片/音频）或纯文本片段（文档）。
-        /// <para>
-        /// 抽出去之前 AIFileUrlsHandle 直接调 FileHelper.DetermineFileType + 5 个 Reader，
-        /// 加音频模态时不得不动 Service 主流程；封装后 Service 只管 await 结果并按 Kind 分桶归集。
-        /// </para>
-        /// </summary>
+        /// <summary>多模态内容构造器（远程文件 → AIContent/文本）</summary>
         private readonly IModalityContentBuilder _modalityContentBuilder;
 
-        /// <summary>用户月度 Token 额度服务：聊天前置校验当月额度是否已用完</summary>
+        /// <summary>用户月度 Token 额度校验</summary>
         private readonly IAITokenQuotaService _aITokenQuotaService;
 
-        /// <summary>用户 AI 上下文服务：把个人中心的身份设定/用户偏好注入系统提示词</summary>
+        /// <summary>用户 AI 上下文</summary>
         private readonly IUserAIContextService _userAIContextService;
 
-        /// <summary>会话规划服务：官方规划/待办状态的落库、模式切换与待办查询</summary>
+        /// <summary>会话规划/待办服务</summary>
         private readonly IAIChatPlanService _aIChatPlanService;
 
-        /// <summary>智能体群聊服务：群聊会话（TAIChats.GroupChatId 非空）的提问经 AddCoreAsync 分流到其协调引擎</summary>
+        /// <summary>智能体群聊服务</summary>
         private readonly IAIGroupChatsService _aIGroupChatsService;
 
         public AIChatHistorysService(IHttpContextAccessor _httpContextAccessor, IAIChatHistorysRp _aIChatHistorysRp,
@@ -103,11 +97,7 @@ namespace kevin.Application.Services.AI
             this._aIGroupChatsService = aIGroupChatsService;
         }
 
-        /// <summary>
-        /// 获取我的ai聊天列表
-        /// </summary>
-        /// <param name="dtoPage"></param> 
-        /// <returns></returns> 
+        /// <summary>获取我的ai聊天列表</summary>
         public async Task<dtoPageData<AIChatHistorysDto>> GetPageData(dtoPagePar<string> dtoPage)
         {
             var result = new dtoPageData<AIChatHistorysDto>();
@@ -128,26 +118,19 @@ namespace kevin.Application.Services.AI
             {
                 item.aIChatHistorysBindLogs = logdata.Where(t => t.AIChatHistorysId == item.Id).ToList();
             }
-            // 思考过程/工具日志不落库到 TAIChatHistorys，历史回看统一从消息存储按轮还原
+            // 思考过程/工具日志从消息存储还原
             await FillReasoningAndToolsFromMessageStoreAsync(result.data, dtoPage.whereId);
             return result;
         }
 
-        /// <summary>
-        /// 从消息存储 TAIChatMessageStore 还原聊天记录页中每条回复的思考过程与工具调用日志。
-        /// <para>
-        /// 新数据按消息上的 AIChatHistorysId 直接归组还原；老数据消息无关联列，按时间窗“本轮提问创建时间 → 下一条提问创建时间”还原。
-        /// 软删的提问（失败重试）同样作为时间窗边界，避免把失败轮次残留的消息算进上一轮。
-        /// </para>
-        /// </summary>
+        /// <summary>从消息存储还原每条回复的思考过程与工具调用日志</summary>
         private async Task FillReasoningAndToolsFromMessageStoreAsync(List<AIChatHistorysDto> pageData, long aIChatsId)
         {
             var targets = pageData.Where(t => t.IsSend == false).ToList();
             if (targets.Count == 0) return;
 
             using var db = new KevinDbContext();
-            // 第一步只投影轻量字段（Id/Role/MessageText），不拉 SerializedMessage 大列：
-            // user/system 消息不做反序列化，只有助手/工具消息的序列化内容才在第二步按主键批量补齐
+            // 先只查轻量字段，第二步再按主键批量取 SerializedMessage
             var turnRowsByTarget = new Dictionary<long, List<(string? Role, string? MessageText, long Id)>>();
             var neededIds = new HashSet<long>();
 
@@ -162,7 +145,7 @@ namespace kevin.Application.Services.AI
                 if (IsLogSourceRole(role)) neededIds.Add(id);
             }
 
-            // 新数据：按关联列直接分组还原（不过滤 IsCompaction：已压缩消息仍用于历史展示）
+            // 按 AIChatHistorysId 关联还原
             var targetIds = targets.Select(t => t.Id).ToList();
             var linkedRows = await db.Set<TAIChatMessageStore>().AsNoTracking()
                 .Where(t => t.IsDelete == false && t.AIChatHistorysId != null && targetIds.Contains(t.AIChatHistorysId.Value))
@@ -185,9 +168,9 @@ namespace kevin.Application.Services.AI
 
             if (legacyTargets.Count > 0)
             {
-                // 老数据：消息无关联列，按会话内提问时间窗还原
+                // 老数据无关联列，按提问时间窗还原
                 var threadId = aIChatsId.ToString();
-                // 取该会话全部提问/回复行（含软删）：提问行决定每轮的起点与上一轮的终点
+                // 取会话全部提问/回复行（含软删），确定时间窗边界
                 var allRows = await aIChatHistorysRp.Query(isDataPer: true).AsNoTracking()
                     .Where(t => t.AIChatsId == aIChatsId && t.TenantId == CurrentUser.TenantId)
                     .Select(t => new { t.Id, t.IsSend, t.IsDelete, t.CreateTime })
@@ -233,7 +216,7 @@ namespace kevin.Application.Services.AI
             }
             if (turnRowsByTarget.Count == 0) return;
 
-            // 第二步按主键批量只取真正需要的助手/工具消息的 SerializedMessage
+            // 批量取助手/工具消息的 SerializedMessage
             var serializedMap = new Dictionary<long, string?>();
             const int batchSize = 200;
             var idList = neededIds.ToList();
@@ -257,20 +240,14 @@ namespace kevin.Application.Services.AI
             }
         }
 
-        /// <summary>只有助手消息（思考内容/工具调用）和工具消息（工具结果）会产出日志，user/system 不需要序列化内容</summary>
+        /// <summary>只有助手/工具消息会产出日志</summary>
         private static bool IsLogSourceRole(string? role)
         {
             return string.Equals(role, ChatRole.Assistant.Value, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(role, ChatRole.Tool.Value, StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>
-        /// 获取当前会话的上下文使用量：未压缩历史消息 + 压缩摘要的估算 Token，与模型可用提问预算对比。
-        /// <para>
-        /// 估算口径与历史裁剪/压缩判定一致（统一按 1 字符≈0.6 Token），不含系统提示词、技能与工具定义，
-        /// 所以会略低于模型实际报告的输入 Tokens，最近一次真实输入单独返回供前端参考。
-        /// </para>
-        /// </summary>
+        /// <summary>获取当前会话的上下文使用量（未压缩历史 + 压缩摘要估算 Token）</summary>
         public async Task<AIContextUsageDto> GetContextUsage(long aIChatsId)
         {
             var result = new AIContextUsageDto();
@@ -282,7 +259,7 @@ namespace kevin.Application.Services.AI
             var modelId = aiapp.ChatModelID.ToTryInt64();
             if (modelId <= 0)
             {
-                // Auto 模式（ChatModelID=auto / auto:模型ID列表）未落具体模型：展示取候选范围内可用聊天模型中的第一个，保证预算稳定
+                // Auto 模式未落具体模型：取候选范围内第一个可用聊天模型
                 var chatModelQuery = db.Set<TAIModels>()
                     .Where(t => t.IsDelete == false && t.AIModelType == AIModelType.Chat);
                 var candidateModelIds = AIAppsService.GetAutoCandidateModelIds(aiapp.ChatModelID);
@@ -302,17 +279,17 @@ namespace kevin.Application.Services.AI
                         .FirstOrDefaultAsync();
                 }
             }
-            // 直接查库而不走 GetNoPerDetails：智能体未绑模型或模型已删除时该方法会抛异常，这里只需静默降级为“无上限”
+            // 直接查库，模型缺失时静默降级为无上限
             var aiModel = modelId > 0
                 ? await db.Set<TAIModels>().Where(t => t.Id == modelId && t.IsDelete == false).Select(t => new { t.MaxAskPromptSize, t.AnswerTokens }).FirstOrDefaultAsync()
                 : null;
             if (aiModel != default && aiModel.MaxAskPromptSize > 0)
             {
-                // 与压缩触发、历史裁剪共用同一预算口径（展示口径不含系统提示词，只统计历史与摘要）
+                // 预算口径与压缩/裁剪一致
                 result.MaxTokens = TokenEstimator.ResolveAskBudget(aiModel.MaxAskPromptSize, aiModel.AnswerTokens);
             }
             var threadId = aIChatsId.ToString();
-            // 只统计未被压缩的历史：已压缩消息已由摘要替代，再计入会重复
+            // 只统计未压缩历史
             var historyRows = await db.Set<TAIChatMessageStore>()
                 .Where(t => t.ThreadId == threadId && t.IsDelete == false && t.IsCompaction == false)
                 .Select(t => t.SerializedMessage)
@@ -324,8 +301,7 @@ namespace kevin.Application.Services.AI
                 .ToListAsync();
             result.CompactionTokens = compactionTexts.Sum(t => TokenEstimator.EstimateTokens(t));
             result.UsedTokens = result.HistoryTokens + result.CompactionTokens;
-            // 百分比只算未压缩历史：压缩触发判断的 totalTokens 也不含摘要，口径一致才不会出现“显示已超阈值却未压缩”
-            // 向下取整：历史刚好略低于触发线（如 69.7%）时不能四舍五入成 70% 造成误以为应该压缩
+            // 百分比按未压缩历史计算并向下取整
             result.Percent = result.MaxTokens > 0 ? (int)Math.Min(100, Math.Floor(result.HistoryTokens * 100d / result.MaxTokens)) : 0;
             result.TriggerRatio = aiapp.IsAIMessageCompaction ? Math.Clamp(aiapp.CompactionTriggerRatio <= 0 ? 70 : aiapp.CompactionTriggerRatio, 10, 95) : 0;
             var lastInput = await db.Set<TAIChatHistorys>()
@@ -337,35 +313,19 @@ namespace kevin.Application.Services.AI
             return result;
         }
 
-        /// <summary>
-        /// 新建聊天（默认输出通道）：流式分片经 SignalR 按提问记录 Id 推送给前端。
-        /// </summary>
+        /// <summary>新建聊天（SignalR 流式输出）</summary>
         public Task<AIChatHistorysDto> Add(AIChatHistorysDto par, CancellationToken cancellationToken)
             => AddCoreAsync(par, identity => new SignalRChatStreamOutput(signalRMsgService, identity), cancellationToken);
 
-        /// <summary>
-        /// 聊天室发送（房间分组输出）：处理逻辑与 <see cref="Add"/> 完全共用 <see cref="AddCoreAsync"/>，
-        /// 仅把流式分片改为推给“房间分组”（组名 = roomId，即会话 chatId），并按 askId 标记以便前端多问并行路由。
-        /// </summary>
+        /// <summary>聊天室发送（房间分组流式输出）</summary>
         public Task<AIChatHistorysDto> AddToRoom(AIChatHistorysDto par, long roomId, CancellationToken cancellationToken)
             => AddCoreAsync(par, askId => new RoomChatStreamOutput(chatRoomHub, roomId.ToString(), askId), cancellationToken);
 
-        /// <summary>
-        /// 使用调用方自备的输出通道处理一条提问：与 <see cref="AddSSE"/> / <see cref="AddToRoom"/> 同一模式，
-        /// 主流程零改动，输出通道由 Web 层按协议需求自建（如 OpenAI 协议兼容接口的 chat.completion.chunk 适配器）。
-        /// </summary>
+        /// <summary>使用调用方自备的流式输出通道</summary>
         public Task<AIChatHistorysDto> AddWithStreamOutput(AIChatHistorysDto par, Func<string, IChatStreamOutput> outputFactory, CancellationToken cancellationToken)
             => AddCoreAsync(par, outputFactory, cancellationToken);
 
-        /// <summary>
-        /// 新建聊天（SSE 流式输出）：处理逻辑与 <see cref="Add"/> 完全共用 <see cref="AddCoreAsync"/>，
-        /// 仅把处理过程中的流式分片改为以 SSE（text/event-stream）写回当前 HTTP 响应。
-        /// <para>
-        /// 下发的事件名与 SignalR 通道一一对应：<c>processmsg</c> / <c>aimsg</c> / <c>aIToolsContentMsg</c> /
-        /// <c>aIReasoningContentMsg</c>；本轮结束时额外下发 <c>done</c>（data 为最终回复记录的 JSON），
-        /// 业务异常则以 <c>error</c> 事件回传可读提示。
-        /// </para>
-        /// </summary>
+        /// <summary>新建聊天（SSE 流式输出）</summary>
         public async Task AddSSE(AIChatHistorysDto par, CancellationToken cancellationToken)
         {
             var response = HttpContextAccessor.HttpContext?.Response;
@@ -378,7 +338,7 @@ namespace kevin.Application.Services.AI
                 response.ContentType = "text/event-stream";
                 response.Headers["Cache-Control"] = "no-cache";
                 response.Headers["Connection"] = "keep-alive";
-                // Nginx 等反向代理默认会缓冲响应，关掉才能让分片实时下发
+                // 关闭代理缓冲，保证分片实时下发
                 response.Headers["X-Accel-Buffering"] = "no";
             }
             var sseOutput = new SseChatStreamOutput(response);
@@ -389,27 +349,21 @@ namespace kevin.Application.Services.AI
             }
             catch (UserFriendlyException ex)
             {
-                // 响应头已下发，无法再走全局异常中间件返回 400，改以 SSE error 事件回传可读提示
+                // 响应头已下发，改以 SSE error 事件回传提示
                 await sseOutput.WriteAsync("error", ex.Message);
             }
-            // 写完终止事件后显式结束响应，让 Kestrel 正常下发 chunked 终止块（0\r\n\r\n），
-            // 而不是等连接回收时才中断——否则前端 fetch 会把它判成 ERR_INCOMPLETE_CHUNKED_ENCODING。
-            // 客户端中途断开时 CompleteAsync 自身会抛，这里吞掉即可（流本就已断，无法再写）。
+            // 显式结束响应，避免前端误判为未完整关闭；客户端已断开时忽略异常
             try
             {
                 await response.CompleteAsync();
             }
             catch (Exception ex)
             {
-                LogHelper.logger.Warn("SSE 响应收尾失败（可能客户端已断开）:", ex);
+                LogHelper.logger.Warn($"[会话Id:{par.AIChatsId}] SSE 响应收尾失败（可能客户端已断开）:", ex);
             }
         }
 
-        /// <summary>
-        /// 把最终记录序列化为 <c>done</c> 事件体：与 <c>Add</c> 接口的 HTTP 返回复用 MVC 同一套 JsonSerializerOptions
-        /// （camelCase + <see cref="Common.Json.LongConverter"/> long→字符串），
-        /// 保证前端从 SSE <c>done</c> 解出的对象与 SignalR 路径下的 <c>reulst.data</c> 字段完全一致，
-        /// 不会因默认序列化退化成 PascalCase、也不会把雪花 Id 写成会丢精度的数字。</summary>
+        /// <summary>序列化为 done 事件体（复用 MVC JsonSerializerOptions）</summary>
         private string SerializeForClient(AIChatHistorysDto result)
         {
             var jsonOptions = _serviceProvider
@@ -417,14 +371,35 @@ namespace kevin.Application.Services.AI
             return JsonSerializer.Serialize(result, jsonOptions);
         }
 
-        /// <summary>
-        /// 聊天处理主流程：提问落库、RAG、文件、联网、模型调用、回复落库等逻辑全部在此，两种输出方式共用。
-        /// </summary>
-        /// <param name="outputFactory">入参为提问记录 Id（身份标识），返回本次请求使用的流式输出通道；
-        /// 由 <see cref="Add"/> 传入 SignalR 通道、由 <see cref="AddSSE"/> 传入 SSE 通道</param>
+        /// <summary>聊天处理主流程入口：补齐带会话Id的日志后继续上抛</summary>
         private async Task<AIChatHistorysDto> AddCoreAsync(AIChatHistorysDto par, Func<string, IChatStreamOutput> outputFactory, CancellationToken cancellationToken)
         {
-            // 额度前置校验：当月额度用完直接挂友好提示，避免空跑一整轮模型调用与落库
+            var logTag = $"[会话Id:{par?.AIChatsId ?? 0}]";
+            try
+            {
+                return await AddCoreInternalAsync(par, outputFactory, cancellationToken, logTag);
+            }
+            catch (UserFriendlyException ex)
+            {
+                // 业务校验中断：接口返回 code=400
+                LogHelper.logger.Warn($"{logTag} 发送被业务校验中断（返回 code=400）：{ex.Message}");
+                throw;
+            }
+            catch (OperationCanceledException)
+            {
+                // 客户端中止/超时属正常行为
+                throw;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.logger.Error($"{logTag} 发送发生未处理异常：{ex.Message}", ex);
+                throw;
+            }
+        }
+
+        /// <summary>聊天处理主流程（SignalR / SSE 共用）</summary>
+        private async Task<AIChatHistorysDto> AddCoreInternalAsync(AIChatHistorysDto par, Func<string, IChatStreamOutput> outputFactory, CancellationToken cancellationToken, string logTag)
+        {
             await _aITokenQuotaService.EnsureQuotaAvailableAsync();
             var reslutUserCheck = await _aIInputOutputSafetyService.CheckUserInput(par.Content);
             if (!reslutUserCheck.Item1)
@@ -432,13 +407,13 @@ namespace kevin.Application.Services.AI
                 throw new UserFriendlyException($"输入内容非法：{reslutUserCheck.Item2?.SafetyMessage}");
             }
             var aichas = await aIChatsService.GetDetails(par.AIChatsId);
-            // 群聊会话分流：TAIChats.GroupChatId 非空表示该会话由多智能体群聊驱动，
-            // 提问/回复记录与流式输出全部交给群聊协调引擎（优先级 + 终结者），复用同一输出通道协议
+            // 群聊会话交由群聊协调引擎处理
             if (aichas.GroupChatId.HasValue)
             {
                 return await _aIGroupChatsService.SendToGroupAsync(par, outputFactory, cancellationToken);
             }
             var aiapp = await aIAppsService.GetDetails(aichas.AppId);
+            logTag += $"[智能体Id:{aiapp.Id}]";
 
             var retryCount = await DiscardRetriedTurnAsync(par, cancellationToken);
 
@@ -447,8 +422,7 @@ namespace kevin.Application.Services.AI
             {
                 throw new UserFriendlyException($"聊天记录已达上限{aiapp.ChatMessageLimit}条，为了更好的体验，建议新建聊天对话噢！");
             }
-            // 提问内容长度守卫：整行 INSERT 受 MySQL max_allowed_packet（默认 4MB）限制，过长提问会在写入用户消息时直接整请求失败，
-            // 这里提前拦下给出可读提示，而不是静默截断用户原文（上限取自 AIChatStorageSetting）
+            // 超过上限的提问整行 INSERT 会超 max_allowed_packet，提前拦截
             var askLength = par.Content?.Length ?? 0;
             var askLimit = CharLimits.AskContent;
             if (askLength > askLimit)
@@ -459,8 +433,7 @@ namespace kevin.Application.Services.AI
             {
                 throw new UserFriendlyException("智能体权限不足，无法使用");
             }
-            // 计划轮（AgentMode=1）：模型处于官方 plan 模式，只做规划不执行——关闭执行类能力（工具/技能/MCP/记忆/文生图），
-            // 保留知识库检索与官方 todos/mode 工具；执行轮（AgentMode=0）与普通轮保持全部能力
+            // 计划轮只做规划不执行，关闭执行类能力
             if (par.AgentMode == 1)
             {
                 aiapp.IsAITools = false;
@@ -474,7 +447,8 @@ namespace kevin.Application.Services.AI
             var aIPrompts = await aIPromptsService.GetDetails(aiapp.AIPromptID);
             var add = par.MapTo<TAIChatHistorys>();
             add.Id = par.Id == default ? SnowflakeIdService.GetNextId() : par.Id;
-            // 拿到提问记录 Id 后才能确定身份标识，据此构建本次请求的流式输出通道（SignalR 或 SSE）
+            logTag += $"[提问记录Id:{add.Id}]";
+            // 按提问记录 Id 构建本次请求的流式输出通道
             var output = outputFactory(add.Id.ToString());
             add.IsDelete = false;
             add.CreateTime = DateTime.Now;
@@ -493,52 +467,45 @@ namespace kevin.Application.Services.AI
                 IsSend = false,
                 AIChatsId = par.AIChatsId
             };
-            // 两条记录都先按“失败”落库（重试中则记 2），拿到回复后才改回成功：RAG/文件/联网/模型/入库任一环节异常
-            // （包括没人接的 500），这条提问都已经是一条带失败原因的可重试记录，
-            // 不会再像以前那样 Add(add) 排在模型调用之后、一失败就整轮查无此事
+            // 先按失败落库，成功后改回，任一环节异常都留下可重试记录
             var initialStatus = retryCount > 0 ? AIChatHistorysSendStatusEnums.Retrying : AIChatHistorysSendStatusEnums.Fail;
             add.SendStatus = initialStatus;
             add.FailReason = SendInterruptedReason;
             addAi.SendStatus = initialStatus;
             addAi.FailReason = SendInterruptedReason;
-            // 本轮思考过程/工具调用日志：只用于当次返回（SignalR/SSE 最终结果与 OpenAI 兼容接口），不再冗余落库到 TAIChatHistorys；
-            // 历史回看统一由 GetPageData 从消息存储 TAIChatMessageStore 按轮还原
+            // 思考过程/工具调用日志仅用于当次返回，不回写数据库
             string? toolsLogBuffer = null;
             string? reasoningLogBuffer = null;
             aIChatHistorysRp.Add(add);
             await aIChatHistorysRp.SaveChangesAsync(cancellationToken);
-            // 推荐问题的生成任务在上下文就绪后发起（见下面 chatAgOs 之后），与本轮回答并行；这里先声明占位，因为收割在 try 之外
+            // 推荐问题并行任务（try 外收割）
             Task<string?>? recommendTask = null;
             AISetting? aiSetting = default;
-            // 本轮处理耗时起点：覆盖系统提示词构建、文件/联网/RAG、模型调用，回答完成时结算为秒数
+            // 本轮耗时起点
             var turnStart = DateTime.UtcNow;
-            // 官方规划/待办轮内状态：提升到 try 外，客户端主动暂停（停止按钮）时也要把模型已完成规划的待办落库，
-            // 否则暂停后前端待办面板消失、刷新后从库恢复不出来、下一轮“继续执行”也接不上计划
+            // 规划/待办状态（提到 try 外，暂停时也能落库）
             AIAgent? runAgent = null;
             AgentSession? runSession = null;
             IReadOnlyList<TodoItem>? runTodos = null;
             string? planCurrentMode = null;
-            // 模型已输出文本累积：客户端主动暂停时随失败记录落库，刷新后仍能看到执行到一半的成果
+            // 已输出文本累积（暂停时随失败记录落库）
             string? partialReplyText = null;
-            // 中止快照：框架层在抛出取消异常前经回调带出的会话状态（Session JSON + 最新待办），catch 收尾时落库恢复
+            // 中止快照（暂停收尾时落库恢复）
             string? abortSessionJson = null;
             IReadOnlyList<TodoItem>? abortTodos = null;
             try
             {
                 string systemPrompt = SystemPrompt.SystemPromptText;
-                // 用户 AI 上下文（个人中心的身份设定/用户偏好）：用户级稳定内容，注入 system prompt 不影响跨轮提示词缓存
+                // 用户 AI 上下文
                 var userContextPrompt = await _userAIContextService.BuildUserContextPromptAsync(CurrentUser.UserId);
                 if (!string.IsNullOrWhiteSpace(userContextPrompt)) systemPrompt += "\n" + userContextPrompt;
                 systemPrompt += "\n 智能体提示词规则：\n" + aIPrompts.Prompt;
-                // 官方规划/待办：plan/execute 模式由 AgentModeProvider 每轮注入说明、todos 清单由 TodoProvider 注入，不在这里拼模式提示词
                 await _aIChatHistorysBindLogService.AddEdit(new TAIChatHistorysBindLog() { AIChatHistorysId = addAi.Id, LogContent = systemPrompt, LogType = AIChatHistorysBindLogEnums.SystemPrompt });
                 List<string> OtherContents = new List<string>();
 
-                // 音频模态门禁：由模型 AIModelType 位标记决定；关闭时 Builder 会把音频转成文本提示，避免向不支持音频的模型发送 DataContent 触发 400
+                // 模型是否支持音频输入
                 var enableAudioInput = aIModels.AIModelType.HasFlag(AIModelType.AudioUnderstanding);
 
-                // 知识库不再预注入：绑定知识库时 AIAppsService 会挂载 SearchKnowledge 工具，由模型按需检索
-                // 同时注入当前会话模型连接：工具（如 ParseRemoteFileAsync 媒体解析）复用本会话智能体的同一模型，而非另查 TAIModels
                 _aIShareInfoService.InitData(new AIShareInfoDto
                 {
                     AIAppsId = aiapp.Id,
@@ -567,12 +534,10 @@ namespace kevin.Application.Services.AI
                 await AppendOnlineSearchContextAsync(par, add, aiapp, addAi, aIModels, output, OtherContents);
                 #endregion
 
-                // 上一轮推荐问题：先取出来，下面再追加进本轮上下文（让“用你推荐的第二个问题”这类指代能被模型理解）
+                // 上一轮推荐问题（供本轮指代理解）
                 var lastRecommendContext = await BuildLastRecommendQuestionsContextAsync(par.AIChatsId, add.CreateTime, cancellationToken);
 
-                // 按提问Token预算裁剪补充上下文，确保输入总量不超过模型的上下文窗口预算（模型配置的MaxAskPromptSize）
-                // 自动召回文本、自动摘要稍后才注入历史尾部（不在 systemPrompt 里），这里按最坏长度先预留，
-                // 避免“补充上下文 + 召回 + 摘要”一起顶过窗口
+                // 按模型上下文窗口裁剪补充上下文（预留召回/摘要空间）
                 var tailReserveTokens = 0;
                 if (par.ExternalMessages is not { Count: > 0 })
                 {
@@ -588,12 +553,9 @@ namespace kevin.Application.Services.AI
                 {
                     throw new UserFriendlyException("请输入要咨询的内容（或上传可解析的文件）后再发送。");
                 }
-                // 推荐问题上下文必须在上面那个守卫之后追加：否则“只发了上一轮推荐、本轮其实什么都没问”的请求会被它放行；
-                // 同时也不再参与预算裁剪（不足 200 字，且是指代理解的必要信息，被截掉就失去意义）
+                // 须在空输入校验之后追加
                 if (!string.IsNullOrEmpty(lastRecommendContext)) OtherContents.Add(lastRecommendContext);
 
-                // 零 .Result 构造消息：媒体内容已在 AIFileUrlsHandle 内部 await 完成（Bug 1 根治点）；
-                // DataContent 携带显式 MIME，不再依赖 MemoryStream.Name 推断（Bug 2 根治点）
                 var userContents = new List<AIContent>(1 + OtherContents.Count + aiFilData.MediaContents.Count)
                 {
                     new TextContent(add.Content ?? "")
@@ -605,19 +567,13 @@ namespace kevin.Application.Services.AI
                 }
                 userContents.AddRange(aiFilData.MediaContents);
                 ChatMessage mgs = new(ChatRole.User, userContents);
-                // 传入本轮用户提问：开启记忆的智能体会自动召回高相关记忆，并以独立消息追加在历史尾部
-                //（不拼进 system prompt：召回内容每轮随提问变化，拼进去会让提示词前缀每轮漂移、跨轮缓存全部失效）。
-                // 工具结果回传轮不是新提问：跳过召回，避免占位文案召回无关记忆
-                // perRound：由 DTO 新增字段构造的本轮覆盖上下文（/弹层动态选择知识库与 Skill），
-                // 不传新字段时 From 返回等价于空的 override，行为与现状一致
                 var chatAgOs = await aIAppsService.GetAppAIAgentOptions(aiapp, aIPrompts, systemPrompt, par, userQuery: par.ExternalMessages is { Count: > 0 } ? null : add.Content, perRound: AIPerRoundOverride.From(par), aIChatHistorysId: addAi.Id);
-                // 推荐问题交给当前智能体自己生成，并在主模型调用之前发起，与本轮回答并行跑；
-                // 回答结束后只做收割（见下面），done 事件不再被它拖住
+                // 推荐问题与主回答并行生成，结束后收割
                 if (par.IsRecommendQuestion)
                 {
                     recommendTask = GenerateRecommendedQuestionsAsync(aiapp, aIPrompts, aIModels, systemPrompt, par, add.Content ?? "", cancellationToken);
                 }
-                // 批次快照：轮开始查一次库内待办（含批次），实时推送回调据此为新增待办分配批次（与轮末落库同一规则）
+                // 轮初待办快照（供实时推送分配批次）
                 var planTodoSnapshot = await _aIChatPlanService.GetTodoRowsAsync(add.AIChatsId);
                 switch (aIModels.AIType)
                 {
@@ -640,19 +596,17 @@ namespace kevin.Application.Services.AI
                             IsMcpTools = aiapp.IsMcp,
                             IsMemory = aiapp.IsMemory,
                             IsKnowledgeBase = aiapp.KmsId.HasValue && aiapp.KmsId.Value > 0,
-                            // 音频输入能力传递给 AIAgentService：模型不支持时可用于日志/降级判定
                             EnableAudioInput = enableAudioInput,
                             FallbackModels = fallbackModels,
                             StreameCallback = async (msg) =>
                             {
                                 await output.WriteAsync("aimsg", msg);
-                                // 同步累积模型已输出文本（与正常落库同上限）：客户端主动暂停时随失败记录落库
+                                // 累积已输出文本
                                 partialReplyText = CharLimits.AppendWithCap(partialReplyText, msg, CharLimits.AnswerContent);
                             },
                             ToolStreameCallback = async (msg) =>
                             {
-                                // 单条事件按智能体内容长度上限截断后累加，同时整个字段封顶：
-                                // 一次几十万字的工具输出不能把当次最终返回撑得过大
+                                // 工具日志截断后累加，总量封顶
                                 var toolLog = CharLimits.Truncate(msg, aiapp.ContentLengthLimit);
                                 toolsLogBuffer = CharLimits.AppendWithCap(toolsLogBuffer, toolLog, CharLimits.ToolsLog);
                                 if (aiapp.IsToolLog)
@@ -669,8 +623,7 @@ namespace kevin.Application.Services.AI
                                     await output.WriteAsync("aIReasoningContentMsg", reasoningLog);
                                 }
                             },
-                            // 待办实时推送：模型每完成一个 todos_* 工具调用即推送最新清单（与 GetChatPlan 的 todos 同构），
-                            // 执行轮边做边更新前端进度；推送失败只影响实时展示，轮末 loadChatPlan 仍会刷新最终状态
+                            // 待办实时推送
                             PlanTodosStreameCallback = async (todos) =>
                             {
                                 var assigned = AIChatPlanService.AssignTodoBatchIds(todos, planTodoSnapshot);
@@ -684,7 +637,7 @@ namespace kevin.Application.Services.AI
                                 }));
                                 await output.WriteAsync("plantodosmsg", todoJson);
                             },
-                            // 中止快照：框架层 throw 取消异常前回调一次，缓存会话状态供 catch 收尾落库（跨轮恢复执行到一半的任务）
+                            // 中止快照回调
                             PlanAbortSessionCallback = async (sessionJson, todos) =>
                             {
                                 abortSessionJson = sessionJson;
@@ -692,9 +645,8 @@ namespace kevin.Application.Services.AI
                                 await Task.CompletedTask;
                             },
                         };
-                        // 工具续轮：调用方回传了工具结果时，本轮模型输入用工具结果消息替代普通用户消息（assistant 调用帧已随上一轮回复入库）
                         var turnMessages = BuildTurnMessages(par, mgs, aiapp.ContentLengthLimit);
-                        // 官方规划/待办会话状态：从库恢复 Session JSON；计划轮切 plan、计划确认轮切回 execute（框架层 Run 前写入 session）
+                        // 恢复规划会话状态
                         string? planSessionJson;
                         (planSessionJson, planCurrentMode) = await _aIChatPlanService.GetPlanStateAsync(add.AIChatsId);
                         var targetMode = par.AgentMode == 1 ? "plan"
@@ -717,34 +669,37 @@ namespace kevin.Application.Services.AI
                             addAi.TotalTokenCount = runToken.TotalTokenCount;
                             addAi.ReasoningTokenCount = runToken.ReasoningTokenCount;
                         }
-                        // 模型层的异常已经被转成“❌ 友好文案”当正文返回，HTTP 仍是 200，
-                        // 只能靠 AISetting.LastError 区分“真回复”与“报错文案”，否则这条记录会被当成成功、永远出不来重试按钮
+                        // 模型报错以正文返回，用 LastError 判定本轮失败
                         var sendFail = aiSetting.LastError != default;
                         addAi.FailReason = sendFail ? BuildFailReason(aiSetting.LastError!, aiSetting, add.RetryCount) : null;
                         SetSendStatus(add, addAi, sendFail, addAi.FailReason);
                         addAi.DurationSeconds = Math.Round((DateTime.UtcNow - turnStart).TotalSeconds, 1);
-                        // 会话规划状态写回：官方序列化整份 Session + 结构化待办落明细表；
-                        // 模型异常轮同样写回：模型异常≠状态损坏，已建待办与完成进度仍是真实成果，下一轮从快照接续
+                        // 写回规划会话状态与待办
                         await TrySavePlanStateAsync(runAgent, runSession, add.AIChatsId, targetMode ?? planCurrentMode, runTodos);
                         break;
                 }
             }
             catch (UserFriendlyException)
             {
-                // 业务类错误（内容为空、重试目标不存在等）仍按 HTTP 400 交给前端弹窗处理：
-                // 把提前落库的提问一并软删，效果等同于改造前的“整条都没写进去”
+                // 业务错误：软删提前落库的提问后按 400 上抛
                 await DropEarlyMessages(add);
                 throw;
             }
             catch (Exception ex)
             {
-                // 非业务异常（模型客户端构造失败、上下文处理报错、客户端中止等）：以失败态收尾并正常返回，
-                // 让前端当场就能在提问上重试并看到报错，而不是只弹一条 message.error 后刷新就什么都看不到了
+                // 非业务异常：以失败态收尾并正常返回
                 var failReason = BuildFailReason(ex, aiSetting, add.RetryCount);
+                if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
+                {
+                    LogHelper.logger.Info($"{logTag} 发送被客户端中止：{failReason}");
+                }
+                else
+                {
+                    LogHelper.logger.Error($"{logTag} 发送失败：{failReason}", ex);
+                }
                 await output.WriteAsync("processmsg", "发送失败，可点红色按钮重试");
                 SetSendStatus(add, addAi, true, failReason);
-                // 客户端主动暂停（停止按钮）不是模型失败：框架层已在中止前经回调带出会话快照，
-                // 落库后前端刷新能恢复待办与执行进度，下一轮“继续执行”也能从 Session 接上计划
+                // 客户端暂停时补落库规划状态，供刷新/继续执行
                 if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested && !string.IsNullOrEmpty(abortSessionJson))
                 {
                     try
@@ -753,18 +708,17 @@ namespace kevin.Application.Services.AI
                     }
                     catch (Exception planEx)
                     {
-                        // 暂停落库失败只影响待办恢复展示，不覆盖暂停本身的失败收尾
-                        LogHelper.logger.Warn("暂停轮规划状态落库失败（不影响暂停收尾）：" + planEx.Message);
+                        LogHelper.logger.Warn($"{logTag} 暂停轮规划状态落库失败（不影响暂停收尾）：", planEx);
                     }
                 }
-                // 模型已输出的半截文本随失败记录落库：刷新后能回看到执行到一半的成果（重试后整轮重跑覆盖）
+                // 已输出文本随失败记录落库
                 if (!string.IsNullOrEmpty(partialReplyText))
                 {
                     addAi.Content = CharLimits.ShrinkForDb(partialReplyText, CharLimits.AnswerContent);
                 }
                 addAi.DurationSeconds = Math.Round((DateTime.UtcNow - turnStart).TotalSeconds, 1);
                 aIChatHistorysRp.Add(addAi);
-                // 这里不能用 cancellationToken：客户端中止进来时它已被置位，用它写库会直接抛回异常
+                // 客户端中止时 token 已取消，不能用于写库
                 await aIChatHistorysRp.SaveChangesAsync(CancellationToken.None);
                 var failData = addAi.MapTo<AIChatHistorysDto>();
                 failData.AIReasoningContent = reasoningLogBuffer;
@@ -772,7 +726,7 @@ namespace kevin.Application.Services.AI
                 failData.aIChatHistorysBindLogs = await _aIChatHistorysBindLogService.GetByIds(new List<long> { addAi.Id });
                 return failData;
             }
-            // 收割上面并行发起的推荐问题：开关开启且本轮回答成功时才下发（回答失败时前端只有报错和重试，推追问没意义）。
+            // 收割并下发推荐问题
             await HarvestRecommendQuestionsAsync(recommendTask, addAi, output);
             var logdata = await PersistCompletedReplyAsync(addAi, par.AIChatsId, aiapp.Id, par.Content, count, cancellationToken);
             var data = addAi.MapTo<AIChatHistorysDto>();
@@ -782,9 +736,7 @@ namespace kevin.Application.Services.AI
             return data;
         }
 
-        /// <summary>
-        /// 重试场景：先废弃上次失败的问答（提问与之后的回复行软删），避免历史里出现两条相同提问；返回本次的尝试轮次
-        /// </summary>
+        /// <summary>重试场景：软删上次失败的问答，返回本次尝试轮次</summary>
         private async Task<int> DiscardRetriedTurnAsync(AIChatHistorysDto par, CancellationToken cancellationToken)
         {
             var retryCount = 0;
@@ -792,11 +744,10 @@ namespace kevin.Application.Services.AI
             {
                 var oldAsk = await aIChatHistorysRp.Query().FirstOrDefaultAsync(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId
                     && t.AIChatsId == par.AIChatsId && t.Id == par.RetryOfId && t.IsSend == true, cancellationToken);
-                // 请求层就失败（断网、被全局异常拦下）时前端也会带着 retryOfId 重试，那条旧记录根本没落库；
-                // 这里按一次普通发送处理，而不是抛业务异常把重试按钮点死
+                // 旧记录未落库时按普通发送处理
                 if (oldAsk != default)
                 {
-                    // 该提问之后的回复行一并软删（含上次记下报错的那条），旧行仍是 IsDelete=false 保留，可事后查失败记录
+                    // 提问之后的回复行一并软删
                     var oldAnswers = await aIChatHistorysRp.Query().Where(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId
                             && t.AIChatsId == par.AIChatsId && t.IsSend == false && t.CreateTime >= oldAsk.CreateTime).ToListAsync(cancellationToken);
                     oldAsk.IsDelete = true;
@@ -813,9 +764,7 @@ namespace kevin.Application.Services.AI
             return retryCount;
         }
 
-        /// <summary>
-        /// Auto 模式：解析为实际主模型并构建备选模型列表（按会话稳定解析：同一会话固定同一主模型，不同会话随机分摊负载）
-        /// </summary>
+        /// <summary>Auto 模式：按会话稳定解析主模型与备选模型</summary>
         private async Task<List<AIFallbackModel>> ResolveAutoModelAndFallbacksAsync(AIAppsDto aiapp, long aIChatsId)
         {
             var fallbackModels = new List<AIFallbackModel>();
@@ -828,13 +777,12 @@ namespace kevin.Application.Services.AI
             {
                 throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
             }
-            // 自选模型 Auto（auto:模型ID列表）只从选中的模型中解析主模型与备选模型
+            // 自选模型 Auto 只从选中的模型中解析
             allModels = AIAppsService.FilterAutoChatModels(allModels, aiapp.ChatModelID);
             var random = new Random(AIAppsService.StableSeed(aIChatsId.ToString()));
             allModels = allModels.OrderBy(_ => random.Next()).ToList();
             // 第一个模型作为主模型
             aiapp.ChatModelID = allModels[0].Id.ToString();
-            // 剩余模型作为备选
             return allModels.Skip(1).Select(m => new AIFallbackModel
             {
                 AIUrl = m.EndPoint,
@@ -845,9 +793,7 @@ namespace kevin.Application.Services.AI
             }).ToList();
         }
 
-        /// <summary>
-        /// 联网搜索：把搜索结果写入绑定日志并追加到本轮补充上下文
-        /// </summary>
+        /// <summary>联网搜索：结果写入绑定日志并追加到补充上下文</summary>
         private async Task AppendOnlineSearchContextAsync(AIChatHistorysDto par, TAIChatHistorys add, AIAppsDto aiapp, TAIChatHistorys addAi, AIModelsDto aIModels, IChatStreamOutput output, List<string> otherContents)
         {
             if (!par.IsOnlineSearch)
@@ -861,9 +807,7 @@ namespace kevin.Application.Services.AI
             otherContents.Add(CharLimits.Truncate(webseoData, aiapp.ContentLengthLimit));
         }
 
-        /// <summary>
-        /// 会话规划状态写回：官方序列化整份 Session + 结构化待办落明细表（失败只记日志，不影响本轮回答）
-        /// </summary>
+        /// <summary>写回会话规划状态与待办（失败只记日志）</summary>
         private async Task TrySavePlanStateAsync(AIAgent? runAgent, AgentSession? runSession, long aIChatsId, string? currentMode, IReadOnlyList<TodoItem>? runTodos)
         {
             if (runAgent == null || runSession == null)
@@ -877,14 +821,11 @@ namespace kevin.Application.Services.AI
             }
             catch (Exception planEx)
             {
-                // 规划状态落库失败只影响待办跨轮恢复与展示，不影响本轮回答
-                LogHelper.logger.Warn("会话规划状态落库失败（不影响本轮回答）：" + planEx.Message);
+                LogHelper.logger.Warn($"[会话Id:{aIChatsId}] 会话规划状态落库失败（不影响本轮回答）：", planEx);
             }
         }
 
-        /// <summary>
-        /// 收割并行发起的推荐问题：本轮回答成功才下发并入库（失败只记日志）
-        /// </summary>
+        /// <summary>收割并行发起的推荐问题：回答成功才下发并入库</summary>
         private async Task HarvestRecommendQuestionsAsync(Task<string?>? recommendTask, TAIChatHistorys addAi, IChatStreamOutput output)
         {
             if (recommendTask == null || addAi.SendStatus != AIChatHistorysSendStatusEnums.Success || string.IsNullOrWhiteSpace(addAi.Content))
@@ -907,29 +848,27 @@ namespace kevin.Application.Services.AI
                     }
                     catch (Exception ex)
                     {
-                        LogHelper.logger.Info("推荐问题入库失败（已忽略）:" + ex.Message);
+                        LogHelper.logger.Info($"[会话Id:{addAi.AIChatsId}][提问记录Id:{addAi.Id}] 推荐问题入库失败（已忽略）:{ex.Message}");
                     }
                     await output.WriteAsync("recommendmsg", questionsJson);
                 }
             }
             catch (Exception ex)
             {
-                LogHelper.logger.Info("推荐问题下发失败（已忽略）:" + ex.Message);
+                LogHelper.logger.Info($"[会话Id:{addAi.AIChatsId}][提问记录Id:{addAi.Id}] 推荐问题下发失败（已忽略）:{ex.Message}");
             }
         }
 
-        /// <summary>
-        /// 回复完成落库：发布 Token 记账事件与消息压缩事件、保存回复记录并更新会话摘要，返回绑定日志
-        /// </summary>
+        /// <summary>回复完成落库：发布事件、保存回复并更新会话摘要</summary>
         private async Task<List<AIChatHistorysBindLogDto>> PersistCompletedReplyAsync(TAIChatHistorys addAi, long aIChatsId, long aIAppsId, string? firstAskContent, int chatMessageCount, CancellationToken cancellationToken)
         {
             var logdata = await _aIChatHistorysBindLogService.GetByIds(new List<long> { addAi.Id });
-            // 聊天完成入库前发布领域事件：处理器按聊天历史记录 Id 记录 Token 使用明细并累加当月已用额度
+            // 发布 Token 记账事件
             if ((addAi.InputTokenCount ?? 0) + (addAi.OutputTokenCount ?? 0) > 0)
             {
                 addAi.AddDomainEvent(new TAIChatHistorysCreatedEvent(addAi), EventBusEnums.Add);
             }
-            // 回复完成事件：异步压缩本会话消息历史（主智能体 + 绑定子智能体，见 TAIChatReplyCompletedEventHandler）
+            // 发布消息压缩事件
             addAi.AddDomainEvent(new TAIChatReplyCompletedEvent(aIChatsId, aIAppsId), EventBusEnums.Add);
             aIChatHistorysRp.Add(addAi);
             await aIChatHistorysRp.SaveChangesAsync(cancellationToken);
@@ -937,14 +876,10 @@ namespace kevin.Application.Services.AI
             return logdata;
         }
 
-        /// <summary>
-        /// 提问落库时的默认失败原因：本轮收尾若仍是这个值，说明连回复都来得及产出（异常没人接住或进程被中断）
-        /// </summary>
+        /// <summary>提问落库时的默认失败原因</summary>
         private const string SendInterruptedReason = "发送中断：未收到模型回复，可点击重试";
 
-        /// <summary>
-        /// 设置一轮问答（提问行 + 回复行）的发送状态：两条保持一致，前端在哪一条上展示报错和重试入口都能对上
-        /// </summary>
+        /// <summary>同步设置一轮问答（提问行 + 回复行）的发送状态</summary>
         private static void SetSendStatus(TAIChatHistorys add, TAIChatHistorys addAi, bool isFail, string? failReason)
         {
             var status = isFail ? AIChatHistorysSendStatusEnums.Fail : AIChatHistorysSendStatusEnums.Success;
@@ -954,13 +889,7 @@ namespace kevin.Application.Services.AI
             addAi.FailReason = failReason;
         }
 
-        /// <summary>
-        /// 组装入库并展示的失败原因：异常类型 + 消息 + 实际使用的模型与尝试次数
-        /// <para>
-        /// Auto 模式下异常可能已跨过好几个备选模型（<see cref="AISetting.AIDefaultModel"/> 保存的是最后一次尝试的模型），
-        /// 光看正文里的“❌ …”无法定位是哪个模型报的错，这里把上下文一起存下来。
-        /// </para>
-        /// </summary>
+        /// <summary>组装失败原因：异常 + 模型 + 尝试次数</summary>
         private static string BuildFailReason(Exception ex, AISetting? aiSetting, int retryCount)
         {
             if (ex is OperationCanceledException)
@@ -979,11 +908,7 @@ namespace kevin.Application.Services.AI
             return CharLimits.Truncate(detail, CharLimits.FailReason, "...");
         }
 
-        /// <summary>
-        /// 构建本轮发送给模型的消息集合：调用方回传了外部工具结果（OpenAI role=tool）时，以工具结果消息替代普通用户消息；
-        /// 该调用的 assistant 工具调用帧已随上一轮回复入库，历史加载时会先行下发，这里无需重复补齐。
-        /// <para>未回传工具结果（普通提问）时仍为用户消息，行为与改造前一致。</para>
-        /// </summary>
+        /// <summary>构建本轮发送给模型的消息（工具结果回传时替代用户消息）</summary>
         private static List<ChatMessage> BuildTurnMessages(AIChatHistorysDto par, ChatMessage userMessage, int contentLengthLimit)
         {
             if (par.ExternalMessages == null || par.ExternalMessages.Count == 0) return new List<ChatMessage> { userMessage };
@@ -991,18 +916,14 @@ namespace kevin.Application.Services.AI
             foreach (var item in par.ExternalMessages)
             {
                 if (item == default || string.IsNullOrEmpty(item.ToolCallId)) continue;
-                // 外部工具结果按智能体内容上限截断（与内部工具同口径）：调用方（如 IDE 插件）回传的单条结果
-                // 可能是文件全文，全文进模型会把当轮输入 token 直接打满；截断后入库副本同样更小，后续轮次重发也更省
+                // 工具结果按内容上限截断
                 var content = CharLimits.TruncateToolResult(item.Content, contentLengthLimit);
                 messages.Add(new ChatMessage(ChatRole.Tool, new List<AIContent> { new FunctionResultContent(item.ToolCallId, content) }));
             }
             return messages.Count > 0 ? messages : new List<ChatMessage> { userMessage };
         }
 
-        /// <summary>
-        /// 业务类异常时把提前落库的提问软删，保证“前端弹提示 + 库里不留半截数据”和改造前一致。
-        /// <para>固定不用请求的 CancellationToken：中止场景下它已被置位，用它写库会直接抛回异常。</para>
-        /// </summary>
+        /// <summary>软删提前落库的提问（业务异常回滚用）</summary>
         private async Task DropEarlyMessages(TAIChatHistorys add)
         {
             try
@@ -1014,30 +935,14 @@ namespace kevin.Application.Services.AI
             }
             catch (Exception ex)
             {
-                LogHelper.logger.Error("回滚提前落库的聊天提问记录失败:", ex);
+                LogHelper.logger.Error($"[会话Id:{add.AIChatsId}][提问记录Id:{add.Id}] 回滚提前落库的聊天提问记录失败:", ex);
             }
         }
 
-        /// <summary>
-        /// AI文件url处理结果：把"文本上下文"和"二进制媒体附件"分桶归集，
-        /// 让 <see cref="Add"/> 主流程能直接拼 <see cref="ChatMessage"/>，不需要在业务层再判 fileType。
-        /// </summary>
-        /// <param name="ExtractedTexts">文档解析后的文本片段（已按 ContentLengthLimit 截断），后续按 Token 预算再裁一次</param>
-        /// <param name="MediaContents">图片/音频的 <see cref="AIContent"/>（内部是 DataContent + 显式 MIME），可直接送入模型</param>
-        /// <param name="MediaCount">实际归集的媒体附件数，用于日志/统计</param>
+        /// <summary>文件处理结果：文档文本片段与多媒体附件</summary>
         private sealed record FileHandleResult(List<string> ExtractedTexts, List<AIContent> MediaContents, int MediaCount);
 
-        /// <summary>
-        /// AI文件url处理。
-        /// <para>
-        /// 改造要点（相对旧实现）：
-        /// 1. Bug 1 根治：所有文件并发 <see cref="Task.WhenAll(IEnumerable{Task})"/> 处理，主流程零 <c>.Result</c> 阻塞；
-        /// 2. Bug 2 根治：<see cref="IModalityContentBuilder"/> 内部走 <c>FileHelper.GetRemoteFileAsync</c> 拿到 HTTP Content-Type，
-        ///    再传给 <c>DataContent.LoadFromAsync(stream, mimeType)</c>，避免 MemoryStream 无 Name 导致 MIME 推断失败；
-        /// 3. 音频模态：模型不支持时（<paramref name="enableAudioInput"/>=false）转成文本提示，不把二进制塞给不懂音频的模型；
-        /// 4. 附件数量守卫：单条消息媒体附件超过 <see cref="ModalityOptions.MaxMediaAttachmentsPerMessage"/> 时后续忽略。
-        /// </para>
-        /// </summary>
+        /// <summary>处理上传文件：文档转文本、图片/音频转多模态内容</summary>
         private async Task<FileHandleResult> AIFileUrlsHandle(TAIChatHistorys add, AIAppsDto aiapp, TAIChatHistorys addAi, bool enableAudioInput, IChatStreamOutput output, CancellationToken ct)
         {
             var extractedTexts = new List<string>();
@@ -1054,7 +959,7 @@ namespace kevin.Application.Services.AI
 
             await output.WriteAsync("processmsg", $"正在处理 {fileUrls.Length} 个上传文件...");
 
-            // 并发处理所有文件：单个失败已在 ModalityContentBuilder 内部转为 Error 结果，不会抛异常打断整批
+            // 并发处理，单个失败转为 Error 不打断整批
             var tasks = new List<Task<ModalityContentResult>>(fileUrls.Length);
             for (int i = 0; i < fileUrls.Length; i++)
             {
@@ -1069,7 +974,7 @@ namespace kevin.Application.Services.AI
             }
             catch (OperationCanceledException)
             {
-                throw; // 客户端中止要向上冒泡，让 Add 主流程走既有的取消处理路径
+                throw; // 客户端中止向上冒泡
             }
 
             var options = ModalityOptions.Current;
@@ -1085,7 +990,7 @@ namespace kevin.Application.Services.AI
                     ? fileNames[i].Trim()
                     : r.FileName;
 
-                // 音频但模型不支持：转文本提示，不把 DataContent 塞给不懂音频的模型（会 400）
+                // 模型不支持音频时转文本提示
                 if (r.Kind == ModalityKind.Audio && !enableAudioInput)
                 {
                     EnsureHeader();
@@ -1093,7 +998,7 @@ namespace kevin.Application.Services.AI
                     continue;
                 }
 
-                // 媒体附件：数量守卫 + 直接归集
+                // 媒体附件（受数量上限约束）
                 if (r.Content != null)
                 {
                     if (mediaCount >= options.MaxMediaAttachmentsPerMessage)
@@ -1109,7 +1014,7 @@ namespace kevin.Application.Services.AI
                     continue;
                 }
 
-                // 文档 / 错误：拼进文本上下文；文档解析出的内嵌图片同时归集为媒体附件送入模型
+                // 文档/错误拼进文本上下文，文档内嵌图片归集为媒体附件
                 EnsureHeader();
                 if (!string.IsNullOrEmpty(r.Error))
                 {
@@ -1158,12 +1063,7 @@ namespace kevin.Application.Services.AI
             return new FileHandleResult(extractedTexts, mediaContents, mediaCount);
         }
 
-        /// <summary>
-        /// 删除聊天记录
-        /// </summary>
-        /// <param name="id"></param>
-        /// <returns></returns>
-        /// <exception cref="UserFriendlyException"></exception>
+        /// <summary>删除聊天记录</summary>
         public async Task<bool> Delete(long id)
         {
             var like = await aIChatHistorysRp.Query(isDataPer: true).Where(t => t.IsDelete == false && t.Id == id).FirstOrDefaultAsync();
@@ -1181,11 +1081,7 @@ namespace kevin.Application.Services.AI
             return true;
         }
 
-        /// <summary>
-        /// 按提问Token预算裁剪补充上下文（RAG/文件/联网搜索结果）：
-        /// 预算 = 提问Token上限 - 系统提示词 - 用户问题 - 预留回答Token，
-        /// 按顺序填充，不够放的内容截断后不再纳入后续内容，保证排在前面的高优先级内容完整。
-        /// </summary>
+        /// <summary>按提问 Token 预算裁剪补充上下文（RAG/文件/联网结果）</summary>
         private static List<string> TrimContentsByAskTokenBudget(List<string> contents, string systemPrompt, string userContent, int maxAskPromptSize, int answerTokens, int reserveTokens = 0)
         {
             reserveTokens = Math.Max(reserveTokens, 0);
@@ -1194,13 +1090,12 @@ namespace kevin.Application.Services.AI
             {
                 return result;
             }
-            // 模型未配置提问Token上限时没有预算依据，按“不裁剪”全部保留（原实现这里返回空集合，会把知识库、文件、联网搜索上下文静默丢弃）
+            // 未配置提问 Token 上限时不裁剪
             if (maxAskPromptSize <= 0)
             {
                 return contents;
             }
-            // 这里要的是原始差值：放不下就不放，不能走 60% 兜底（那会继续往已经超限的上下文里塞内容）
-            // reserveTokens：留给本轮稍后注入的自动召回文本（不在 systemPrompt 里，不扣就会被算漏）
+            // 原始差值预算，不足即截断
             var budget = TokenEstimator.ComputeAskBudget(maxAskPromptSize, answerTokens, systemPrompt) - TokenEstimator.EstimateTokens(userContent) - reserveTokens;
             foreach (var content in contents)
             {
@@ -1216,33 +1111,20 @@ namespace kevin.Application.Services.AI
                 }
                 else
                 {
-                    // 当前段放不下时截断保留，由 CharLimits 统一追加“已截断”提示，
-                    // 避免模型把半截内容当成全文；后续内容不再纳入，避免半截上下文干扰模型
+                    // 放不下时截断保留，后续内容不再纳入
                     result.Add(CharLimits.Truncate(content, TokenEstimator.ToCharCount(budget)));
                     break;
                 }
             }
             return result;
         }
-        /// <summary>
-        /// 提取模型输出里的 JSON 数组部分：小模型偶尔会包一层 markdown 代码块或前后缀说明，
-        /// 从第一个 '[' 取到最后一个 ']' 再反序列化，避免整段解析失败。
-        /// </summary>
+        /// <summary>匹配模型输出中的 JSON 数组</summary>
         private static readonly Regex RecommendJsonArrayRegex = new(@"\[[\s\S]*\]", RegexOptions.Compiled);
 
-        /// <summary>
-        /// 把上一轮回复的推荐问题拼成本轮运行时上下文：模型侧根本不知道推荐过什么，
-        /// 不拼回去的话用户说“用你推荐的第二个问题”就只能瞎答。
-        /// <para>
-        /// 只取最近一条回复（同会话、本轮提问之前）的那条 <see cref="AIChatHistorysBindLogEnums.RecommendQuestions"/> 日志，
-        /// 多条历史推荐全塞进去既撑 token 又让指代歧义（“第二个”到底是哪一轮的）。
-        /// </para>
-        /// <para>它不写聊天记录正文，只作为本次请求的补充上下文（与知识库/联网结果同一通道）。</para>
-        /// </summary>
+        /// <summary>把上一轮推荐问题拼成本轮上下文（供指代理解）</summary>
         private async Task<string?> BuildLastRecommendQuestionsContextAsync(long aiChatsId, DateTime currentAskTime, CancellationToken cancellationToken)
         {
-            // 本轮回复还没落库，按“早于本次提问的最近一条回复”取就是上一轮；
-            // 重试场景下旧问答已在前面的环节被软删，IsDelete==false 自然把它排除
+            // 取本次提问之前最近一条回复
             var prevAnswer = await aIChatHistorysRp.Query().Where(t => t.IsDelete == false && t.TenantId == CurrentUser.TenantId
                     && t.AIChatsId == aiChatsId && t.IsSend == false && t.CreateTime < currentAskTime)
                 .OrderByDescending(t => t.CreateTime)
@@ -1272,9 +1154,7 @@ namespace kevin.Application.Services.AI
             return sb.ToString();
         }
 
-        /// <summary>
-        /// 交给智能体的元指令：只要求它预告追问并约束输出形状，不在此处重复人设（人设本就跟着它的系统提示词走）
-        /// </summary>
+        /// <summary>生成推荐问题的元指令</summary>
         private static string BuildRecommendedQuestionsPrompt(string ask)
         {
             var sb = new StringBuilder();
@@ -1288,28 +1168,7 @@ namespace kevin.Application.Services.AI
             return sb.ToString();
         }
 
-        /// <summary>
-        /// 用当前智能体本身生成推荐问题：同模型、同系统提示词、同会话历史（只读），返回 JSON 字符串数组，
-        /// 无结果或异常返回 null。
-        /// <para>
-        /// 不再另起裸模型客户端：智能体的人设与业务提示词直接决定追问贴不贴合，裸调用只能泛泛而谈。
-        /// 取的是 <see cref="IAIAppsService.GetOneShotAIAgentOptions"/> 那份独立配置：不挂工具（预告追问不需要调工具），
-        /// 并且会话历史只读 —— 这条元指令与它的回复不是真实对话，不能写回会话历史。
-        /// </para>
-        /// <para>
-        /// 与本轮回答并行，所以它看到的是“截至上一轮的对话 + 本次提问”，看不到本轮刚生成的回答；
-        /// 要贴着回答推荐就得改成回答结束后再生成（done 会相应晚 1~3 秒）。
-        /// </para>
-        /// <para>
-        /// 异常全部内部接住：推荐只是锦上添花，不能把已拿到的回答拖垮；也正因为不会抛出，
-        /// 回答失败时调用方不去 await 它也不会产生未观察异常（它全程只读，请求结束后自己跑完也无害）。
-        /// </para>
-        /// <para>
-        /// 特意开一个独立 DI 作用域：本任务与本轮回答并行，而 DbContext 不是线程安全的 ——
-        /// 若沿用请求作用域的服务，取智能体配置与读会话历史就可能在主回答同一个 DbContext 上并发读写，
-        /// 撞出的“second operation started”会落正在跑的主流程头上，把整轮回答误判为失败。
-        /// </para>
-        /// </summary>
+        /// <summary>用当前智能体生成推荐问题（独立 DI 作用域，异常内部消化）</summary>
         private async Task<string?> GenerateRecommendedQuestionsAsync(AIAppsDto aiapp, AIPromptsDto aIPrompts, AIModelsDto aIModels, string systemPrompt, AIChatHistorysDto par, string ask, CancellationToken cancellationToken)
         {
             try
@@ -1321,7 +1180,7 @@ namespace kevin.Application.Services.AI
                 var recommendOptions = await appsService.GetOneShotAIAgentOptions(aiapp, aIPrompts, systemPrompt, par, cancellationToken);
                 if (recommendOptions.ChatOptions != default)
                 {
-                    // 只约束输出形状，Temperature 等仍沿用智能体自己的配置
+                    // 只约束输出为 JSON
                     recommendOptions.ChatOptions.ResponseFormat = ChatResponseFormat.Json;
                 }
                 var recommendSetting = new AISetting
@@ -1329,15 +1188,14 @@ namespace kevin.Application.Services.AI
                     AIUrl = aIModels.EndPoint,
                     AIKeySecret = aIModels.ModelKey,
                     AIDefaultModel = aIModels.ModelName,
-                    // 不走流式：推荐内容绝不能混进本轮 aimsg 回答气泡
+                    // 不走流式，避免混入回答气泡
                     IsStreame = false,
-                    // 不开 HTTP 日志：避免与主回答的拦截器互相干扰
+                    // 不开 HTTP 日志
                     IsHttpLog = false,
                     MaxRetries = 1,
-                    // 单位是分钟（CreateOpenAIAgentAndSendMSG 里 FromMinutes）：推荐问题不值得按主回答的超时等
+                    // 超时 1 分钟
                     NetworkTimeout = 1,
                     IsAISkills = aiapp.IsSkill,
-                    // 工具/技能/记忆全关：上面的 recommendOptions 本就未挂载，这里同步告知代理不需要能力层
                     IsAITools = aiapp.IsAITools,
                     IsMcpTools = aiapp.IsMcp, 
                     IsMemory = aiapp.IsMemory,
@@ -1349,15 +1207,12 @@ namespace kevin.Application.Services.AI
             }
             catch (Exception ex)
             {
-                LogHelper.logger.Info("生成推荐问题失败（已忽略）:" + ex.Message);
+                LogHelper.logger.Info($"[会话Id:{par.AIChatsId}] 生成推荐问题失败（已忽略）:{ex.Message}");
                 return null;
             }
         }
 
-        /// <summary>
-        /// 从模型输出里提取推荐问题 JSON 数组：开了智能体后它很可能带一句人设开场白或 markdown 代码块，
-        /// 从第一个 '[' 取到最后一个 ']' 再反序列化，去重后最多留 3 条。
-        /// </summary>
+        /// <summary>从模型输出中提取推荐问题 JSON 数组（去重最多 3 条）</summary>
         private static string? ExtractRecommendedQuestionsJson(string? text)
         {
             var match = RecommendJsonArrayRegex.Match(text ?? "");
