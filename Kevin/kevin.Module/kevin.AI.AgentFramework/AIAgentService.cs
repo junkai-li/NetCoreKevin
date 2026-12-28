@@ -1,4 +1,5 @@
 using HttpMataki.NET.Auto;
+using kevin.AI.AgentFramework.Agent;
 using kevin.AI.AgentFramework.Agent.KevinChatMessageStore;
 using kevin.AI.AgentFramework.Dto;
 using kevin.AI.AgentFramework.Interfaces;
@@ -701,7 +702,14 @@ namespace kevin.AI.AgentFramework
             #endregion 
             // 当无 keySecret（本地模型无鉴权）时，尝试使用不带凭据的客户端；若构造失败则给出明确异常提示  
             var ai = new OpenAIClient(new ApiKeyCredential(string.IsNullOrWhiteSpace(aISetting.AIKeySecret) ? "local" : aISetting.AIKeySecret), openAIClientOptions);
-            var aiAgent = ai.GetChatClient(aISetting.AIDefaultModel).AsIChatClient().AsAIAgent(chatClientAgentOptions).AsBuilder()
+            IChatClient chatClient = ai.GetChatClient(aISetting.AIDefaultModel).AsIChatClient();
+            // 子智能体用量上报：直接包在 OpenAI 客户端外层（工具循环之下），每次模型请求（含子智能体自身多轮工具调用）的 usage 都交给当前异步上下文的累加器；
+            // 主对话不设该回调，行为保持原样
+            if (aISetting.TokenUsageCallback != default)
+            {
+                chatClient = new UsageReportingChatClient(chatClient, aISetting.TokenUsageCallback);
+            }
+            var aiAgent = chatClient.AsAIAgent(chatClientAgentOptions).AsBuilder()
                 .UseToolApproval(new ToolApprovalAgentOptions
                 {
                     AutoApprovalRules = new Func<ToolAutoApprovalRuleContext, ValueTask<bool>>[]

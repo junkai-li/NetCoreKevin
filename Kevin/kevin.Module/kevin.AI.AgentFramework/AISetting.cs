@@ -1,4 +1,5 @@
 ﻿using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
 
 namespace Kevin.AI.Dto
 {
@@ -129,6 +130,13 @@ namespace Kevin.AI.Dto
         /// 本次调用实际尝试次数（含首次），失败时用于展示“重试了几次仍失败”
         /// </summary>
         public int AttemptCount { get; set; } = 1;
+
+        /// <summary>
+        /// 模型调用用量回调：每次模型请求（含自身工具循环的多轮请求）返回的 usage 触发一次。
+        /// 子智能体设为 <c>TokenUsageCollector.Report</c>，按异步调用链累加到本次子智能体调用的累加器上，
+        /// 调用结束后写入该次调用的 TAIChatHistorys 记录完成记账；主对话不设置，用量仍以本轮 AgentResponse/UsageContent 为准。
+        /// </summary>
+        public Action<UsageDetails>? TokenUsageCallback { get; set; }
 
     }
 

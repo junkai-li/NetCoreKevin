@@ -16,6 +16,7 @@ using Kevin.Common.Extension;
 using Kevin.log4Net;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
 
 namespace kevin.Application.Services.AI
@@ -64,13 +65,16 @@ namespace kevin.Application.Services.AI
         /// <summary>用户 AI 上下文服务：把个人中心的身份设定/用户偏好注入子智能体系统提示词</summary>
         private readonly IUserAIContextService _userAIContextService;
 
+        /// <summary>子智能体调用记录器：每次子智能体工具调用写一条隐藏对话 + TAIChatHistorys 完成展示与 token 记账</summary>
+        private readonly SubAgentChatRecorder _subAgentChatRecorder;
+
         public AIAppsService(IHttpContextAccessor _httpContextAccessor, IAIAppsRp _aIAppsRp,
             IAISkillToolManagementService aISkillToolManagementService, IAISkillToolBindIdService aISkillToolBindIdService, IAIAppsBindIdService aIAppsBindIdService,
             IKevinAIChatMessageStore kevinAIChatMessageStore, IAIAgentToolSkillService aIAgentToolSkillService, IAIModelsService aIModelsService, IAIPromptsService aIPromptsService,
             IAIAgentService aIAgentService, IAIChatMessageStoreRp aIChatMessageStoreRp, IAIChatMessageStoreCompactionRp aIChatMessageStoreCompactionRp,
             IAIChatMessageStoreCompactionService aIChatMessageStoreCompactionService, IPySubprocessScriptRunner pySubprocessScriptRunner,
             IImageGenToolFactory imageGenToolFactory, IAKnowledgeSearchToolService knowledgeSearchToolService, IAIAgentMemoryService aIAgentMemoryService,
-            IUserAIContextService userAIContextService) : base(_httpContextAccessor)
+            IUserAIContextService userAIContextService, IServiceScopeFactory serviceScopeFactory, IAIShareInfoService aIShareInfoService) : base(_httpContextAccessor)
         {
             this.aIAppsRp = _aIAppsRp;
             this.aISkillToolManagementService = aISkillToolManagementService;
@@ -89,6 +93,7 @@ namespace kevin.Application.Services.AI
             this._knowledgeSearchToolService = knowledgeSearchToolService;
             this._aIAgentMemoryService = aIAgentMemoryService;
             this._userAIContextService = userAIContextService;
+            this._subAgentChatRecorder = new SubAgentChatRecorder(serviceScopeFactory, aIShareInfoService, CurrentUser);
         }
 
         /// <summary>
@@ -625,8 +630,9 @@ namespace kevin.Application.Services.AI
         /// <param name="par"></param>
         /// <param name="cancellationToken"></param>
         /// <param name="referenceDepth">深度为0时可以获取到子ai应用，深度为1时可以获取到子ai应用的子ai应用，以此类推 最多八级引用</param>
+        /// <param name="callerAppName">调用方（父）智能体名称，仅用于子智能体调用记录里隐藏对话标题</param>
         /// <returns></returns>
-        public async Task<AIAgent> GetAppAIAgent(AIAppsDto aiapp, AIChatHistorysDto par, CancellationToken cancellationToken = default, int referenceDepth = 0, int MaxReferenceDepth = 8)
+        public async Task<AIAgent> GetAppAIAgent(AIAppsDto aiapp, AIChatHistorysDto par, CancellationToken cancellationToken = default, int referenceDepth = 0, int MaxReferenceDepth = 8, string? callerAppName = null)
         {
             // Auto模式（全部模型 auto / 自选模型 auto:模型ID列表）：子智能体按会话与子智能体 ID 稳定选择一个模型
             if (IsAutoChatModel(aiapp.ChatModelID))
@@ -687,7 +693,7 @@ namespace kevin.Application.Services.AI
             DedupeAndSortTools(chatAgOs);
             #endregion
 
-            return (await aIAgentService.CreateOpenAIAgent(new AISetting
+            var aiAgent = await aIAgentService.CreateOpenAIAgent(new AISetting
             {
                 AIUrl = aIModels.EndPoint,
                 AIKeySecret = aIModels.ModelKey,
@@ -701,8 +707,18 @@ namespace kevin.Application.Services.AI
                 IsMcpTools = aiapp.IsMcp,
                 IsMemory = aiapp.IsMemory,
                 IsKnowledgeBase = aiapp.KmsId.HasValue && aiapp.KmsId.Value > 0,
+                // 子智能体用量上报：模型请求 usage 累加到本次调用自己的累加器（AsyncLocal 按次隔离）
+                TokenUsageCallback = TokenUsageCollector.Report,
             }, chatAgOs,
-          cancellationToken: cancellationToken));
+          cancellationToken: cancellationToken);
+            // 包一层记录代理：每次工具调用前后写隐藏对话 + TAIChatHistorys（含 token），AsAIFunction 元数据仍取子智能体自身的名称/描述
+            return new SubAgentChatRecordingAgent(aiAgent, _subAgentChatRecorder, new SubAgentCallDescriptor
+            {
+                AppId = aiapp.Id,
+                AppName = aiapp.Name ?? "",
+                ModelName = aIModels.ModelName ?? "",
+                CallerAppName = callerAppName
+            });
         }
 
         /// <summary>
@@ -749,8 +765,8 @@ namespace kevin.Application.Services.AI
             {
                 var appitem = await GetNoPerDetails(item.ToTryInt64());
                 var aIAgent = childReferenceDepth.HasValue
-                    ? await GetAppAIAgent(appitem, par, cancellationToken, childReferenceDepth.Value, maxReferenceDepth)
-                    : await GetAppAIAgent(appitem, par, cancellationToken);
+                    ? await GetAppAIAgent(appitem, par, cancellationToken, childReferenceDepth.Value, maxReferenceDepth, aiapp.Name)
+                    : await GetAppAIAgent(appitem, par, cancellationToken, callerAppName: aiapp.Name);
                 chatAgOs.ChatOptions.Tools.AddRange(aIAgent.AsAIFunction());
             }
         }
