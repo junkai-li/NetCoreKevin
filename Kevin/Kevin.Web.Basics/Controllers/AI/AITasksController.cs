@@ -47,9 +47,8 @@ namespace Kevin.Web.Basics.Controllers.AI
         [SkipAuthority]
         public async Task<bool> RemoveCronTask([FromQuery] string name)
         {
-            var result = (await _service.RemoveCronTask(name));
-            // 与服务层成功文案对齐（服务层为"移除任务成功"，失败为"移除定时任务失败"）
-            return result.Replace(name, "").Contains("移除任务成功");
+            await _service.RemoveCronTask(name);
+            return true;
         }
 
         /// <summary>
@@ -62,9 +61,8 @@ namespace Kevin.Web.Basics.Controllers.AI
         [SkipAuthority]
         public async Task<bool> TriggerCronTask([FromQuery] string name)
         {
-            var result = (await _service.TriggerCronTask(name));
-            // 与服务层成功文案对齐（服务层为"执行任务成功"，失败为"执行任务失败/执行定时任务失败"）
-            return result.Replace(name, "").Contains("执行任务成功");
+            await _service.TriggerCronTask(name);
+            return true;
         }
 
         /// <summary>
@@ -89,8 +87,8 @@ namespace Kevin.Web.Basics.Controllers.AI
         [SkipAuthority]
         public async Task<bool> PauseTask([FromQuery] string name)
         {
-            var result = await _service.PauseTask(name);
-            return result.Replace(name, "").Contains("暂停任务成功");
+            await _service.PauseTask(name);
+            return true;
         }
 
         /// <summary>
@@ -102,8 +100,8 @@ namespace Kevin.Web.Basics.Controllers.AI
         [SkipAuthority]
         public async Task<bool> ResumeTask([FromQuery] string name)
         {
-            var result = await _service.ResumeTask(name);
-            return result.Replace(name, "").Contains("恢复任务成功");
+            await _service.ResumeTask(name);
+            return true;
         }
 
         /// <summary>
@@ -115,12 +113,7 @@ namespace Kevin.Web.Basics.Controllers.AI
         [SkipAuthority]
         public async Task<bool> AddTask([FromBody] dtoAITaskSave par)
         {
-            var result = await _service.AddTask(par);
-            if (result.Replace(par.name, "").Contains("添加任务成功") == false)
-            {
-                // 把服务层失败文案透传给前端提示，避免前端只能看到笼统的"添加任务失败"
-                throw new global::Web.Global.Exceptions.UserFriendlyException(result);
-            }
+            await _service.AddTask(par);
             return true;
         }
 
@@ -133,12 +126,7 @@ namespace Kevin.Web.Basics.Controllers.AI
         [SkipAuthority]
         public async Task<bool> UpdateTask([FromBody] dtoAITaskSave par)
         {
-            var result = await _service.UpdateTask(par);
-            if (result.Replace(par.oldName, "").Contains("更新任务成功") == false)
-            {
-                // 把服务层失败文案透传给前端提示，避免前端只能看到笼统的"更新任务失败"
-                throw new global::Web.Global.Exceptions.UserFriendlyException(result);
-            }
+            await _service.UpdateTask(par);
             return true;
         }
 

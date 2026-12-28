@@ -635,7 +635,7 @@ namespace kevin.Application.Services.AI.Tools
                 var storage = _jobStorage ?? JobStorage.Current;
                 if (storage == null)
                 {
-                    return new List<string> { "Hangfire JobStorage 未初始化" };
+                    throw new UserFriendlyException("查询任务列表失败：Hangfire JobStorage 未初始化");
                 }
 
                 var connection = storage.GetConnection();
@@ -680,7 +680,8 @@ namespace kevin.Application.Services.AI.Tools
             }
             catch (Exception ex)
             {
-                return new List<string> { "查询任务列表失败：异常信息：" + ex.Message };
+                LogHelper.logger.Error("查询任务列表失败：" + ex.Message, ex);
+                throw new UserFriendlyException("查询任务列表失败：异常信息：" + ex.Message);
             }
 
 
@@ -697,7 +698,7 @@ namespace kevin.Application.Services.AI.Tools
 
                 if (IsAnyTaskRunning(userId))
                 {
-                    return "移除定时任务失败：您有自动任务正在执行中，请等待执行完成后再操作";
+                    throw new UserFriendlyException("移除定时任务失败：您有自动任务正在执行中，请等待执行完成后再操作");
                 }
                 // 1. 移除同名周期性任务（如存在，不存在也不抛异常）
                 _recurringJobManager.RemoveIfExists(userId + name);
@@ -724,7 +725,8 @@ namespace kevin.Application.Services.AI.Tools
             }
             catch (Exception ex)
             {
-                return "移除定时任务失败：" + name + ",异常信息：" + ex.Message;
+                LogHelper.logger.Error("移除定时任务失败：" + name + "，异常信息：" + ex.Message, ex);
+                throw new UserFriendlyException("移除定时任务失败：" + name + "，异常信息：" + ex.Message);
             }
 
         }
@@ -744,11 +746,11 @@ namespace kevin.Application.Services.AI.Tools
                 {
                     if (config.IsPaused)
                     {
-                        return "执行任务失败：" + name + "，异常信息：任务处于暂停状态，请先恢复后再执行";
+                        throw new UserFriendlyException("执行任务失败：" + name + "，任务处于暂停状态，请先恢复后再执行");
                     }
                     if (config.EndTime != null && config.EndTime <= DateTime.Now)
                     {
-                        return "执行任务失败：" + name + "，异常信息：该按日期任务已结束（结束时间已过），如需再次执行请重新创建同名任务";
+                        throw new UserFriendlyException("执行任务失败：" + name + "，该按日期任务已结束（结束时间已过），如需再次执行请重新创建同名任务");
                     }
                     var rangeTaskdata = string.IsNullOrWhiteSpace(config.TaskData) ? new AIShareInfoDto() : config.TaskData.ToObject<AIShareInfoDto>() ?? new AIShareInfoDto();
                     _backgroundJobClient.Enqueue<IKevinAITaskService>((s) => s.RunTask(userId.ToString(), name, config.TaskContent, rangeTaskdata));
@@ -776,13 +778,13 @@ namespace kevin.Application.Services.AI.Tools
                     // 无任何作业可触发时给出精确原因，避免"假成功"
                     if (config != null && config.TaskType == "once" && config.IsPaused)
                     {
-                        return "执行任务失败：" + name + "，异常信息：任务处于暂停状态，请先恢复后再执行";
+                        throw new UserFriendlyException("执行任务失败：" + name + "，任务处于暂停状态，请先恢复后再执行");
                     }
                     if (config != null && config.TaskType == "once" && config.ExecuteTime != null && config.ExecuteTime <= DateTime.Now)
                     {
-                        return "执行任务失败：" + name + "，异常信息：该一次性任务已执行结束（执行一次后自动归档），如需再次执行请重新创建同名任务";
+                        throw new UserFriendlyException("执行任务失败：" + name + "，该一次性任务已执行结束（执行一次后自动归档），如需再次执行请重新创建同名任务");
                     }
-                    return "执行任务失败：" + name + "，异常信息：未找到该名称的未执行任务，可先通过 GetTaskList 查询任务列表确认任务名称";
+                    throw new UserFriendlyException("执行任务失败：" + name + "，未找到该名称的未执行任务，可先通过 GetTaskList 查询任务列表确认任务名称");
                 }
                 // 3. 手动触发一次性任务成功后：把 ExecuteTime 置为触发时刻（视为已执行归档），
                 // 让任务从管理端列表消失，避免"作业已被消耗但任务还挂在列表里"的幽灵状态误导用户反复点击
@@ -799,7 +801,8 @@ namespace kevin.Application.Services.AI.Tools
             }
             catch (Exception ex)
             {
-                return "执行定时任务失败：" + name + ",异常信息：" + ex.Message;
+                LogHelper.logger.Error("执行定时任务失败：" + name + "，异常信息：" + ex.Message, ex);
+                throw new UserFriendlyException("执行定时任务失败：" + name + "，异常信息：" + ex.Message);
             }
         }
 
@@ -960,11 +963,11 @@ namespace kevin.Application.Services.AI.Tools
             var config = await GetTaskConfigAsync(CurrentUser.UserId, name);
             if (config == null)
             {
-                return "暂停任务失败：" + name + "，异常信息：未找到该名称的任务，可先查询任务列表确认任务名称";
+                throw new UserFriendlyException("暂停任务失败：" + name + "，未找到该名称的任务，可先查询任务列表确认任务名称");
             }
             if (config.IsPaused)
             {
-                return "任务已是暂停状态：" + name;
+                throw new UserFriendlyException("任务已是暂停状态：" + name);
             }
             config.IsPaused = true;
             await _aITaskConfigRp.SaveChangesAsync();
@@ -999,11 +1002,11 @@ namespace kevin.Application.Services.AI.Tools
             var config = await GetTaskConfigAsync(CurrentUser.UserId, name);
             if (config == null)
             {
-                return "恢复任务失败：" + name + "，异常信息：未找到该名称的任务";
+                throw new UserFriendlyException("恢复任务失败：" + name + "，未找到该名称的任务");
             }
             if (!config.IsPaused)
             {
-                return "任务不是暂停状态，无需恢复：" + name;
+                throw new UserFriendlyException("任务不是暂停状态，无需恢复：" + name);
             }
             config.IsPaused = false;
             await _aITaskConfigRp.SaveChangesAsync();
@@ -1020,14 +1023,14 @@ namespace kevin.Application.Services.AI.Tools
                 {
                     return "恢复任务成功：" + name + "，已按日期区间重新排期 " + scheduled + " 次执行，下次执行时间可在任务列表查看";
                 }
-                return "恢复任务完成：" + name + "，但日期区间内已无可执行时间（任务已结束），不再重新排期";
+                throw new UserFriendlyException("恢复任务失败：" + name + "，日期区间内已无可执行时间（任务已结束），不再重新排期");
             }
             var onceIndex = IndexOnceJobs();
             if (ScheduleOnceJobFromConfig(config, onceIndex))
             {
                 return "恢复任务成功：" + name + "，执行时间：" + config.ExecuteTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
             }
-            return "恢复任务完成：" + name + "，但原执行时间已过（一次性任务不会重复执行），如需再次执行请重新创建任务或使用立即执行";
+            throw new UserFriendlyException("恢复任务失败：" + name + "，原执行时间已过（一次性任务不会重复执行），如需再次执行请重新创建任务或使用立即执行");
         }
 
         /// <summary>
@@ -1132,29 +1135,21 @@ namespace kevin.Application.Services.AI.Tools
             }
             if (IsAnyTaskRunning(CurrentUser.UserId))
             {
-                return "添加任务失败：您有自动任务正在执行中，请等待执行完成后再操作";
+                throw new UserFriendlyException("添加任务失败：您有自动任务正在执行中，请等待执行完成后再操作");
             }
             if (string.IsNullOrWhiteSpace(par?.name))
             {
-                return "添加任务失败：任务名称不能为空";
+                throw new UserFriendlyException("添加任务失败：任务名称不能为空");
             }
             if (string.IsNullOrWhiteSpace(par.content))
             {
-                return "添加任务失败：任务内容不能为空，请描述让智能体做什么";
+                throw new UserFriendlyException("添加任务失败：任务内容不能为空，请描述让智能体做什么");
             }
             if (await GetTaskConfigAsync(CurrentUser.UserId, par.name) != null)
             {
-                return $"添加任务失败：已存在同名任务「{par.name}」，可直接编辑该任务或换一个名称";
+                throw new UserFriendlyException($"添加任务失败：已存在同名任务「{par.name}」，可直接编辑该任务或换一个名称");
             }
-            AIShareInfoDto taskdata;
-            try
-            {
-                taskdata = await BuildTaskSnapshotAsync(par.taskData);
-            }
-            catch (Exception ex)
-            {
-                return "添加任务失败：" + ex.Message;
-            }
+            var taskdata = await BuildTaskSnapshotAsync(par.taskData);
             try
             {
                 if (par.taskType == "once")
@@ -1162,11 +1157,11 @@ namespace kevin.Application.Services.AI.Tools
                     var parsedTime = TryParseExecuteTime(par.executeTime);
                     if (parsedTime == null)
                     {
-                        return "添加任务失败：执行时间格式无法识别，请使用格式如：2026-08-27 09:00";
+                        throw new UserFriendlyException("添加任务失败：执行时间格式无法识别，请使用格式如：2026-08-27 09:00");
                     }
                     if (parsedTime.Value <= DateTime.Now)
                     {
-                        return "添加任务失败：执行时间必须大于当前时间";
+                        throw new UserFriendlyException("添加任务失败：执行时间必须大于当前时间");
                     }
                     _backgroundJobClient.Schedule<IKevinAITaskService>(
                         (s) => s.RunTask(CurrentUser.UserId.ToString(), par.name, par.content, taskdata),
@@ -1178,7 +1173,7 @@ namespace kevin.Application.Services.AI.Tools
                     var rangeError = ValidateRangePlan(TryParseExecuteTime(par.startTime), TryParseExecuteTime(par.endTime), out var rangeStart, out var rangeEnd);
                     if (rangeError != null)
                     {
-                        return "添加任务失败：" + rangeError;
+                        throw new UserFriendlyException("添加任务失败：" + rangeError);
                     }
                     ScheduleRangeJobs(CurrentUser.UserId, par.name, par.content, taskdata, rangeStart, rangeEnd);
                     await UpsertTaskConfigAsync(CurrentUser.UserId, par.name, "range", "", null, par.content, taskdata, rangeStart, rangeEnd);
@@ -1187,7 +1182,7 @@ namespace kevin.Application.Services.AI.Tools
                 {
                     if (IsValidCronExpression(par.cron) == false)
                     {
-                        return "添加任务失败：cron表达式格式错误：" + par.cron;
+                        throw new UserFriendlyException("添加任务失败：cron表达式格式错误：" + par.cron);
                     }
                     _recurringJobManager.AddOrUpdate<IKevinAITaskService>(
                         recurringJobId: CurrentUser.UserId + par.name,
@@ -1201,9 +1196,14 @@ namespace kevin.Application.Services.AI.Tools
                 InvalidateRecurringIndexCache();
                 return "添加任务成功：" + par.name;
             }
+            catch (UserFriendlyException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
-                return "添加任务失败：" + par.name + "，异常信息：" + ex.Message;
+                LogHelper.logger.Error("添加自动任务失败：" + par.name + "，异常信息：" + ex.Message, ex);
+                throw new UserFriendlyException("添加任务失败：" + par.name + "，异常信息：" + ex.Message);
             }
         }
 
@@ -1219,28 +1219,28 @@ namespace kevin.Application.Services.AI.Tools
             }
             if (IsAnyTaskRunning(CurrentUser.UserId))
             {
-                return "更新任务失败：您有自动任务正在执行中，请等待执行完成后再操作";
+                throw new UserFriendlyException("更新任务失败：您有自动任务正在执行中，请等待执行完成后再操作");
             }
             if (string.IsNullOrWhiteSpace(par?.oldName))
             {
-                return "更新任务失败：缺少原任务名称";
+                throw new UserFriendlyException("更新任务失败：缺少原任务名称");
             }
             if (string.IsNullOrWhiteSpace(par.name))
             {
-                return "更新任务失败：任务名称不能为空";
+                throw new UserFriendlyException("更新任务失败：任务名称不能为空");
             }
             if (string.IsNullOrWhiteSpace(par.content))
             {
-                return "更新任务失败：任务内容不能为空，请描述让智能体做什么";
+                throw new UserFriendlyException("更新任务失败：任务内容不能为空，请描述让智能体做什么");
             }
             var config = await GetTaskConfigAsync(CurrentUser.UserId, par.oldName);
             if (config == null)
             {
-                return $"更新任务失败：未找到任务「{par.oldName}」，可先查询任务列表确认任务名称";
+                throw new UserFriendlyException($"更新任务失败：未找到任务「{par.oldName}」，可先查询任务列表确认任务名称");
             }
             if (!string.Equals(par.name, par.oldName, StringComparison.Ordinal) && await GetTaskConfigAsync(CurrentUser.UserId, par.name) != null)
             {
-                return $"更新任务失败：已存在同名任务「{par.name}」，请换一个名称";
+                throw new UserFriendlyException($"更新任务失败：已存在同名任务「{par.name}」，请换一个名称");
             }
             // 先校验入参，全部通过后才动调度与配置
             var newTaskType = par.taskType == "once" ? "once" : (par.taskType == "range" ? "range" : "cron");
@@ -1252,11 +1252,11 @@ namespace kevin.Application.Services.AI.Tools
                 newExecuteTime = TryParseExecuteTime(par.executeTime);
                 if (newExecuteTime == null)
                 {
-                    return "更新任务失败：执行时间格式无法识别，请使用格式如：2026-08-27 09:00";
+                    throw new UserFriendlyException("更新任务失败：执行时间格式无法识别，请使用格式如：2026-08-27 09:00");
                 }
                 if (newExecuteTime.Value <= DateTime.Now)
                 {
-                    return "更新任务失败：执行时间必须大于当前时间";
+                    throw new UserFriendlyException("更新任务失败：执行时间必须大于当前时间");
                 }
             }
             else if (newTaskType == "range")
@@ -1264,14 +1264,14 @@ namespace kevin.Application.Services.AI.Tools
                 var rangeError = ValidateRangePlan(TryParseExecuteTime(par.startTime), TryParseExecuteTime(par.endTime), out var rangeStart, out var rangeEnd);
                 if (rangeError != null)
                 {
-                    return "更新任务失败：" + rangeError;
+                    throw new UserFriendlyException("更新任务失败：" + rangeError);
                 }
                 newStartTime = rangeStart;
                 newEndTime = rangeEnd;
             }
             else if (IsValidCronExpression(par.cron) == false)
             {
-                return "更新任务失败：cron表达式格式错误：" + par.cron;
+                throw new UserFriendlyException("更新任务失败：cron表达式格式错误：" + par.cron);
             }
             AIShareInfoDto taskdata;
             try
@@ -1301,9 +1301,13 @@ namespace kevin.Application.Services.AI.Tools
                     taskdata.UserName = CurrentUser.UserName;
                 }
             }
+            catch (UserFriendlyException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
-                return "更新任务失败：" + ex.Message;
+                throw new UserFriendlyException("更新任务失败：" + ex.Message);
             }
             try
             {
@@ -1383,10 +1387,14 @@ namespace kevin.Application.Services.AI.Tools
                 InvalidateRecurringIndexCache();
                 return "更新任务成功：" + par.name;
             }
+            catch (UserFriendlyException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 LogHelper.logger.Error("更新自动任务失败：" + par.oldName + "，异常信息：" + ex.Message, ex);
-                return "更新任务失败：" + par.oldName + "，异常信息：" + ex.Message;
+                throw new UserFriendlyException("更新任务失败：" + par.oldName + "，异常信息：" + ex.Message);
             }
         }
 
