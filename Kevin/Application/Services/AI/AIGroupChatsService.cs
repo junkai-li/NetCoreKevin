@@ -926,12 +926,12 @@ namespace kevin.Application.Services.AI
             var turnStart = DateTime.UtcNow;
             try
             {
-                // Auto 模式解析：种子按“群聊会话 + 成员”固定，同一成员跨轮模型稳定（命中提示词缓存）
-                if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
+                // Auto 模式（全部模型 auto / 自选模型 auto:模型ID列表）解析：种子按“群聊会话 + 成员”固定，同一成员跨轮模型稳定（命中提示词缓存）
+                if (AIAppsService.IsAutoChatModel(aiapp.ChatModelID))
                 {
                     var allModels = await aIModelsService.GetNoPerALLList(1);
                     if (allModels.Count == 0) throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
-                    aiapp.ChatModelID = AIAppsService.ResolveAutoChatModelId(allModels, chat.Id.ToString() + "_gc_" + member.AppId.ToString());
+                    aiapp.ChatModelID = AIAppsService.ResolveAutoChatModelId(allModels, aiapp.ChatModelID, chat.Id.ToString() + "_gc_" + member.AppId.ToString());
                 }
                 var aIModels = await aIModelsService.GetDetails(aiapp.ChatModelID.ToTryInt64());
                 var aIPrompts = await aIPromptsService.GetDetails(aiapp.AIPromptID);
@@ -1134,12 +1134,12 @@ namespace kevin.Application.Services.AI
             try
             {
                 var aiapp = await aIAppsService.GetDetails(terminator.AppId);
-                // Auto 模式解析：独立种子（不与他人共用），同群聊门控跨轮模型稳定
-                if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
+                // Auto 模式（含自选模型范围）解析：独立种子（不与他人共用），同群聊门控跨轮模型稳定
+                if (AIAppsService.IsAutoChatModel(aiapp.ChatModelID))
                 {
                     var allModels = await aIModelsService.GetNoPerALLList(1);
                     if (allModels.Count == 0) return (false, null);
-                    aiapp.ChatModelID = AIAppsService.ResolveAutoChatModelId(allModels, chat.Id.ToString() + "_gc_gate_" + terminator.AppId.ToString());
+                    aiapp.ChatModelID = AIAppsService.ResolveAutoChatModelId(allModels, aiapp.ChatModelID, chat.Id.ToString() + "_gc_gate_" + terminator.AppId.ToString());
                 }
                 var aIModels = await aIModelsService.GetDetails(aiapp.ChatModelID.ToTryInt64());
                 var aIPrompts = await aIPromptsService.GetDetails(aiapp.AIPromptID);
@@ -1284,12 +1284,12 @@ namespace kevin.Application.Services.AI
             try
             {
                 var aiapp = await aIAppsService.GetDetails(terminator.AppId);
-                // Auto 模式解析：独立种子（不与他人共用），同群聊开场规划模型稳定
-                if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
+                // Auto 模式（含自选模型范围）解析：独立种子（不与他人共用），同群聊开场规划模型稳定
+                if (AIAppsService.IsAutoChatModel(aiapp.ChatModelID))
                 {
                     var allModels = await aIModelsService.GetNoPerALLList(1);
                     if (allModels.Count == 0) return ("serial", new List<TAIGroupChatMembers>(), new List<TAIGroupChatMembers>(), "", new List<List<TAIGroupChatMembers>>(), null);
-                    aiapp.ChatModelID = AIAppsService.ResolveAutoChatModelId(allModels, chat.Id.ToString() + "_gc_plan_" + terminator.AppId.ToString());
+                    aiapp.ChatModelID = AIAppsService.ResolveAutoChatModelId(allModels, aiapp.ChatModelID, chat.Id.ToString() + "_gc_plan_" + terminator.AppId.ToString());
                 }
                 var aIModels = await aIModelsService.GetDetails(aiapp.ChatModelID.ToTryInt64());
                 var aIPrompts = await aIPromptsService.GetDetails(aiapp.AIPromptID);

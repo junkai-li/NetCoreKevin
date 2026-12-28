@@ -65,6 +65,9 @@
               <a-select-option :value="'auto'">
                 🤖 Auto (自动切换)
               </a-select-option>
+              <a-select-option :value="CUSTOM_AUTO_MODEL_VALUE">
+                🎯 Auto (自选模型)
+              </a-select-option>
               <a-select-option 
                 v-for="model in modelList" 
                 :key="model.id" 
@@ -97,6 +100,29 @@
           </a-form-item>
         </a-col>
       </a-row> 
+      <a-row :gutter="16" v-if="isCustomAutoModel">
+        <a-col :span="12">
+          <a-form-item label="Auto 模型范围" v-bind="validateInfos.autoChatModelIDs">
+            <a-select
+              v-model:value="form.autoChatModelIDs"
+              mode="multiple"
+              placeholder="请选择参与 Auto 的模型（可多选）"
+              allow-clear
+              show-search
+              option-filter-prop="label"
+              :disabled="isViewMode"
+            >
+              <a-select-option
+                v-for="model in modelList"
+                :key="String(model.id)"
+                :value="String(model.id)"
+              >
+                {{ model.modelDescription }}
+              </a-select-option>
+            </a-select>
+          </a-form-item>
+        </a-col>
+      </a-row>
       <a-row :gutter="16">
         <a-col :span="12">
           <a-form-item label="温度" v-bind="validateInfos.temperature">
@@ -562,6 +588,7 @@ const form = reactive({
   icon: 'windows',
   type: '',
   chatModelID: undefined,
+  autoChatModelIDs: [],
   kmsId: undefined,
   embeddingModelID: undefined,
   rerankModelID: '',
@@ -601,6 +628,10 @@ const form = reactive({
   aiMessageCompactionPrompt: '任务：信息精炼与结构化提取\n请将下方【原始内容】压缩至原文篇幅的20%以内，并**严格按以下四个字段**输出摘要。\n每个字段都必须出现，若原文无对应信息，请标注“无”。\n\n## 必输字段（顺序固定）\n1. **用户对话核心任务**：用户在此次交互中最主要的目标或诉求是什么？（一句话概括）\n2. **核心结论**：从整体内容中提炼出的最终判断、结果或关键事实。\n3. **核心思考过程**：推导出结论所依据的推理链条或关键分析步骤（简要逻辑流）。\n4. **工具返回关键信息**：需要输出工具名称，外部工具、系统或数据源返回的重要信息（如路径、数值、状态等）。\n\n## 输出格式要求\n- 每项内容尽量精简，去除所有修饰性描述、举例和过渡句。\n- 如某字段信息完全缺失，直接写“无”。\n\n## 示例输出（供参考）\n- **用户对话核心任务**：查询文件保存位置。\n- **核心结论**：文件已成功保存至桌面。\n- **核心思考过程**：根据系统反馈，路径存在且写入权限正常。\n- **工具返回关键信息**：调用“查询文件保存位置”工具，结果： `C:\\Users\\XXX\\Desktop`。\n\n---\n\n【原始内容】：'
 });
 
+// 自选模型 Auto：前端占位值，提交时转换为后端约定的 auto:模型ID1,模型ID2
+const CUSTOM_AUTO_MODEL_VALUE = '__auto_custom__';
+const isCustomAutoModel = computed(() => form.chatModelID === CUSTOM_AUTO_MODEL_VALUE);
+
 // 表单验证规则
 const rules = reactive({
   name: [
@@ -620,7 +651,17 @@ const rules = reactive({
   ],
   chatModelID: [
     { required: true, message: '请选择会话模型' }
-  ] , msgType: [
+  ],
+  autoChatModelIDs: [
+    {
+      validator: () => {
+        if (isCustomAutoModel.value && (!form.autoChatModelIDs || form.autoChatModelIDs.length === 0)) {
+          return Promise.reject(new Error('请至少选择一个参与 Auto 的模型'));
+        }
+        return Promise.resolve();
+      }
+    }
+  ], msgType: [
     { required: true, message: '请选择消息输出类型' }
   ]
 });
@@ -946,6 +987,19 @@ watch(() => props.open, (newVal) => {
         }
       });
 
+      // 自选模型 Auto（auto:模型ID1,模型ID2）回显为「Auto (自选模型)」+ 多选模型
+      const rawChatModelId = String(form.chatModelID || '');
+      if (rawChatModelId.toLowerCase().startsWith('auto:')) {
+        form.chatModelID = CUSTOM_AUTO_MODEL_VALUE;
+        form.autoChatModelIDs = rawChatModelId
+          .substring(5)
+          .split(',')
+          .map(id => id.trim())
+          .filter(id => id);
+      } else {
+        form.autoChatModelIDs = [];
+      }
+
       // 从 AISkillsToolsBindIds 中提取工具和技能的 ID
       const skillsToolsBindIds = props.agentData.aiSkillsToolsBindIds || [];
       const toolIds = toolsList.value.map(t => t.id);
@@ -972,6 +1026,7 @@ watch(() => props.open, (newVal) => {
         icon: 'windows',
         type: '',
         chatModelID: undefined,
+        autoChatModelIDs: [],
         embeddingModelID: undefined,
         kmsId: undefined,
         rerankModelID: '',
@@ -1044,7 +1099,9 @@ const handleOk = () => {
         describe: form.describe,
         icon: form.icon,
         type: form.type,
-        chatModelID: form.chatModelID,
+        chatModelID: form.chatModelID === CUSTOM_AUTO_MODEL_VALUE
+          ? `auto:${(form.autoChatModelIDs || []).join(',')}`
+          : form.chatModelID,
         kmsId: form.kmsId,
         embeddingModelID: form.embeddingModelID,
         rerankModelID: form.rerankModelID,

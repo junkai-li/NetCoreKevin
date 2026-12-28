@@ -1682,12 +1682,14 @@ namespace kevin.Application.Services.AI.Tools
         private async Task<List<AIFallbackModel>> ResolveTaskFallbackModelsAsync(AIAppsDto aiapp)
         {
             List<AIFallbackModel> taskFallbackModels = new();
-            if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
+            if (AIAppsService.IsAutoChatModel(aiapp.ChatModelID))
             {
                 var _aIModelsService = _serviceProvider?.GetService<IAIModelsService>();
                 var allModels = _aIModelsService == null ? new System.Collections.Generic.List<AIModelsDto>() : await _aIModelsService.GetNoPerALLList(1);
                 if (allModels.Count == 0)
                     throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
+                // 自选模型 Auto（auto:模型ID列表）只从选中的模型中选主模型与备选池
+                allModels = AIAppsService.FilterAutoChatModels(allModels, aiapp.ChatModelID);
                 var mainIndex = Random.Shared.Next(allModels.Count);
                 aiapp.ChatModelID = allModels[mainIndex].Id.ToString();
                 taskFallbackModels = allModels

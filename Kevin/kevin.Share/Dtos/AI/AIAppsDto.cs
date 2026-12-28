@@ -6,6 +6,12 @@ namespace kevin.Domain.Share.Dtos.AI
 {
     public class AIAppsDto : CUD_User_Dto
     {
+        /// <summary>全部模型自动切换标识：ChatModelID = "auto"</summary>
+        public const string AutoChatModelId = "auto";
+
+        /// <summary>自选模型自动切换前缀：ChatModelID = "auto:模型ID1,模型ID2"（仅在这些模型中进行 Auto 切换）</summary>
+        public const string AutoChatModelPrefix = "auto:";
+
         /// <summary>
         /// 名称
         /// </summary>
@@ -89,6 +95,21 @@ namespace kevin.Domain.Share.Dtos.AI
             if (string.IsNullOrEmpty(this.ChatModelID))
             {
                 throw new FieldValidationException("请选择会话模型");
+            }
+            // 自选模型 Auto（auto:模型ID1,模型ID2）：至少选一个模型，规范化去重/去空格后落库
+            if (this.ChatModelID.StartsWith(AutoChatModelPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var ids = this.ChatModelID.Substring(AutoChatModelPrefix.Length)
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(t => long.TryParse(t, out var id) ? id : 0)
+                    .Where(t => t > 0)
+                    .Distinct()
+                    .ToList();
+                if (ids.Count == 0)
+                {
+                    throw new FieldValidationException("Auto 模式至少需要选择一个模型");
+                }
+                this.ChatModelID = AutoChatModelPrefix + string.Join(",", ids);
             }
             if (this.AIPromptID == default || this.AIPromptID == 0)
             {

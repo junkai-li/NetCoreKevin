@@ -102,7 +102,7 @@ namespace kevin.Application.EventHandlers
         /// </summary>
         private static async Task<AIModelsDto?> ResolveChatModelAsync(KevinDbContext db, AIAppsDto aiapp, string scopeId)
         {
-            if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
+            if (AIAppsService.IsAutoChatModel(aiapp.ChatModelID))
             {
                 var allModels = (await db.Set<TAIModels>()
                     .Where(t => t.IsDelete == false && t.AIModelType == AIModelType.Chat)
@@ -113,7 +113,8 @@ namespace kevin.Application.EventHandlers
                 {
                     return default;
                 }
-                aiapp.ChatModelID = AIAppsService.ResolveAutoChatModelId(allModels, scopeId);
+                // 自选模型 Auto（auto:模型ID列表）只从选中的模型范围内解析，与主对话保持同口径
+                aiapp.ChatModelID = AIAppsService.ResolveAutoChatModelId(allModels, aiapp.ChatModelID, scopeId);
             }
             var modelId = aiapp.ChatModelID.ToTryInt64();
             if (modelId <= 0)

@@ -77,6 +77,12 @@
             是否选中
             </summary>
         </member>
+        <member name="F:kevin.Domain.Share.Dtos.AI.AIAppsDto.AutoChatModelId">
+            <summary>全部模型自动切换标识：ChatModelID = "auto"</summary>
+        </member>
+        <member name="F:kevin.Domain.Share.Dtos.AI.AIAppsDto.AutoChatModelPrefix">
+            <summary>自选模型自动切换前缀：ChatModelID = "auto:模型ID1,模型ID2"（仅在这些模型中进行 Auto 切换）</summary>
+        </member>
         <member name="P:kevin.Domain.Share.Dtos.AI.AIAppsDto.Name">
             <summary>
             名称

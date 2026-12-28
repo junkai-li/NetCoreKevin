@@ -457,6 +457,53 @@ namespace kevin.Application.Services.AI
             var random = new Random(StableSeed(scopeId));
             return allModels.OrderBy(_ => random.Next()).First().Id.ToString();
         }
+
+        /// <summary>
+        /// 是否 Auto 模式：全部模型 auto 或自选模型 auto:模型ID1,模型ID2
+        /// </summary>
+        internal static bool IsAutoChatModel(string? chatModelId)
+        {
+            if (string.IsNullOrWhiteSpace(chatModelId)) return false;
+            var value = chatModelId.Trim();
+            return string.Equals(value, AIAppsDto.AutoChatModelId, StringComparison.OrdinalIgnoreCase)
+                || value.StartsWith(AIAppsDto.AutoChatModelPrefix, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// 解析自选 Auto 模式选定的候选模型 ID；全部模型 auto 返回空列表（表示不限制）
+        /// </summary>
+        internal static List<long> GetAutoCandidateModelIds(string? chatModelId)
+        {
+            if (string.IsNullOrWhiteSpace(chatModelId)) return new List<long>();
+            var value = chatModelId.Trim();
+            if (!value.StartsWith(AIAppsDto.AutoChatModelPrefix, StringComparison.OrdinalIgnoreCase)) return new List<long>();
+            return value.Substring(AIAppsDto.AutoChatModelPrefix.Length)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(t => t.ToTryInt64())
+                .Where(t => t > 0)
+                .Distinct()
+                .ToList();
+        }
+
+        /// <summary>
+        /// 按 Auto 模式候选范围过滤可用聊天模型：auto 用全量，auto:模型ID列表 仅保留选中的模型；
+        /// 选中的模型全部被删除/停用时回退用全量，避免智能体因配置失效无法对话
+        /// </summary>
+        internal static List<AIModelsDto> FilterAutoChatModels(List<AIModelsDto> allModels, string? chatModelId)
+        {
+            var candidateIds = GetAutoCandidateModelIds(chatModelId);
+            if (candidateIds.Count == 0) return allModels;
+            var selected = allModels.Where(m => candidateIds.Contains(m.Id)).ToList();
+            return selected.Count > 0 ? selected : allModels;
+        }
+
+        /// <summary>
+        /// Auto 模式统一解析入口（带候选范围）：先按 ChatModelID（auto / auto:模型ID列表）过滤候选模型，再按 scopeId 稳定种子取主模型
+        /// </summary>
+        internal static string ResolveAutoChatModelId(List<AIModelsDto> allModels, string? chatModelId, string scopeId)
+        {
+            return ResolveAutoChatModelId(FilterAutoChatModels(allModels, chatModelId), scopeId);
+        }
         /// <summary>
         /// 获取ai应用配置
         /// </summary>
@@ -485,16 +532,16 @@ namespace kevin.Application.Services.AI
             }
             #endregion
             // Token配置来自模型配置（提问最大token数/回答最大token数）
-            // Auto模式：解析为实际模型。按会话固定随机种子：同一会话稳定命中同一模型（跨轮命中提示词缓存），
+            // Auto模式（全部模型 auto / 自选模型 auto:模型ID列表）：解析为实际模型。按会话固定随机种子：同一会话稳定命中同一模型（跨轮命中提示词缓存），
             // 不同会话仍随机分摊到不同模型，不破坏负载均衡
-            if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
+            if (IsAutoChatModel(aiapp.ChatModelID))
             {
                 var allModels = await aIModelsService.GetNoPerALLList(1);
                 if (allModels.Count == 0)
                 {
                     throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
                 }
-                aiapp.ChatModelID = ResolveAutoChatModelId(allModels, par.AIChatsId.ToString());
+                aiapp.ChatModelID = ResolveAutoChatModelId(allModels, aiapp.ChatModelID, par.AIChatsId.ToString());
             }
             var aiModel = await aIModelsService.GetNoPerDetails(aiapp.ChatModelID.ToTryInt64());
             #region 获取压缩聊天记录提示词
@@ -581,15 +628,15 @@ namespace kevin.Application.Services.AI
         /// <returns></returns>
         public async Task<AIAgent> GetAppAIAgent(AIAppsDto aiapp, AIChatHistorysDto par, CancellationToken cancellationToken = default, int referenceDepth = 0, int MaxReferenceDepth = 8)
         {
-            // Auto模式：子智能体随机选择一个模型
-            if (string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
+            // Auto模式（全部模型 auto / 自选模型 auto:模型ID列表）：子智能体按会话与子智能体 ID 稳定选择一个模型
+            if (IsAutoChatModel(aiapp.ChatModelID))
             {
                 var allModels = await aIModelsService.GetNoPerALLList(1);
                 if (allModels.Count == 0)
                 {
                     throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
                 }
-                aiapp.ChatModelID = ResolveAutoChatModelId(allModels, par.AIChatsId.ToString() + "_agent_" + aiapp.Id.ToString());
+                aiapp.ChatModelID = ResolveAutoChatModelId(allModels, aiapp.ChatModelID, par.AIChatsId.ToString() + "_agent_" + aiapp.Id.ToString());
             }
             var aIModels = await aIModelsService.GetNoPerDetails(aiapp.ChatModelID.ToTryInt64());
             var aIPrompts = await aIPromptsService.GetNoPerDetails(aiapp.AIPromptID);

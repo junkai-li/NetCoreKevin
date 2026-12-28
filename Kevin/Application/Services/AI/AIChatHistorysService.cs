@@ -230,12 +230,25 @@ namespace kevin.Application.Services.AI
             var modelId = aiapp.ChatModelID.ToTryInt64();
             if (modelId <= 0)
             {
-                // Auto 模式（ChatModelID=auto）未落具体模型：聊天时随机选模型，展示取可用聊天模型中的第一个，保证预算稳定
-                modelId = await db.Set<TAIModels>()
-                    .Where(t => t.IsDelete == false && t.AIModelType == AIModelType.Chat)
-                    .OrderByDescending(t => t.CreateTime)
-                    .Select(t => t.Id)
-                    .FirstOrDefaultAsync();
+                // Auto 模式（ChatModelID=auto / auto:模型ID列表）未落具体模型：展示取候选范围内可用聊天模型中的第一个，保证预算稳定
+                var chatModelQuery = db.Set<TAIModels>()
+                    .Where(t => t.IsDelete == false && t.AIModelType == AIModelType.Chat);
+                var candidateModelIds = AIAppsService.GetAutoCandidateModelIds(aiapp.ChatModelID);
+                if (candidateModelIds.Count > 0)
+                {
+                    modelId = await chatModelQuery
+                        .Where(t => candidateModelIds.Contains(t.Id))
+                        .OrderByDescending(t => t.CreateTime)
+                        .Select(t => t.Id)
+                        .FirstOrDefaultAsync();
+                }
+                if (modelId <= 0)
+                {
+                    modelId = await chatModelQuery
+                        .OrderByDescending(t => t.CreateTime)
+                        .Select(t => t.Id)
+                        .FirstOrDefaultAsync();
+                }
             }
             // 直接查库而不走 GetNoPerDetails：智能体未绑模型或模型已删除时该方法会抛异常，这里只需静默降级为“无上限”
             var aiModel = modelId > 0
@@ -754,7 +767,7 @@ namespace kevin.Application.Services.AI
         private async Task<List<AIFallbackModel>> ResolveAutoModelAndFallbacksAsync(AIAppsDto aiapp, long aIChatsId)
         {
             var fallbackModels = new List<AIFallbackModel>();
-            if (!string.Equals(aiapp.ChatModelID, "auto", StringComparison.OrdinalIgnoreCase))
+            if (!AIAppsService.IsAutoChatModel(aiapp.ChatModelID))
             {
                 return fallbackModels;
             }
@@ -763,6 +776,8 @@ namespace kevin.Application.Services.AI
             {
                 throw new UserFriendlyException("当前没有可用的聊天模型，请联系管理员配置模型。");
             }
+            // 自选模型 Auto（auto:模型ID列表）只从选中的模型中解析主模型与备选模型
+            allModels = AIAppsService.FilterAutoChatModels(allModels, aiapp.ChatModelID);
             var random = new Random(AIAppsService.StableSeed(aIChatsId.ToString()));
             allModels = allModels.OrderBy(_ => random.Next()).ToList();
             // 第一个模型作为主模型
