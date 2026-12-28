@@ -123,6 +123,11 @@ namespace kevin.AI.AgentFramework.Dto
     public class dtoAITaskSave
     {
         /// <summary>
+        /// 任务主键（编辑时客户端通过 id 定位任务；与 oldName 同时传入时优先 id）
+        /// </summary>
+        public long id { get; set; }
+
+        /// <summary>
         /// 任务名称（同用户下唯一）
         /// </summary>
         public string name { get; set; } = "";

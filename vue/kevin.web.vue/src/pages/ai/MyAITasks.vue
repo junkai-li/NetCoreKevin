@@ -548,6 +548,7 @@ const taskModal = reactive({
   visible: false,
   saving: false,
   mode: "add",
+  id: 0,
   name: "",
   oldName: "",
   taskType: "cron",
@@ -569,6 +570,7 @@ const openAddModal = () => {
     visible: true,
     saving: false,
     mode: "add",
+    id: 0,
     name: "",
     oldName: "",
     taskType: "cron",
@@ -590,6 +592,7 @@ const openEditModal = (record) => {
   taskModal.visible = true;
   taskModal.saving = false;
   taskModal.mode = "edit";
+  taskModal.id = record.id || 0;
   taskModal.name = record.name || "";
   taskModal.oldName = record.name || "";
   taskModal.taskType = record.taskType === "once" ? "once" : (record.taskType === "range" ? "range" : "cron");
@@ -717,6 +720,7 @@ const handleTaskSave = async () => {
   m.saving = true;
   try {
     const payload = {
+      id: m.id || 0,
       name: m.name.trim(),
       oldName: m.oldName || "",
       taskType: m.taskType,

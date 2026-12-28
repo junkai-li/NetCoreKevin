@@ -1268,9 +1268,13 @@ namespace kevin.Application.Services.AI.Tools
             {
                 throw new UserFriendlyException("更新任务失败：您有自动任务正在执行中，请等待执行完成后再操作");
             }
-            if (string.IsNullOrWhiteSpace(par?.oldName))
+            if (par == null)
             {
-                throw new UserFriendlyException("更新任务失败：缺少原任务名称");
+                throw new UserFriendlyException("更新任务失败：参数不能为空");
+            }
+            if (par.id <= 0 && string.IsNullOrWhiteSpace(par.oldName))
+            {
+                throw new UserFriendlyException("更新任务失败：缺少任务ID或原任务名称");
             }
             if (string.IsNullOrWhiteSpace(par.name))
             {
@@ -1280,12 +1284,24 @@ namespace kevin.Application.Services.AI.Tools
             {
                 throw new UserFriendlyException("更新任务失败：任务内容不能为空，请描述让智能体做什么");
             }
-            var config = await GetTaskConfigAsync(CurrentUser.UserId, par.oldName);
+            TAITaskConfig? config;
+            if (par.id > 0)
+            {
+                config = await _aITaskConfigRp.Query(isDataPer: false, isTenant: false)
+                    .Where(t => t.IsDelete == false && t.UserId == CurrentUser.UserId && t.Id == par.id)
+                    .FirstOrDefaultAsync();
+            }
+            else
+            {
+                config = await GetTaskConfigAsync(CurrentUser.UserId, par.oldName);
+            }
             if (config == null)
             {
-                throw new UserFriendlyException($"更新任务失败：未找到任务「{par.oldName}」，可先查询任务列表确认任务名称");
+                throw new UserFriendlyException(par.id > 0
+                    ? $"更新任务失败：未找到ID为「{par.id}」的任务，可先查询任务列表确认任务"
+                    : $"更新任务失败：未找到任务「{par.oldName}」，可先查询任务列表确认任务名称");
             }
-            if (!string.Equals(par.name, par.oldName, StringComparison.Ordinal) && await GetTaskConfigAsync(CurrentUser.UserId, par.name) != null)
+            if (!string.Equals(par.name, config.Name, StringComparison.Ordinal) && await GetTaskConfigAsync(CurrentUser.UserId, par.name) != null)
             {
                 throw new UserFriendlyException($"更新任务失败：已存在同名任务「{par.name}」，请换一个名称");
             }
