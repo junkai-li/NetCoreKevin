@@ -2393,7 +2393,7 @@ watch([() => phoneMessages.value.length, () => {
 const currentPage = ref(1);
 const hasMoreMessages = ref(true);
 const loadingMessages = ref(false);
-const pageSize = ref(100); // 每页消息数量
+const pageSize = ref(50); // 每页消息数量（提问、回复各占一行，约 25 轮问答）
 
 // 智能体相关
 const aiApps = ref([]); // 存储智能体列表
@@ -2743,7 +2743,8 @@ const selectConversation = async (conversation) => {
 
   // 加载聊天记录
   await loadChatHistory(conversation.id, 1);
-  await loadContextUsage();
+  // 刷新上下文使用量（不阻塞滚动）
+  loadContextUsage();
   await loadChatPlan(conversation.id);
   // 切会话后待办清单默认展开
   todosCollapsed.value = false;
@@ -2794,10 +2795,15 @@ watch(
   }
 );
 
+// 切会话会作废仍在途的旧请求：避免旧响应把上一个会话的消息塞进当前会话
+let chatHistoryRequestSeq = 0;
+
 // 加载聊天记录
 const loadChatHistory = async (chatId, page) => {
-  if (loadingMessages.value || !hasMoreMessages.value) return;
+  // 翻页加载受 loading/hasMore 约束；切会话（page=1）必须无条件发起，不能被上一会话的在途请求挡住
+  if (page !== 1 && (loadingMessages.value || !hasMoreMessages.value)) return;
 
+  const reqSeq = ++chatHistoryRequestSeq;
   loadingMessages.value = true;
   try {
     const response = await getAIChatHistorysPageData({
@@ -2805,6 +2811,8 @@ const loadChatHistory = async (chatId, page) => {
       pageNum: page,
       pageSize: pageSize.value,
     });
+    // 请求期间又切了会话：丢弃旧响应
+    if (reqSeq !== chatHistoryRequestSeq) return;
 
     if (response && response.code === 200 && response.data) {
       const historyData = response.data.data || [];
@@ -2876,10 +2884,11 @@ const loadChatHistory = async (chatId, page) => {
       throw new Error(response?.msg || "获取聊天记录失败");
     }
   } catch (error) {
+    if (reqSeq !== chatHistoryRequestSeq) return;
     console.error("加载聊天记录失败:", error);
     message.error("加载聊天记录失败: " + (error.message || error));
   } finally {
-    loadingMessages.value = false;
+    if (reqSeq === chatHistoryRequestSeq) loadingMessages.value = false;
   }
 };
 

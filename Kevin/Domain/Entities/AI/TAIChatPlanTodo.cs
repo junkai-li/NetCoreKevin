@@ -1,4 +1,5 @@
 using kevin.Domain.Bases;
+using Microsoft.EntityFrameworkCore;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations.Schema;
 
@@ -9,6 +10,7 @@ namespace kevin.Domain.Entities.AI
     /// </summary>
     [Table("TAIChatPlanTodo")]
     [Description("AI会话待办明细")]
+    [Index(nameof(AIChatsId), nameof(TodoId), Name = "IX_TAIChatPlanTodo_Chat_Todo")]
     public class TAIChatPlanTodo : CD_User
     {
         /// <summary>

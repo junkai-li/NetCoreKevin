@@ -1087,6 +1087,8 @@ namespace Kevin.EntityFrameworkCore.Migrations
 
                     b.HasIndex("TenantId");
 
+                    b.HasIndex(new[] { "AIChatHistorysId" }, "IX_TAIChatHistorysBindLog_History");
+
                     b.ToTable("t_a_i_chat_historys_bind_log", null, t =>
                         {
                             t.HasComment("AI聊天记录相关日志");
@@ -1496,6 +1498,8 @@ namespace Kevin.EntityFrameworkCore.Migrations
                     b.HasIndex("TenantId");
 
                     b.HasIndex("UpdateTime");
+
+                    b.HasIndex(new[] { "AIChatsId", "TodoId" }, "IX_TAIChatPlanTodo_Chat_Todo");
 
                     b.ToTable("t_a_i_chat_plan_todo", null, t =>
                         {

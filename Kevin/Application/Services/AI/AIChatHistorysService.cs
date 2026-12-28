@@ -122,7 +122,7 @@ namespace kevin.Application.Services.AI
                 throw new UserFriendlyException("必须传入聊天Id");
             }
             result.total = await data.CountAsync();
-            result.data = (await data.OrderByDescending(x => x.CreateTime).Skip(skip).Take(dtoPage.pageSize).ToListAsync()).MapToList<TAIChatHistorys, AIChatHistorysDto>();
+            result.data = (await data.AsNoTracking().OrderByDescending(x => x.CreateTime).Skip(skip).Take(dtoPage.pageSize).ToListAsync()).MapToList<TAIChatHistorys, AIChatHistorysDto>();
             var logdata = await _aIChatHistorysBindLogService.GetByIds(result.data.Select(t => t.Id).ToList());
             foreach (var item in result.data)
             {
@@ -146,11 +146,28 @@ namespace kevin.Application.Services.AI
             if (targets.Count == 0) return;
 
             using var db = new KevinDbContext();
+            // 第一步只投影轻量字段（Id/Role/MessageText），不拉 SerializedMessage 大列：
+            // user/system 消息不做反序列化，只有助手/工具消息的序列化内容才在第二步按主键批量补齐
+            var turnRowsByTarget = new Dictionary<long, List<(string? Role, string? MessageText, long Id)>>();
+            var neededIds = new HashSet<long>();
+
+            void AddTurnRow(long targetId, string? role, string? messageText, long id)
+            {
+                if (!turnRowsByTarget.TryGetValue(targetId, out var rows))
+                {
+                    rows = new List<(string? Role, string? MessageText, long Id)>();
+                    turnRowsByTarget[targetId] = rows;
+                }
+                rows.Add((role, messageText, id));
+                if (IsLogSourceRole(role)) neededIds.Add(id);
+            }
+
             // 新数据：按关联列直接分组还原（不过滤 IsCompaction：已压缩消息仍用于历史展示）
             var targetIds = targets.Select(t => t.Id).ToList();
-            var linkedRows = await db.Set<TAIChatMessageStore>()
+            var linkedRows = await db.Set<TAIChatMessageStore>().AsNoTracking()
                 .Where(t => t.IsDelete == false && t.AIChatHistorysId != null && targetIds.Contains(t.AIChatHistorysId.Value))
                 .OrderBy(t => t.CreateTime).ThenBy(t => t.Id)
+                .Select(t => new { t.Id, t.Role, t.MessageText, t.AIChatHistorysId })
                 .ToListAsync();
             var linkedGroups = linkedRows.GroupBy(t => t.AIChatHistorysId!.Value).ToDictionary(g => g.Key, g => g.ToList());
             var legacyTargets = new List<AIChatHistorysDto>();
@@ -158,58 +175,93 @@ namespace kevin.Application.Services.AI
             {
                 if (linkedGroups.TryGetValue(target.Id, out var turnRows))
                 {
-                    var log = AIHistoryContentExtractor.Extract(turnRows);
-                    if (!string.IsNullOrEmpty(log.Reasoning)) target.AIReasoningContent = log.Reasoning;
-                    if (!string.IsNullOrEmpty(log.Tools)) target.AIToolsContent = log.Tools;
+                    foreach (var row in turnRows) AddTurnRow(target.Id, row.Role, row.MessageText, row.Id);
                 }
                 else
                 {
                     legacyTargets.Add(target);
                 }
             }
-            if (legacyTargets.Count == 0) return;
 
-            // 老数据：消息无关联列，按会话内提问时间窗还原
-            var threadId = aIChatsId.ToString();
-            // 取该会话全部提问/回复行（含软删）：提问行决定每轮的起点与上一轮的终点
-            var allRows = await aIChatHistorysRp.Query(isDataPer: true)
-                .Where(t => t.AIChatsId == aIChatsId && t.TenantId == CurrentUser.TenantId)
-                .Select(t => new { t.Id, t.IsSend, t.IsDelete, t.CreateTime })
-                .ToListAsync();
-            var activeAsks = allRows.Where(t => !t.IsDelete && t.IsSend).OrderBy(t => t.CreateTime).ThenBy(t => t.Id).ToList();
-            var askBoundaries = allRows.Where(t => t.IsSend).Select(t => t.CreateTime).Distinct().OrderBy(t => t).ToList();
-            if (activeAsks.Count == 0) return;
-
-            var targetWindows = new Dictionary<long, (DateTime Start, DateTime? End)>();
-            foreach (var target in legacyTargets)
+            if (legacyTargets.Count > 0)
             {
-                var ask = activeAsks.LastOrDefault(a => a.CreateTime <= target.CreateTime);
-                if (ask == null) continue;
-                var nextAskTime = askBoundaries.FirstOrDefault(t => t > ask.CreateTime);
-                targetWindows[target.Id] = (ask.CreateTime, nextAskTime == default ? null : nextAskTime);
+                // 老数据：消息无关联列，按会话内提问时间窗还原
+                var threadId = aIChatsId.ToString();
+                // 取该会话全部提问/回复行（含软删）：提问行决定每轮的起点与上一轮的终点
+                var allRows = await aIChatHistorysRp.Query(isDataPer: true).AsNoTracking()
+                    .Where(t => t.AIChatsId == aIChatsId && t.TenantId == CurrentUser.TenantId)
+                    .Select(t => new { t.Id, t.IsSend, t.IsDelete, t.CreateTime })
+                    .ToListAsync();
+                var activeAsks = allRows.Where(t => !t.IsDelete && t.IsSend).OrderBy(t => t.CreateTime).ThenBy(t => t.Id).ToList();
+                var askBoundaries = allRows.Where(t => t.IsSend).Select(t => t.CreateTime).Distinct().OrderBy(t => t).ToList();
+                if (activeAsks.Count > 0)
+                {
+                    var targetWindows = new Dictionary<long, (DateTime Start, DateTime? End)>();
+                    foreach (var target in legacyTargets)
+                    {
+                        var ask = activeAsks.LastOrDefault(a => a.CreateTime <= target.CreateTime);
+                        if (ask == null) continue;
+                        var nextAskTime = askBoundaries.FirstOrDefault(t => t > ask.CreateTime);
+                        targetWindows[target.Id] = (ask.CreateTime, nextAskTime == default ? null : nextAskTime);
+                    }
+                    if (targetWindows.Count > 0)
+                    {
+                        var minStart = targetWindows.Values.Min(w => w.Start);
+                        var maxEnd = targetWindows.Values.Any(w => w.End == null) ? (DateTime?)null : targetWindows.Values.Max(w => w.End!.Value);
+                        var query = db.Set<TAIChatMessageStore>().AsNoTracking()
+                            .Where(t => t.ThreadId == threadId && t.IsDelete == false && t.AIChatHistorysId == null && t.CreateTime >= minStart);
+                        if (maxEnd.HasValue)
+                        {
+                            var upper = maxEnd.Value;
+                            query = query.Where(t => t.CreateTime < upper);
+                        }
+                        var storeRows = await query
+                            .OrderBy(t => t.CreateTime).ThenBy(t => t.Id)
+                            .Select(t => new { t.Id, t.Role, t.MessageText, t.CreateTime })
+                            .ToListAsync();
+                        foreach (var target in legacyTargets)
+                        {
+                            if (!targetWindows.TryGetValue(target.Id, out var window)) continue;
+                            foreach (var row in storeRows)
+                            {
+                                if (row.CreateTime < window.Start || (window.End != null && row.CreateTime >= window.End.Value)) continue;
+                                AddTurnRow(target.Id, row.Role, row.MessageText, row.Id);
+                            }
+                        }
+                    }
+                }
             }
-            if (targetWindows.Count == 0) return;
+            if (turnRowsByTarget.Count == 0) return;
 
-            var minStart = targetWindows.Values.Min(w => w.Start);
-            var maxEnd = targetWindows.Values.Any(w => w.End == null) ? (DateTime?)null : targetWindows.Values.Max(w => w.End!.Value);
-            var query = db.Set<TAIChatMessageStore>()
-                .Where(t => t.ThreadId == threadId && t.IsDelete == false && t.AIChatHistorysId == null && t.CreateTime >= minStart);
-            if (maxEnd.HasValue)
+            // 第二步按主键批量只取真正需要的助手/工具消息的 SerializedMessage
+            var serializedMap = new Dictionary<long, string?>();
+            const int batchSize = 200;
+            var idList = neededIds.ToList();
+            for (var i = 0; i < idList.Count; i += batchSize)
             {
-                var upper = maxEnd.Value;
-                query = query.Where(t => t.CreateTime < upper);
+                var batch = idList.GetRange(i, Math.Min(batchSize, idList.Count - i));
+                var serializedRows = await db.Set<TAIChatMessageStore>().AsNoTracking()
+                    .Where(t => batch.Contains(t.Id))
+                    .Select(t => new { t.Id, t.SerializedMessage })
+                    .ToListAsync();
+                foreach (var row in serializedRows) serializedMap[row.Id] = row.SerializedMessage;
             }
-            var storeRows = await query.OrderBy(t => t.CreateTime).ThenBy(t => t.Id).ToListAsync();
-            if (storeRows.Count == 0) return;
 
-            foreach (var target in legacyTargets)
+            foreach (var target in targets)
             {
-                if (!targetWindows.TryGetValue(target.Id, out var window)) continue;
-                var turnRows = storeRows.Where(t => t.CreateTime >= window.Start && (window.End == null || t.CreateTime < window.End.Value));
-                var log = AIHistoryContentExtractor.Extract(turnRows);
+                if (!turnRowsByTarget.TryGetValue(target.Id, out var turnRows)) continue;
+                var extractMessages = turnRows.Select(r => new AIHistoryContentExtractor.ExtractMessage(r.Role, r.MessageText, serializedMap.GetValueOrDefault(r.Id))).ToList();
+                var log = AIHistoryContentExtractor.Extract(extractMessages);
                 if (!string.IsNullOrEmpty(log.Reasoning)) target.AIReasoningContent = log.Reasoning;
                 if (!string.IsNullOrEmpty(log.Tools)) target.AIToolsContent = log.Tools;
             }
+        }
+
+        /// <summary>只有助手消息（思考内容/工具调用）和工具消息（工具结果）会产出日志，user/system 不需要序列化内容</summary>
+        private static bool IsLogSourceRole(string? role)
+        {
+            return string.Equals(role, ChatRole.Assistant.Value, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(role, ChatRole.Tool.Value, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
