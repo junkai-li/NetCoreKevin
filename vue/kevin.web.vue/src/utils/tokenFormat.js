@@ -22,6 +22,18 @@ export const formatTokenShort = (value) => {
   return num.toLocaleString('zh-CN');
 };
 
+// 预估费用展示：≥1 元保留 2 位小数，小于 1 元保留 4 位小数
+export const formatCost = (value) => {
+  const num = toNumber(value);
+  if (num <= 0) {
+    return '¥0.00';
+  }
+  return num >= 1 ? `¥${num.toFixed(2)}` : `¥${num.toFixed(4)}`;
+};
+
+// 百分比展示（缓存命中率等，后端返回 0-100）
+export const formatPercent = (value) => `${toNumber(value).toFixed(2)}%`;
+
 // 图表统一配色（按智能体维度/系列循环取色）
 export const TOKEN_CHART_COLORS = [
   '#1677ff',

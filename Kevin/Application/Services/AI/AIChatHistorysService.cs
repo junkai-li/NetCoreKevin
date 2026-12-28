@@ -643,6 +643,7 @@ namespace kevin.Application.Services.AI
                             throw new UserFriendlyException($"AI输出内容非法：{reslutAiCheck.Item2?.SafetyMessage}");
                         }
                         addAi.Content = CharLimits.ShrinkForDb(runText, CharLimits.AnswerContent);
+                        addAi.ModelName = aiSetting.AIDefaultModel;
                         if (runToken != default)
                         {
                             addAi.CachedInputTokenCount = runToken.CachedInputTokenCount;

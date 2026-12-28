@@ -1,4 +1,5 @@
-﻿using kevin.Domain.Entities.AI;
+﻿using kevin.Cache.Service;
+using kevin.Domain.Entities.AI;
 using kevin.Domain.Interfaces.IServices.AI;
 using kevin.Domain.Share.Dtos.AI;
 using kevin.Domain.Share.Enums;
@@ -8,9 +9,11 @@ namespace kevin.Application.Services.AI
     public class AIModelsService : BaseService, IAIModelsService
     {
         public IAIModelsRp aIModelsRp { get; set; }
-        public AIModelsService(IHttpContextAccessor _httpContextAccessor, IAIModelsRp _aIModelsRp) : base(_httpContextAccessor)
+        public ICacheService cacheService { get; set; }
+        public AIModelsService(IHttpContextAccessor _httpContextAccessor, IAIModelsRp _aIModelsRp, ICacheService _cacheService) : base(_httpContextAccessor)
         {
             this.aIModelsRp = _aIModelsRp;
+            this.cacheService = _cacheService;
         }
 
         /// <summary>
@@ -139,6 +142,9 @@ namespace kevin.Application.Services.AI
                     msg.EmbeddingValueSize = par.EmbeddingValueSize;
                     msg.MaxAskPromptSize = par.MaxAskPromptSize;
                     msg.AnswerTokens = par.AnswerTokens;
+                    msg.InputPricePerMillion = par.InputPricePerMillion;
+                    msg.OutputPricePerMillion = par.OutputPricePerMillion;
+                    msg.CachedInputPricePerMillion = par.CachedInputPricePerMillion;
 
                 }
                 else
@@ -148,8 +154,24 @@ namespace kevin.Application.Services.AI
 
             }
             await aIModelsRp.SaveChangesAsync();
+            RefreshTokenUsageSummaryCache();
 
             return true;
+        }
+
+        /// <summary>
+        /// 模型名称/单价变更后提升 Token 统计汇总缓存版本号，让旧缓存立即失效
+        /// </summary>
+        private void RefreshTokenUsageSummaryCache()
+        {
+            try
+            {
+                cacheService.SetString("AITokenUsageSummaryVersion", Guid.NewGuid().ToString());
+            }
+            catch
+            {
+                // 缓存失效失败不影响模型保存
+            }
         }
 
         /// <summary>

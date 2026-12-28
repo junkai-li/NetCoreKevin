@@ -934,6 +934,12 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnName("is_send")
                         .HasComment("发送是true  接收是false");
 
+                    b.Property<string>("ModelName")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("model_name")
+                        .HasComment("本轮回复使用的模型名称");
+
                     b.Property<long?>("OutputTokenCount")
                         .HasColumnType("bigint")
                         .HasColumnName("output_token_count")
@@ -991,6 +997,8 @@ namespace Kevin.EntityFrameworkCore.Migrations
                     b.HasIndex("DeleteTime");
 
                     b.HasIndex("DeleteUserId");
+
+                    b.HasIndex("ModelName");
 
                     b.HasIndex("TenantId");
 
@@ -2416,6 +2424,11 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnName("answer_tokens")
                         .HasComment("回答最大token数");
 
+                    b.Property<decimal>("CachedInputPricePerMillion")
+                        .HasColumnType("decimal(18,6)")
+                        .HasColumnName("cached_input_price_per_million")
+                        .HasComment("缓存命中输入Token单价（元/百万Token）");
+
                     b.Property<DateTime>("CreateTime")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("create_time")
@@ -2447,6 +2460,11 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnName("end_point")
                         .HasComment("模型地址");
 
+                    b.Property<decimal>("InputPricePerMillion")
+                        .HasColumnType("decimal(18,6)")
+                        .HasColumnName("input_price_per_million")
+                        .HasComment("输入Token单价（元/百万Token）");
+
                     b.Property<ulong>("IsDelete")
                         .HasColumnType("bit")
                         .HasColumnName("is_delete")
@@ -2472,9 +2490,15 @@ namespace Kevin.EntityFrameworkCore.Migrations
 
                     b.Property<string>("ModelName")
                         .IsRequired()
-                        .HasColumnType("longtext")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
                         .HasColumnName("model_name")
                         .HasComment("模型名称");
+
+                    b.Property<decimal>("OutputPricePerMillion")
+                        .HasColumnType("decimal(18,6)")
+                        .HasColumnName("output_price_per_million")
+                        .HasComment("输出Token单价（元/百万Token）");
 
                     b.Property<Guid?>("RowVersion")
                         .IsConcurrencyToken()

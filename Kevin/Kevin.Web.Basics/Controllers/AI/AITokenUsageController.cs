@@ -35,7 +35,7 @@ namespace Kevin.Web.Basics.AI
         [HttpGet("GetMySummary")]
         [ActionDescription("获取我的Token消耗统计")]
         [SkipAuthority]
-        [CacheDataFilter<AITokenUsageSummaryDto>(TTL = 3600, UseToken = true, UseBody = false)]
+        [CacheDataFilter<AITokenUsageSummaryDto>(TTL = 3600, UseToken = true, UseBody = false, VersionKey = "AITokenUsageSummaryVersion")]
         public async Task<AITokenUsageSummaryDto> GetMySummary([FromQuery] string? range = "week")
         {
             return await _service.GetMySummaryAsync(range);
@@ -70,7 +70,7 @@ namespace Kevin.Web.Basics.AI
         /// <param name="range">统计范围：week / month / year</param>
         [HttpGet("GetPlatformSummary")]
         [ActionDescription("获取全平台Token消耗统计")]
-        [CacheDataFilter<AITokenUsageSummaryDto>(TTL = 3600, UseToken = false, UseBody = false)]
+        [CacheDataFilter<AITokenUsageSummaryDto>(TTL = 3600, UseToken = false, UseBody = false, VersionKey = "AITokenUsageSummaryVersion")]
         public async Task<AITokenUsageSummaryDto> GetPlatformSummary([FromQuery] string? range = "week")
         {
             return await _service.GetPlatformSummaryAsync(range);

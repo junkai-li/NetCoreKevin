@@ -1045,6 +1045,7 @@ namespace kevin.Application.Services.AI
                 }
 
                 reply.Content = CharLimits.ShrinkForDb(runText, CharLimits.AnswerContent);
+                reply.ModelName = aiSetting.AIDefaultModel;
                 if (runToken != default)
                 {
                     reply.CachedInputTokenCount = runToken.CachedInputTokenCount;

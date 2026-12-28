@@ -9,6 +9,7 @@ namespace kevin.Domain.Entities.AI
     [Table("TAIChatHistorys")]
     [Description("AI聊天记录")]
     [Index(nameof(AIChatsId), nameof(IsSend), nameof(Id), Name = "IX_TAIChatHistorys_Chat_IsSend_Id")]
+    [Index(nameof(ModelName))]
     public class TAIChatHistorys : CD_User
     {
         /// <summary>
@@ -71,6 +72,13 @@ namespace kevin.Domain.Entities.AI
         /// </remarks>
         [Description("“推理”/“思考”token数量")]
         public long? ReasoningTokenCount { get; set; }
+
+        /// <summary>
+        /// 本轮回复实际使用的模型名称（含备用模型切换后的结果）
+        /// </summary>
+        [MaxLength(50)]
+        [Description("本轮回复使用的模型名称")]
+        public String? ModelName { get; set; }
 
         /// <summary>
         /// 本轮回复耗时（秒）

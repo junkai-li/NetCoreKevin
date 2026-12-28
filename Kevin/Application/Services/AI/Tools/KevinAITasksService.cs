@@ -1521,9 +1521,9 @@ namespace kevin.Application.Services.AI.Tools
                         Id = answerRow.Id,
                         CreateTime = DateTime.Now
                     }, userQuery: taskContent, aIChatHistorysId: answerRow.Id);
-                    var (messageContent, tokens) = await SendTaskMessageAsync(aiapp, aIModels, chatAgOs, taskContent, taskFallbackModels);
+                    var (messageContent, tokens, runModelName) = await SendTaskMessageAsync(aiapp, aIModels, chatAgOs, taskContent, taskFallbackModels);
                     // 回填回复记录（含token统计与耗时）与对话摘要
-                    await PersistTaskReplyAsync(chat, answerRow, messageContent, tokens, runStart);
+                    await PersistTaskReplyAsync(chat, answerRow, messageContent, tokens, runModelName, runStart);
                     await NotifyTaskCompletedAsync(userId, taskName, messageContent, chat.Id, aiapp.Id, aiapp.Name);
                     // 执行记录：关联本次新建的隐藏对话，可在任务执行记录里点击查看 AI 对话详情
                     await WriteTaskRunLogAsync(taskConfig, userIdL, taskName, taskContent, chat.Id, "success", messageContent, (DateTime.UtcNow - runStart).TotalSeconds);
@@ -1649,17 +1649,18 @@ namespace kevin.Application.Services.AI.Tools
         /// <summary>
         /// 调用模型执行任务并返回回复内容与 Token 统计
         /// </summary>
-        private async Task<(string MessageContent, TokenConsumptionInfo? Tokens)> SendTaskMessageAsync(AIAppsDto aiapp, TAIModels aIModels, ChatClientAgentOptions chatAgOs, string taskContent, List<AIFallbackModel> taskFallbackModels)
+        private async Task<(string MessageContent, TokenConsumptionInfo? Tokens, string? ModelName)> SendTaskMessageAsync(AIAppsDto aiapp, TAIModels aIModels, ChatClientAgentOptions chatAgOs, string taskContent, List<AIFallbackModel> taskFallbackModels)
         {
             string messageContent;
             TokenConsumptionInfo? tokens = null;
+            string? modelName = aIModels.ModelName;
             switch (aIModels.AIType)
             {
                 case Domain.Share.Enums.AIType.OpenAI:
                 case Domain.Share.Enums.AIType.ZhiPuAI:
                 case Domain.Share.Enums.AIType.AzureOpenAI:
                 default:
-                    var sendResult = await _aIAgentService.CreateOpenAIAgentAndSendMSG(new AISetting
+                    var aiSetting = new AISetting
                     {
                         AIUrl = aIModels.EndPoint,
                         AIKeySecret = aIModels.ModelKey,
@@ -1674,22 +1675,26 @@ namespace kevin.Application.Services.AI.Tools
                         IsKnowledgeBase = aiapp.KmsId.HasValue && aiapp.KmsId.Value > 0,
                         NetworkTimeout = aiapp.NetworkTimeout,
                         FallbackModels = taskFallbackModels,
-                    }, chatAgOs, new ChatMessage(ChatRole.User, [new TextContent($"{taskContent} \n 必须根据相关技能，一次性完成所有步骤在返回结果")]));
+                    };
+                    var sendResult = await _aIAgentService.CreateOpenAIAgentAndSendMSG(aiSetting, chatAgOs, new ChatMessage(ChatRole.User, [new TextContent($"{taskContent} \n 必须根据相关技能，一次性完成所有步骤在返回结果")]));
                     messageContent = sendResult.Item4 ?? "（模型未返回内容）";
                     tokens = sendResult.Item5;
+                    // 备用模型切换后以实际使用的模型为准
+                    modelName = aiSetting.AIDefaultModel;
                     break;
             }
-            return (messageContent, tokens);
+            return (messageContent, tokens, modelName);
         }
 
         /// <summary>
         /// 回填回复记录（含token统计与耗时）与对话摘要
         /// </summary>
-        private async Task PersistTaskReplyAsync(TAIChats chat, TAIChatHistorys answerRow, string messageContent, TokenConsumptionInfo? tokens, DateTime runStart)
+        private async Task PersistTaskReplyAsync(TAIChats chat, TAIChatHistorys answerRow, string messageContent, TokenConsumptionInfo? tokens, string? modelName, DateTime runStart)
         {
             answerRow.Content = messageContent;
             answerRow.SendStatus = AIChatHistorysSendStatusEnums.Success;
             answerRow.FailReason = null;
+            answerRow.ModelName = modelName;
             answerRow.InputTokenCount = tokens?.InputTokenCount;
             answerRow.OutputTokenCount = tokens?.OutputTokenCount;
             answerRow.TotalTokenCount = tokens?.TotalTokenCount;

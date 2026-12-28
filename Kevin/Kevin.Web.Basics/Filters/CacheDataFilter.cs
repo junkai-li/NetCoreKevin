@@ -35,6 +35,10 @@ namespace Web.Filters
         /// 缓存未命中时等待其他请求回填缓存的最长时间（毫秒）；小于等于 0 表示不等待（关闭防击穿）
         /// </summary>
         public int LockWaitMilliseconds { get; set; } = 2000;
+        /// <summary>
+        /// 缓存版本号 key：配置后缓存 Key 追加该 key 的当前值，业务数据变更时改写版本号即可让旧缓存失效
+        /// </summary>
+        public string? VersionKey { get; set; }
 
         public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
         {
@@ -46,7 +50,7 @@ namespace Web.Filters
             {
                 try
                 {
-                    key = BuildCacheKey(context);
+                    key = BuildCacheKey(context, cacheService);
                 }
                 catch (Exception ex)
                 {
@@ -162,7 +166,7 @@ namespace Web.Filters
         /// 3.取 Claim 而不是 Authorization 原文，Token 续签/刷新后 Key 不变，缓存仍能命中；
         /// 4.取不到身份信息时返回 null，调用方跳过缓存，避免把个人数据写给其他请求。
         /// </summary>
-        private string? BuildCacheKey(ActionContext context)
+        private string? BuildCacheKey(ActionContext context, ICacheService? cacheService)
         {
             var httpContext = context.HttpContext;
 
@@ -187,7 +191,8 @@ namespace Web.Filters
             }
 
             var body = UseBody ? ReadRequestBody(httpContext) : "";
-            var rawKey = $"{tenantId}_{userPart}_{context.ActionDescriptor.DisplayName}_{httpContext.Request.QueryString}_{body}";
+            var version = string.IsNullOrEmpty(VersionKey) ? "" : $"_{cacheService?.GetString(VersionKey) ?? ""}";
+            var rawKey = $"{tenantId}_{userPart}_{context.ActionDescriptor.DisplayName}_{httpContext.Request.QueryString}_{body}{version}";
             return "CacheData_" + Common.CryptoHelper.GetMd5(rawKey);
         }
 

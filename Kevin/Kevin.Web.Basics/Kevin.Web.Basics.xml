@@ -1238,6 +1238,11 @@
             缓存未命中时等待其他请求回填缓存的最长时间（毫秒）；小于等于 0 表示不等待（关闭防击穿）
             </summary>
         </member>
+        <member name="P:Web.Filters.CacheDataFilter`1.VersionKey">
+            <summary>
+            缓存版本号 key：配置后缓存 Key 追加该 key 的当前值，业务数据变更时改写版本号即可让旧缓存失效
+            </summary>
+        </member>
         <member name="M:Web.Filters.CacheDataFilter`1.TryReadCache(kevin.Cache.Service.ICacheService,System.String,Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext)">
             <summary>
             读取缓存，命中时直接短路 Action
@@ -1248,7 +1253,7 @@
             尝试获取分布式锁；未配置 Redis 或等待超时时返回 null，降级为不加锁
             </summary>
         </member>
-        <member name="M:Web.Filters.CacheDataFilter`1.BuildCacheKey(Microsoft.AspNetCore.Mvc.ActionContext)">
+        <member name="M:Web.Filters.CacheDataFilter`1.BuildCacheKey(Microsoft.AspNetCore.Mvc.ActionContext,kevin.Cache.Service.ICacheService)">
             <summary>
             生成缓存 Key：{租户Id}_{用户Id}_{Action}_{QueryString}_{Body}
             1.租户 Id 始终参与计算，保证同接口不同租户之间不串数据；

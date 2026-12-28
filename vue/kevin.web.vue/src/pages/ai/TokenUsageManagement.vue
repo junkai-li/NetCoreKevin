@@ -90,6 +90,86 @@
       </a-row>
     </a-card>
 
+    <!-- 所选范围：输入输出 / 缓存 / 预估费用 -->
+    <a-card class="section-card" :bordered="false">
+      <template #title>
+        <span class="card-title">输入输出与费用统计</span>
+        <span class="card-tip">{{ rangeLabel }}</span>
+      </template>
+      <a-spin :spinning="summaryLoading">
+        <a-row :gutter="[16, 16]" class="overview-stats">
+          <a-col :xs="12" :sm="12" :md="8" :lg="4">
+            <div class="stat-tile tone-blue">
+              <div class="stat-top">
+                <span class="stat-label">输入 Token</span>
+                <span class="stat-icon"><ArrowDownOutlined /></span>
+              </div>
+              <a-tooltip :title="formatTokenFull(rangeStats.inputTokens)">
+                <div class="stat-value">{{ formatTokenShort(rangeStats.inputTokens) }}</div>
+              </a-tooltip>
+              <div class="stat-sub"><span class="stat-dot"></span>含缓存命中部分</div>
+            </div>
+          </a-col>
+          <a-col :xs="12" :sm="12" :md="8" :lg="4">
+            <div class="stat-tile tone-violet">
+              <div class="stat-top">
+                <span class="stat-label">输出 Token</span>
+                <span class="stat-icon"><ArrowUpOutlined /></span>
+              </div>
+              <a-tooltip :title="formatTokenFull(rangeStats.outputTokens)">
+                <div class="stat-value">{{ formatTokenShort(rangeStats.outputTokens) }}</div>
+              </a-tooltip>
+              <div class="stat-sub"><span class="stat-dot"></span>模型生成内容</div>
+            </div>
+          </a-col>
+          <a-col :xs="12" :sm="12" :md="8" :lg="4">
+            <div class="stat-tile tone-cyan">
+              <div class="stat-top">
+                <span class="stat-label">缓存命中 Token</span>
+                <span class="stat-icon"><DatabaseOutlined /></span>
+              </div>
+              <a-tooltip :title="formatTokenFull(rangeStats.cachedInputTokens)">
+                <div class="stat-value">{{ formatTokenShort(rangeStats.cachedInputTokens) }}</div>
+              </a-tooltip>
+              <div class="stat-sub"><span class="stat-dot"></span>命中缓存的输入 Token</div>
+            </div>
+          </a-col>
+          <a-col :xs="12" :sm="12" :md="8" :lg="4">
+            <div class="stat-tile tone-green">
+              <div class="stat-top">
+                <span class="stat-label">缓存命中率</span>
+                <span class="stat-icon"><PercentageOutlined /></span>
+              </div>
+              <div class="stat-value">{{ formatPercent(rangeStats.cacheHitRate) }}</div>
+              <div class="stat-sub"><span class="stat-dot"></span>缓存命中 / 输入 Token</div>
+            </div>
+          </a-col>
+          <a-col :xs="12" :sm="12" :md="8" :lg="4">
+            <div class="stat-tile tone-amber">
+              <div class="stat-top">
+                <span class="stat-label">预估费用</span>
+                <span class="stat-icon"><AccountBookOutlined /></span>
+              </div>
+              <a-tooltip :title="rangeStats.hasPricing ? '按模型配置单价与 Token 用量估算' : '所选范围内的模型均未配置单价'">
+                <div class="stat-value">{{ rangeStats.hasPricing ? formatCost(rangeStats.estimatedCost) : '-' }}</div>
+              </a-tooltip>
+              <div class="stat-sub"><span class="stat-dot"></span>{{ rangeStats.hasPricing ? '按模型单价估算' : '未配置模型单价' }}</div>
+            </div>
+          </a-col>
+          <a-col :xs="12" :sm="12" :md="8" :lg="4">
+            <div class="stat-tile tone-primary">
+              <div class="stat-top">
+                <span class="stat-label">调用次数</span>
+                <span class="stat-icon"><ThunderboltOutlined /></span>
+              </div>
+              <div class="stat-value">{{ rangeStats.callCount || 0 }}</div>
+              <div class="stat-sub"><span class="stat-dot"></span>所选范围调用次数</div>
+            </div>
+          </a-col>
+        </a-row>
+      </a-spin>
+    </a-card>
+
     <!-- 趋势 + 饼图 -->
     <a-row :gutter="[16, 16]" class="chart-row">
       <a-col :xs="24" :lg="15">
@@ -129,7 +209,7 @@
         :pagination="false"
         row-key="rowKey"
         size="middle"
-        :scroll="{ x: 800 }"
+        :scroll="{ x: 1080 }"
       >
         <template #bodyCell="{ column, record, index }">
           <template v-if="column.key === 'rank'">
@@ -146,6 +226,70 @@
           </template>
           <template v-else-if="column.key === 'outputTokens'">
             {{ formatTokenFull(record.outputTokens) }}
+          </template>
+          <template v-else-if="column.key === 'cachedInputTokens'">
+            {{ formatTokenFull(record.cachedInputTokens) }}
+          </template>
+          <template v-else-if="column.key === 'cacheHitRate'">
+            {{ formatPercent(record.cacheHitRate) }}
+          </template>
+          <template v-else-if="column.key === 'estimatedCost'">
+            <span class="num-strong">{{ formatCost(record.estimatedCost) }}</span>
+          </template>
+          <template v-else-if="column.key === 'percent'">
+            <div class="percent-cell">
+              <a-progress
+                :percent="Math.min(100, Number(record.percent) || 0)"
+                size="small"
+                :show-info="false"
+                :stroke-color="{ '0%': '#7cb8ff', '100%': '#1677ff' }"
+              />
+              <span class="percent-text">{{ record.percent }}%</span>
+            </div>
+          </template>
+        </template>
+      </a-table>
+    </a-card>
+
+    <!-- 按模型统计 -->
+    <a-card class="section-card" :bordered="false">
+      <template #title>
+        <span class="card-title">按模型统计</span>
+        <span class="card-tip">{{ rangeLabel }}</span>
+      </template>
+      <a-table
+        :columns="modelColumns"
+        :data-source="summary.modelStats"
+        :loading="summaryLoading"
+        :pagination="false"
+        row-key="modelName"
+        size="middle"
+        :scroll="{ x: 1180 }"
+      >
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'modelName'">
+            <span class="app-name">{{ record.modelName }}</span>
+          </template>
+          <template v-else-if="column.key === 'inputTokens'">
+            {{ formatTokenFull(record.inputTokens) }}
+          </template>
+          <template v-else-if="column.key === 'outputTokens'">
+            {{ formatTokenFull(record.outputTokens) }}
+          </template>
+          <template v-else-if="column.key === 'totalTokens'">
+            <span class="num-strong">{{ formatTokenFull(record.totalTokens) }}</span>
+          </template>
+          <template v-else-if="column.key === 'cachedInputTokens'">
+            {{ formatTokenFull(record.cachedInputTokens) }}
+          </template>
+          <template v-else-if="column.key === 'cacheHitRate'">
+            {{ formatPercent(record.cacheHitRate) }}
+          </template>
+          <template v-else-if="column.key === 'estimatedCost'">
+            <a-tooltip v-if="record.hasPricing" :title="modelPriceTip(record)">
+              <span class="num-strong">{{ formatCost(record.estimatedCost) }}</span>
+            </a-tooltip>
+            <a-tag v-else>未配置单价</a-tag>
           </template>
           <template v-else-if="column.key === 'percent'">
             <div class="percent-cell">
@@ -175,7 +319,7 @@
         :pagination="{ pageSize: 10, showSizeChanger: false, size: 'small' }"
         row-key="date"
         size="small"
-        :scroll="{ x: 640 }"
+        :scroll="{ x: 980 }"
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'tokens'">
@@ -186,6 +330,15 @@
           </template>
           <template v-else-if="column.key === 'outputTokens'">
             {{ formatTokenFull(record.outputTokens) }}
+          </template>
+          <template v-else-if="column.key === 'cachedInputTokens'">
+            {{ formatTokenFull(record.cachedInputTokens) }}
+          </template>
+          <template v-else-if="column.key === 'cacheHitRate'">
+            {{ formatPercent(record.cacheHitRate) }}
+          </template>
+          <template v-else-if="column.key === 'estimatedCost'">
+            <span class="num-strong">{{ formatCost(record.estimatedCost) }}</span>
           </template>
         </template>
       </a-table>
@@ -230,7 +383,7 @@
         :pagination="pagination"
         row-key="id"
         size="middle"
-        :scroll="{ x: 1029 }"
+        :scroll="{ x: 1550 }"
         @change="handleTableChange"
       >
         <template #bodyCell="{ column, record }">
@@ -239,6 +392,9 @@
           </template>
           <template v-else-if="column.key === 'appName'">
             <a-tag color="blue">{{ record.appName }}</a-tag>
+          </template>
+          <template v-else-if="column.key === 'modelName'">
+            <span class="ellipsis-text">{{ record.modelName || '-' }}</span>
           </template>
           <template v-else-if="column.key === 'askContent'">
             <a-tooltip :title="record.askContent">
@@ -253,6 +409,12 @@
           </template>
           <template v-else-if="column.key === 'totalTokenCount'">
             <span class="num-strong">{{ formatTokenFull(record.totalTokenCount) }}</span>
+          </template>
+          <template v-else-if="column.key === 'cachedInputTokenCount'">
+            {{ formatTokenFull(record.cachedInputTokenCount) }}
+          </template>
+          <template v-else-if="column.key === 'estimatedCost'">
+            <span class="num-strong">{{ formatCost(record.estimatedCost) }}</span>
           </template>
           <template v-else-if="column.key === 'action'">
             <a-button type="link" size="small" @click="openDetail(record)">
@@ -286,7 +448,12 @@
               <span class="num-strong">{{ formatTokenFull(detailData.totalTokenCount) }}</span>
             </a-descriptions-item>
             <a-descriptions-item label="缓存命中(输入)">{{ formatTokenFull(detailData.cachedInputTokenCount) }}</a-descriptions-item>
+            <a-descriptions-item label="缓存命中率">{{ formatPercent(detailData.cacheHitRate) }}</a-descriptions-item>
             <a-descriptions-item label="推理 Token">{{ formatTokenFull(detailData.reasoningTokenCount) }}</a-descriptions-item>
+            <a-descriptions-item label="使用模型">{{ detailData.modelName || '-' }}</a-descriptions-item>
+            <a-descriptions-item label="预估费用">
+              <span class="num-strong">{{ formatCost(detailData.estimatedCost) }}</span>
+            </a-descriptions-item>
           </a-descriptions>
 
           <div class="dialog-block">
@@ -307,11 +474,16 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue';
 import {
+  AccountBookOutlined,
+  ArrowDownOutlined,
+  ArrowUpOutlined,
   BarChartOutlined,
   CalendarOutlined,
+  DatabaseOutlined,
   EyeOutlined,
   FundOutlined,
   LineChartOutlined,
+  PercentageOutlined,
   ReloadOutlined,
   RiseOutlined,
   TeamOutlined,
@@ -320,12 +492,12 @@ import {
 import TokenTrendChart from '../../components/TokenTrendChart.vue';
 import TokenAppPieChart from '../../components/TokenAppPieChart.vue';
 import { getPlatformTokenUsageSummary, getPlatformTokenUsagePage, getPlatformTokenUsageDetail } from '../../api/ai/aitokenusage';
-import { formatTokenFull, formatTokenShort, toNumber } from '../../utils/tokenFormat';
+import { formatCost, formatPercent, formatTokenFull, formatTokenShort, toNumber } from '../../utils/tokenFormat';
 
 // 统计范围：week / month / year
 const range = ref('week');
 const summaryLoading = ref(false);
-const summary = ref({ overview: {}, trend: [], appStats: [] });
+const summary = ref({ overview: {}, rangeStats: {}, trend: [], appStats: [], modelStats: [] });
 
 const rangeLabel = computed(() => {
   if (range.value === 'month') return '最近一个月';
@@ -335,6 +507,7 @@ const rangeLabel = computed(() => {
 const trendTip = computed(() => (range.value === 'year' ? '按月统计最近 12 个月' : '按天统计'));
 
 const overview = computed(() => summary.value.overview || {});
+const rangeStats = computed(() => summary.value.rangeStats || {});
 
 const normalizeAppStats = (list) => {
   return (list || [])
@@ -345,7 +518,31 @@ const normalizeAppStats = (list) => {
       callCount: toNumber(t.callCount),
       inputTokens: toNumber(t.inputTokens),
       outputTokens: toNumber(t.outputTokens),
+      cachedInputTokens: toNumber(t.cachedInputTokens),
+      cacheHitRate: toNumber(t.cacheHitRate),
+      estimatedCost: toNumber(t.estimatedCost),
       totalTokens: toNumber(t.totalTokens),
+      percent: toNumber(t.percent),
+    }))
+    .sort((a, b) => b.totalTokens - a.totalTokens);
+};
+
+const normalizeModelStats = (list) => {
+  return (list || [])
+    .map((t) => ({
+      ...t,
+      modelName: t.modelName || '未知模型',
+      callCount: toNumber(t.callCount),
+      inputTokens: toNumber(t.inputTokens),
+      outputTokens: toNumber(t.outputTokens),
+      cachedInputTokens: toNumber(t.cachedInputTokens),
+      cacheHitRate: toNumber(t.cacheHitRate),
+      totalTokens: toNumber(t.totalTokens),
+      estimatedCost: toNumber(t.estimatedCost),
+      hasPricing: !!t.hasPricing,
+      inputPricePerMillion: toNumber(t.inputPricePerMillion),
+      outputPricePerMillion: toNumber(t.outputPricePerMillion),
+      cachedInputPricePerMillion: toNumber(t.cachedInputPricePerMillion),
       percent: toNumber(t.percent),
     }))
     .sort((a, b) => b.totalTokens - a.totalTokens);
@@ -356,6 +553,7 @@ const loadSummary = async () => {
   try {
     const res = await getPlatformTokenUsageSummary(range.value);
     const data = res?.data || {};
+    const rs = data.rangeStats || {};
     summary.value = {
       overview: {
         todayTokens: toNumber(data.overview?.todayTokens),
@@ -370,14 +568,28 @@ const loadSummary = async () => {
         totalCount: toNumber(data.overview?.totalCount),
         monthActiveUsers: toNumber(data.overview?.monthActiveUsers),
       },
+      rangeStats: {
+        callCount: toNumber(rs.callCount),
+        totalTokens: toNumber(rs.totalTokens),
+        inputTokens: toNumber(rs.inputTokens),
+        outputTokens: toNumber(rs.outputTokens),
+        cachedInputTokens: toNumber(rs.cachedInputTokens),
+        cacheHitRate: toNumber(rs.cacheHitRate),
+        estimatedCost: toNumber(rs.estimatedCost),
+        hasPricing: !!rs.hasPricing,
+      },
       trend: (data.trend || []).map((t) => ({
         date: t.date,
         tokens: toNumber(t.tokens),
         inputTokens: toNumber(t.inputTokens),
         outputTokens: toNumber(t.outputTokens),
+        cachedInputTokens: toNumber(t.cachedInputTokens),
+        cacheHitRate: toNumber(t.cacheHitRate),
+        estimatedCost: toNumber(t.estimatedCost),
         count: toNumber(t.count),
       })),
       appStats: normalizeAppStats(data.appStats),
+      modelStats: normalizeModelStats(data.modelStats),
     };
   } catch (error) {
     console.error('获取全平台Token消耗统计失败:', error);
@@ -394,8 +606,29 @@ const appColumns = [
   { title: '输入 Token', dataIndex: 'inputTokens', key: 'inputTokens', width: 140, align: 'right' },
   { title: '输出 Token', dataIndex: 'outputTokens', key: 'outputTokens', width: 140, align: 'right' },
   { title: '合计 Token', dataIndex: 'totalTokens', key: 'totalTokens', width: 150, align: 'right' },
+  { title: '缓存命中', dataIndex: 'cachedInputTokens', key: 'cachedInputTokens', width: 140, align: 'right' },
+  { title: '缓存命中率', dataIndex: 'cacheHitRate', key: 'cacheHitRate', width: 110, align: 'right' },
+  { title: '预估费用', dataIndex: 'estimatedCost', key: 'estimatedCost', width: 120, align: 'right' },
   { title: '消耗占比', dataIndex: 'percent', key: 'percent', width: 200 },
 ];
+
+// ===== 模型维度表 =====
+const modelColumns = [
+  { title: '模型', dataIndex: 'modelName', key: 'modelName', width: 180, ellipsis: true },
+  { title: '调用次数', dataIndex: 'callCount', key: 'callCount', width: 100, align: 'right' },
+  { title: '输入 Token', dataIndex: 'inputTokens', key: 'inputTokens', width: 140, align: 'right' },
+  { title: '输出 Token', dataIndex: 'outputTokens', key: 'outputTokens', width: 140, align: 'right' },
+  { title: '合计 Token', dataIndex: 'totalTokens', key: 'totalTokens', width: 150, align: 'right' },
+  { title: '缓存命中', dataIndex: 'cachedInputTokens', key: 'cachedInputTokens', width: 140, align: 'right' },
+  { title: '缓存命中率', dataIndex: 'cacheHitRate', key: 'cacheHitRate', width: 110, align: 'right' },
+  { title: '预估费用', dataIndex: 'estimatedCost', key: 'estimatedCost', width: 120, align: 'right' },
+  { title: '消耗占比', dataIndex: 'percent', key: 'percent', width: 170 },
+];
+
+const modelPriceTip = (record) => {
+  const cachedPrice = record.cachedInputPricePerMillion > 0 ? record.cachedInputPricePerMillion : record.inputPricePerMillion;
+  return `输入 ${record.inputPricePerMillion} 元/百万Token，输出 ${record.outputPricePerMillion} 元/百万Token，缓存命中 ${cachedPrice} 元/百万Token`;
+};
 
 // ===== 每日/每月消耗统计（按时间倒序） =====
 const trendColumns = computed(() => [
@@ -403,6 +636,9 @@ const trendColumns = computed(() => [
   { title: '消耗 Token', dataIndex: 'tokens', key: 'tokens', width: 160, align: 'right' },
   { title: '输入 Token', dataIndex: 'inputTokens', key: 'inputTokens', width: 150, align: 'right' },
   { title: '输出 Token', dataIndex: 'outputTokens', key: 'outputTokens', width: 150, align: 'right' },
+  { title: '缓存命中', dataIndex: 'cachedInputTokens', key: 'cachedInputTokens', width: 150, align: 'right' },
+  { title: '缓存命中率', dataIndex: 'cacheHitRate', key: 'cacheHitRate', width: 110, align: 'right' },
+  { title: '预估费用', dataIndex: 'estimatedCost', key: 'estimatedCost', width: 120, align: 'right' },
   { title: '调用次数', dataIndex: 'count', key: 'count', width: 100, align: 'right' },
 ]);
 const trendRows = computed(() => {
@@ -440,11 +676,14 @@ const usageColumns = [
   { title: '时间', dataIndex: 'createTime', key: 'createTime', width: 155 },
   { title: '使用人', dataIndex: 'userName', key: 'userName', width: 80, ellipsis: true },
   { title: '智能体', dataIndex: 'appName', key: 'appName', width: 120 },
+  { title: '模型', dataIndex: 'modelName', key: 'modelName', width: 140, ellipsis: true },
   { title: '会话', dataIndex: 'chatName', key: 'chatName', width: 110, ellipsis: true },
   { title: '提问摘要', dataIndex: 'askContent', key: 'askContent', width: 157 },
   { title: '输入 Token', dataIndex: 'inputTokenCount', key: 'inputTokenCount', width: 92, align: 'right' },
   { title: '输出 Token', dataIndex: 'outputTokenCount', key: 'outputTokenCount', width: 92, align: 'right' },
   { title: '合计 Token', dataIndex: 'totalTokenCount', key: 'totalTokenCount', width: 105, align: 'right' },
+  { title: '缓存命中', dataIndex: 'cachedInputTokenCount', key: 'cachedInputTokenCount', width: 100, align: 'right' },
+  { title: '预估费用', dataIndex: 'estimatedCost', key: 'estimatedCost', width: 110, align: 'right' },
   { title: '操作', key: 'action', width: 118, fixed: 'right' },
 ];
 
@@ -466,6 +705,9 @@ const loadUsageList = async () => {
       inputTokenCount: toNumber(item.inputTokenCount),
       outputTokenCount: toNumber(item.outputTokenCount),
       totalTokenCount: toNumber(item.totalTokenCount),
+      cachedInputTokenCount: toNumber(item.cachedInputTokenCount),
+      cacheHitRate: toNumber(item.cacheHitRate),
+      estimatedCost: toNumber(item.estimatedCost),
     }));
     pagination.total = toNumber(data.total);
   } catch (error) {

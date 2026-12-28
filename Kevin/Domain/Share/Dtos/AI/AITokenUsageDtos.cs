@@ -56,6 +56,15 @@ namespace kevin.Domain.Share.Dtos.AI
         /// <summary>输出消耗 Token</summary>
         public long OutputTokens { get; set; }
 
+        /// <summary>缓存命中的输入 Token</summary>
+        public long CachedInputTokens { get; set; }
+
+        /// <summary>缓存命中率（0-100）</summary>
+        public double CacheHitRate { get; set; }
+
+        /// <summary>预估费用（元）</summary>
+        public decimal EstimatedCost { get; set; }
+
         /// <summary>调用次数</summary>
         public int Count { get; set; }
     }
@@ -83,6 +92,15 @@ namespace kevin.Domain.Share.Dtos.AI
         /// <summary>输出消耗 Token</summary>
         public long OutputTokens { get; set; }
 
+        /// <summary>缓存命中的输入 Token</summary>
+        public long CachedInputTokens { get; set; }
+
+        /// <summary>缓存命中率（0-100）</summary>
+        public double CacheHitRate { get; set; }
+
+        /// <summary>预估费用（元）</summary>
+        public decimal EstimatedCost { get; set; }
+
         /// <summary>合计消耗 Token</summary>
         public long TotalTokens { get; set; }
 
@@ -91,7 +109,82 @@ namespace kevin.Domain.Share.Dtos.AI
     }
 
     /// <summary>
-    /// Token 消耗统计汇总（概览 + 趋势 + 智能体维度）
+    /// 模型维度 Token 消耗统计（按聊天记录实际使用的模型聚合）
+    /// </summary>
+    public class AITokenModelStatDto
+    {
+        /// <summary>模型名称</summary>
+        public string ModelName { get; set; } = "未知模型";
+
+        /// <summary>调用次数</summary>
+        public int CallCount { get; set; }
+
+        /// <summary>输入消耗 Token</summary>
+        public long InputTokens { get; set; }
+
+        /// <summary>输出消耗 Token</summary>
+        public long OutputTokens { get; set; }
+
+        /// <summary>缓存命中的输入 Token</summary>
+        public long CachedInputTokens { get; set; }
+
+        /// <summary>缓存命中率（0-100）</summary>
+        public double CacheHitRate { get; set; }
+
+        /// <summary>合计消耗 Token</summary>
+        public long TotalTokens { get; set; }
+
+        /// <summary>预估费用（元）</summary>
+        public decimal EstimatedCost { get; set; }
+
+        /// <summary>是否已配置模型单价（未配置单价时预估费用为 0）</summary>
+        public bool HasPricing { get; set; }
+
+        /// <summary>输入 Token 单价（元/百万 Token）</summary>
+        public decimal InputPricePerMillion { get; set; }
+
+        /// <summary>输出 Token 单价（元/百万 Token）</summary>
+        public decimal OutputPricePerMillion { get; set; }
+
+        /// <summary>缓存命中输入 Token 单价（元/百万 Token）</summary>
+        public decimal CachedInputPricePerMillion { get; set; }
+
+        /// <summary>占所选范围总消耗的百分比（0-100）</summary>
+        public double Percent { get; set; }
+    }
+
+    /// <summary>
+    /// 所选统计范围的输入输出/缓存/预估费用汇总
+    /// </summary>
+    public class AITokenUsageRangeStatsDto
+    {
+        /// <summary>调用次数</summary>
+        public int CallCount { get; set; }
+
+        /// <summary>合计消耗 Token</summary>
+        public long TotalTokens { get; set; }
+
+        /// <summary>输入消耗 Token</summary>
+        public long InputTokens { get; set; }
+
+        /// <summary>输出消耗 Token</summary>
+        public long OutputTokens { get; set; }
+
+        /// <summary>缓存命中的输入 Token</summary>
+        public long CachedInputTokens { get; set; }
+
+        /// <summary>缓存命中率（0-100）</summary>
+        public double CacheHitRate { get; set; }
+
+        /// <summary>预估费用（元）</summary>
+        public decimal EstimatedCost { get; set; }
+
+        /// <summary>范围内是否包含已配置单价的模型</summary>
+        public bool HasPricing { get; set; }
+    }
+
+    /// <summary>
+    /// Token 消耗统计汇总（概览 + 范围统计 + 趋势 + 智能体/模型维度）
     /// </summary>
     public class AITokenUsageSummaryDto
     {
@@ -101,11 +194,17 @@ namespace kevin.Domain.Share.Dtos.AI
         /// <summary>概览</summary>
         public AITokenUsageOverviewDto Overview { get; set; } = new();
 
+        /// <summary>所选范围的输入输出/缓存/费用汇总</summary>
+        public AITokenUsageRangeStatsDto RangeStats { get; set; } = new();
+
         /// <summary>趋势（按天/按月，缺失日期补零）</summary>
         public List<AITokenUsageTrendPointDto> Trend { get; set; } = new();
 
         /// <summary>智能体维度消耗统计（按消耗降序）</summary>
         public List<AITokenAppStatDto> AppStats { get; set; } = new();
+
+        /// <summary>模型维度消耗统计（按消耗降序）</summary>
+        public List<AITokenModelStatDto> ModelStats { get; set; } = new();
     }
 
     /// <summary>
@@ -154,6 +253,18 @@ namespace kevin.Domain.Share.Dtos.AI
 
         /// <summary>合计消耗 Token</summary>
         public long TotalTokenCount { get; set; }
+
+        /// <summary>本轮回复实际使用的模型名称</summary>
+        public string? ModelName { get; set; }
+
+        /// <summary>缓存命中的输入 Token</summary>
+        public long CachedInputTokenCount { get; set; }
+
+        /// <summary>缓存命中率（0-100）</summary>
+        public double CacheHitRate { get; set; }
+
+        /// <summary>预估费用（元）</summary>
+        public decimal EstimatedCost { get; set; }
 
         /// <summary>消耗时间</summary>
         public DateTime CreateTime { get; set; }
@@ -214,6 +325,15 @@ namespace kevin.Domain.Share.Dtos.AI
 
         /// <summary>推理 Token</summary>
         public long? ReasoningTokenCount { get; set; }
+
+        /// <summary>本轮回复实际使用的模型名称</summary>
+        public string? ModelName { get; set; }
+
+        /// <summary>缓存命中率（0-100）</summary>
+        public double CacheHitRate { get; set; }
+
+        /// <summary>预估费用（元）</summary>
+        public decimal EstimatedCost { get; set; }
 
         /// <summary>回复耗时（秒）</summary>
         public double? DurationSeconds { get; set; }

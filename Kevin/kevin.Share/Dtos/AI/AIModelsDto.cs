@@ -30,6 +30,7 @@ namespace kevin.Domain.Share.Dtos.AI
         /// 模型名称
         /// </summary>
         [Required]
+        [MaxLength(50)]
         [Description("模型名称")]
         public string ModelName { get; set; } = "";
         /// <summary>
@@ -64,5 +65,23 @@ namespace kevin.Domain.Share.Dtos.AI
         [Description("回答最大token数")]
         [DefaultValue(8192)]
         public int AnswerTokens { get; set; } = 8192;
+    
+        /// <summary>
+        /// 输入 Token 单价（元/百万 Token）
+        /// </summary>
+        [Description("输入Token单价（元/百万Token）")]
+        public decimal InputPricePerMillion { get; set; } = 0;
+    
+        /// <summary>
+        /// 输出 Token 单价（元/百万 Token）
+        /// </summary>
+        [Description("输出Token单价（元/百万Token）")]
+        public decimal OutputPricePerMillion { get; set; } = 0;
+    
+        /// <summary>
+        /// 缓存命中输入 Token 单价（元/百万 Token），为 0 时按输入单价计算
+        /// </summary>
+        [Description("缓存命中输入Token单价（元/百万Token）")]
+        public decimal CachedInputPricePerMillion { get; set; } = 0;
     }
 }

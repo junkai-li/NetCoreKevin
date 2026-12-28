@@ -860,6 +860,21 @@
             回答最大token数（模型最大输出长度）
             </summary>
         </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIModelsDto.InputPricePerMillion">
+            <summary>
+            输入 Token 单价（元/百万 Token）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIModelsDto.OutputPricePerMillion">
+            <summary>
+            输出 Token 单价（元/百万 Token）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.AIModelsDto.CachedInputPricePerMillion">
+            <summary>
+            缓存命中输入 Token 单价（元/百万 Token），为 0 时按输入单价计算
+            </summary>
+        </member>
         <member name="T:kevin.Domain.Share.Dtos.AI.AIPerRoundOverride">
             <summary>
             聊天本轮覆盖上下文（Per-Round Override）：随单条消息入参透传、不落库的临时挂载配置

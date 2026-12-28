@@ -25,14 +25,17 @@ namespace kevin.Application.Services.AI
 
         public IUserRp UserRp { get; set; }
 
+        public IAIModelsRp AIModelsRp { get; set; }
+
         public AITokenUsageService(IHttpContextAccessor httpContextAccessor, IAIUserTokenUsageRp aiUserTokenUsageRp, IAIChatHistorysRp aiChatHistorysRp,
-            IAIChatsRp aiChatsRp, IAIAppsRp aiAppsRp, IUserRp userRp) : base(httpContextAccessor)
+            IAIChatsRp aiChatsRp, IAIAppsRp aiAppsRp, IUserRp userRp, IAIModelsRp aiModelsRp) : base(httpContextAccessor)
         {
             AIUserTokenUsageRp = aiUserTokenUsageRp;
             AIChatHistorysRp = aiChatHistorysRp;
             AIChatsRp = aiChatsRp;
             AIAppsRp = aiAppsRp;
             UserRp = userRp;
+            AIModelsRp = aiModelsRp;
         }
 
         /// <summary>明细列表里提问/回复摘要的最大展示长度</summary>
@@ -87,7 +90,7 @@ namespace kevin.Application.Services.AI
         }
 
         /// <summary>
-        /// 汇总组装：概览（今日/近7天/近30天/近1年/累计）+ 所选范围趋势 + 智能体维度占比
+        /// 汇总组装：概览（今日/近7天/近30天/近1年/累计）+ 所选范围统计（输入输出/缓存/费用）+ 趋势 + 智能体/模型维度
         /// </summary>
         private async Task<AITokenUsageSummaryDto> BuildSummaryAsync(long? onlyUserId, string? range)
         {
@@ -95,163 +98,220 @@ namespace kevin.Application.Services.AI
             var today = DateTime.Today;
             var window = ResolveRange(range);
             var allQuery = BuildUsageQuery(tenantId, onlyUserId);
-
-            // 概览：单次条件聚合一次扫描完成今日/近7天/近30天/近1年/累计的 Token 与次数统计
             var weekStart = today.AddDays(-6);
             var monthStart = today.AddDays(-29);
             var yearStart = today.AddYears(-1);
-            var ov = await allQuery.GroupBy(t => 1).Select(g => new
+
+            // 一次扫描按 日 + 模型 + 智能体 聚合，概览/趋势/智能体/模型/费用均在内存二次汇总（费用按模型单价线性可加）
+            var historyQuery = AIChatHistorysRp.Query(isTenant: false, isDataPer: false);
+            var chatQuery = AIChatsRp.Query(isTenant: false, isDataPer: false);
+            var rawRows = await (from u in allQuery
+                                 join h in historyQuery on u.AIChatHistorysId equals h.Id
+                                 join c in chatQuery on h.AIChatsId equals c.Id
+                                 let appId = h.AuthorAppId ?? c.AppId
+                                 group new
+                                 {
+                                     u.InputTokenCount,
+                                     u.OutputTokenCount,
+                                     u.TotalTokenCount,
+                                     CachedInputTokenCount = h.CachedInputTokenCount ?? 0
+                                 } by new { u.CreateTime.Year, u.CreateTime.Month, u.CreateTime.Day, h.ModelName, AppId = appId } into g
+                                 select new
+                                 {
+                                     g.Key.Year,
+                                     g.Key.Month,
+                                     g.Key.Day,
+                                     g.Key.ModelName,
+                                     g.Key.AppId,
+                                     CallCount = g.Count(),
+                                     InputTokens = g.Sum(x => x.InputTokenCount),
+                                     OutputTokens = g.Sum(x => x.OutputTokenCount),
+                                     CachedInputTokens = g.Sum(x => x.CachedInputTokenCount),
+                                     TotalTokens = g.Sum(x => x.TotalTokenCount)
+                                 }).ToListAsync();
+
+            // 历史记录未落模型名时回退按智能体绑定的会话模型归属
+            var legacyAppIds = rawRows.Where(t => string.IsNullOrWhiteSpace(t.ModelName) && t.AppId.HasValue)
+                .Select(t => t.AppId!.Value).Distinct().ToList();
+            var appModelDict = await GetAppModelNameDictAsync(legacyAppIds);
+            var priceDict = await GetModelPriceDictAsync(tenantId);
+
+            var todayAcc = new UsageAccumulator();
+            var weekAcc = new UsageAccumulator();
+            var monthAcc = new UsageAccumulator();
+            var yearAcc = new UsageAccumulator();
+            var totalAcc = new UsageAccumulator();
+            var rangeAcc = new UsageAccumulator();
+            var trendMap = new Dictionary<string, UsageAccumulator>();
+            var appMap = new Dictionary<long?, UsageAccumulator>();
+            var modelMap = new Dictionary<string, UsageAccumulator>(StringComparer.Ordinal);
+            var windowStart = window.StartTime.Date;
+
+            foreach (var row in rawRows)
             {
-                TodayTokens = g.Sum(t => t.CreateTime >= today ? t.TotalTokenCount : 0L),
-                TodayCount = g.Count(t => t.CreateTime >= today),
-                WeekTokens = g.Sum(t => t.CreateTime >= weekStart ? t.TotalTokenCount : 0L),
-                WeekCount = g.Count(t => t.CreateTime >= weekStart),
-                MonthTokens = g.Sum(t => t.CreateTime >= monthStart ? t.TotalTokenCount : 0L),
-                MonthCount = g.Count(t => t.CreateTime >= monthStart),
-                YearTokens = g.Sum(t => t.CreateTime >= yearStart ? t.TotalTokenCount : 0L),
-                YearCount = g.Count(t => t.CreateTime >= yearStart),
-                TotalTokens = g.Sum(t => t.TotalTokenCount),
-                TotalCount = g.Count()
-            }).FirstOrDefaultAsync();
+                var day = new DateTime(row.Year, row.Month, row.Day);
+                var modelName = ResolveModelName(row.ModelName, row.AppId, appModelDict);
+                if (day >= today)
+                {
+                    todayAcc.Add(modelName, row.InputTokens, row.OutputTokens, row.CachedInputTokens, row.TotalTokens, row.CallCount);
+                }
+                if (day >= weekStart)
+                {
+                    weekAcc.Add(modelName, row.InputTokens, row.OutputTokens, row.CachedInputTokens, row.TotalTokens, row.CallCount);
+                }
+                if (day >= monthStart)
+                {
+                    monthAcc.Add(modelName, row.InputTokens, row.OutputTokens, row.CachedInputTokens, row.TotalTokens, row.CallCount);
+                }
+                if (day >= yearStart)
+                {
+                    yearAcc.Add(modelName, row.InputTokens, row.OutputTokens, row.CachedInputTokens, row.TotalTokens, row.CallCount);
+                }
+                totalAcc.Add(modelName, row.InputTokens, row.OutputTokens, row.CachedInputTokens, row.TotalTokens, row.CallCount);
+                if (day < windowStart)
+                {
+                    continue;
+                }
+                rangeAcc.Add(modelName, row.InputTokens, row.OutputTokens, row.CachedInputTokens, row.TotalTokens, row.CallCount);
+                var trendKey = window.ByMonth ? day.ToString("yyyy-MM") : day.ToString("yyyy-MM-dd");
+                GetBucket(trendMap, trendKey).Add(modelName, row.InputTokens, row.OutputTokens, row.CachedInputTokens, row.TotalTokens, row.CallCount);
+                GetBucket(appMap, row.AppId).Add(modelName, row.InputTokens, row.OutputTokens, row.CachedInputTokens, row.TotalTokens, row.CallCount);
+                GetBucket(modelMap, modelName).Add(modelName, row.InputTokens, row.OutputTokens, row.CachedInputTokens, row.TotalTokens, row.CallCount);
+            }
+
             var overview = new AITokenUsageOverviewDto
             {
-                TodayTokens = ov?.TodayTokens ?? 0,
-                TodayCount = ov?.TodayCount ?? 0,
-                WeekTokens = ov?.WeekTokens ?? 0,
-                WeekCount = ov?.WeekCount ?? 0,
-                MonthTokens = ov?.MonthTokens ?? 0,
-                MonthCount = ov?.MonthCount ?? 0,
-                YearTokens = ov?.YearTokens ?? 0,
-                YearCount = ov?.YearCount ?? 0,
-                TotalTokens = ov?.TotalTokens ?? 0,
-                TotalCount = ov?.TotalCount ?? 0,
+                TodayTokens = todayAcc.TotalTokens,
+                TodayCount = todayAcc.CallCount,
+                WeekTokens = weekAcc.TotalTokens,
+                WeekCount = weekAcc.CallCount,
+                MonthTokens = monthAcc.TotalTokens,
+                MonthCount = monthAcc.CallCount,
+                YearTokens = yearAcc.TotalTokens,
+                YearCount = yearAcc.CallCount,
+                TotalTokens = totalAcc.TotalTokens,
+                TotalCount = totalAcc.CallCount,
                 // 活跃用户需去重计数，单独按近 30 天范围查询（可由 (TenantId, IsDelete, CreateTime, UserId) 覆盖索引完成）
                 MonthActiveUsers = await allQuery.Where(t => t.CreateTime >= monthStart).Select(t => t.UserId).Distinct().CountAsync()
             };
 
-            var summary = new AITokenUsageSummaryDto
+            var rangeStats = new AITokenUsageRangeStatsDto
+            {
+                CallCount = rangeAcc.CallCount,
+                TotalTokens = rangeAcc.TotalTokens,
+                InputTokens = rangeAcc.InputTokens,
+                OutputTokens = rangeAcc.OutputTokens,
+                CachedInputTokens = rangeAcc.CachedInputTokens,
+                CacheHitRate = CalcCacheHitRate(rangeAcc.CachedInputTokens, rangeAcc.InputTokens),
+                EstimatedCost = rangeAcc.Cost(priceDict),
+                HasPricing = rangeAcc.HasPricing(priceDict)
+            };
+
+            var rangeTotalTokens = rangeAcc.TotalTokens;
+            var appDict = await GetAppDictAsync(appMap.Keys.Where(t => t.HasValue).Select(t => t!.Value).Distinct().ToList());
+            var appStats = appMap.Select(kv =>
+            {
+                var appName = "未知智能体";
+                string? appIcon = null;
+                if (kv.Key.HasValue && appDict.TryGetValue(kv.Key.Value, out var app))
+                {
+                    appName = app.Name;
+                    appIcon = app.Icon;
+                }
+                var acc = kv.Value;
+                return new AITokenAppStatDto
+                {
+                    AppId = kv.Key,
+                    AppName = appName,
+                    AppIcon = appIcon,
+                    CallCount = acc.CallCount,
+                    InputTokens = acc.InputTokens,
+                    OutputTokens = acc.OutputTokens,
+                    CachedInputTokens = acc.CachedInputTokens,
+                    CacheHitRate = CalcCacheHitRate(acc.CachedInputTokens, acc.InputTokens),
+                    EstimatedCost = acc.Cost(priceDict),
+                    TotalTokens = acc.TotalTokens,
+                    Percent = rangeTotalTokens > 0 ? Math.Round(acc.TotalTokens * 100d / rangeTotalTokens, 2) : 0
+                };
+            }).OrderByDescending(t => t.TotalTokens).ToList();
+
+            var modelStats = modelMap.Select(kv =>
+            {
+                var acc = kv.Value;
+                priceDict.TryGetValue(kv.Key, out var price);
+                return new AITokenModelStatDto
+                {
+                    ModelName = kv.Key,
+                    CallCount = acc.CallCount,
+                    InputTokens = acc.InputTokens,
+                    OutputTokens = acc.OutputTokens,
+                    CachedInputTokens = acc.CachedInputTokens,
+                    CacheHitRate = CalcCacheHitRate(acc.CachedInputTokens, acc.InputTokens),
+                    TotalTokens = acc.TotalTokens,
+                    EstimatedCost = acc.Cost(priceDict),
+                    HasPricing = price?.HasPricing ?? false,
+                    InputPricePerMillion = price?.Input ?? 0,
+                    OutputPricePerMillion = price?.Output ?? 0,
+                    CachedInputPricePerMillion = price?.CachedInput ?? 0,
+                    Percent = rangeTotalTokens > 0 ? Math.Round(acc.TotalTokens * 100d / rangeTotalTokens, 2) : 0
+                };
+            }).OrderByDescending(t => t.TotalTokens).ToList();
+
+            return new AITokenUsageSummaryDto
             {
                 Range = window.Range,
                 Overview = overview,
-                Trend = await BuildTrendAsync(allQuery, window, today),
-                AppStats = await BuildAppStatsAsync(allQuery.Where(t => t.CreateTime >= window.StartTime), tenantId)
+                RangeStats = rangeStats,
+                Trend = BuildTrend(window, today, trendMap, priceDict),
+                AppStats = appStats,
+                ModelStats = modelStats
             };
-            return summary;
         }
 
         /// <summary>
-        /// 趋势数据：按天或按月聚合，缺失日期补零，保证图表 X 轴连续
+        /// 趋势数据：按天或按月输出，缺失日期补零，保证图表 X 轴连续
         /// </summary>
-        private static async Task<List<AITokenUsageTrendPointDto>> BuildTrendAsync(IQueryable<TAIUserTokenUsage> allQuery, UsageRangeWindow window, DateTime today)
+        private static List<AITokenUsageTrendPointDto> BuildTrend(UsageRangeWindow window, DateTime today,
+            Dictionary<string, UsageAccumulator> trendMap, Dictionary<string, ModelPrice> priceDict)
         {
             var trend = new List<AITokenUsageTrendPointDto>();
-            var from = window.StartTime;
             if (window.ByMonth)
             {
-                var raw = await allQuery.Where(t => t.CreateTime >= from)
-                    .GroupBy(t => new { t.CreateTime.Year, t.CreateTime.Month })
-                    .Select(g => new
-                    {
-                        g.Key.Year,
-                        g.Key.Month,
-                        Tokens = g.Sum(t => t.TotalTokenCount),
-                        InputTokens = g.Sum(t => t.InputTokenCount),
-                        OutputTokens = g.Sum(t => t.OutputTokenCount),
-                        Count = g.Count()
-                    }).ToListAsync();
-                var map = raw.ToDictionary(t => t.Year * 100 + t.Month);
-                var cursor = new DateTime(from.Year, from.Month, 1);
+                var cursor = new DateTime(window.StartTime.Year, window.StartTime.Month, 1);
                 for (var i = 0; i < 12; i++)
                 {
-                    var key = cursor.Year * 100 + cursor.Month;
-                    map.TryGetValue(key, out var row);
-                    trend.Add(new AITokenUsageTrendPointDto
-                    {
-                        Date = cursor.ToString("yyyy-MM"),
-                        Tokens = row?.Tokens ?? 0,
-                        InputTokens = row?.InputTokens ?? 0,
-                        OutputTokens = row?.OutputTokens ?? 0,
-                        Count = row?.Count ?? 0
-                    });
+                    trend.Add(BuildTrendPoint(cursor.ToString("yyyy-MM"), trendMap, priceDict));
                     cursor = cursor.AddMonths(1);
                 }
             }
             else
             {
-                var raw = await allQuery.Where(t => t.CreateTime >= from)
-                    .GroupBy(t => new { t.CreateTime.Year, t.CreateTime.Month, t.CreateTime.Day })
-                    .Select(g => new
-                    {
-                        g.Key.Year,
-                        g.Key.Month,
-                        g.Key.Day,
-                        Tokens = g.Sum(t => t.TotalTokenCount),
-                        InputTokens = g.Sum(t => t.InputTokenCount),
-                        OutputTokens = g.Sum(t => t.OutputTokenCount),
-                        Count = g.Count()
-                    }).ToListAsync();
-                var map = raw.ToDictionary(t => new DateTime(t.Year, t.Month, t.Day));
-                for (var cursor = from.Date; cursor <= today; cursor = cursor.AddDays(1))
+                for (var cursor = window.StartTime.Date; cursor <= today; cursor = cursor.AddDays(1))
                 {
-                    map.TryGetValue(cursor, out var row);
-                    trend.Add(new AITokenUsageTrendPointDto
-                    {
-                        Date = cursor.ToString("yyyy-MM-dd"),
-                        Tokens = row?.Tokens ?? 0,
-                        InputTokens = row?.InputTokens ?? 0,
-                        OutputTokens = row?.OutputTokens ?? 0,
-                        Count = row?.Count ?? 0
-                    });
+                    trend.Add(BuildTrendPoint(cursor.ToString("yyyy-MM-dd"), trendMap, priceDict));
                 }
             }
             return trend;
         }
 
-        /// <summary>
-        /// 智能体维度统计：消耗明细 → 回复记录 → 会话，按智能体（群聊取发言智能体，单聊取会话智能体）聚合
-        /// </summary>
-        private async Task<List<AITokenAppStatDto>> BuildAppStatsAsync(IQueryable<TAIUserTokenUsage> rangedQuery, int tenantId)
+        private static AITokenUsageTrendPointDto BuildTrendPoint(string key,
+            Dictionary<string, UsageAccumulator> trendMap, Dictionary<string, ModelPrice> priceDict)
         {
-            var historyQuery = AIChatHistorysRp.Query(isTenant: false, isDataPer: false);
-            var chatQuery = AIChatsRp.Query(isTenant: false, isDataPer: false);
-            var raw = await (from u in rangedQuery
-                             join h in historyQuery on u.AIChatHistorysId equals h.Id
-                             join c in chatQuery on h.AIChatsId equals c.Id
-                             let appId = h.AuthorAppId ?? c.AppId
-                             group u by appId into g
-                             select new
-                             {
-                                 AppId = g.Key,
-                                 CallCount = g.Count(),
-                                 InputTokens = g.Sum(x => x.InputTokenCount),
-                                 OutputTokens = g.Sum(x => x.OutputTokenCount),
-                                 TotalTokens = g.Sum(x => x.TotalTokenCount)
-                             }).ToListAsync();
-
-            var appIds = raw.Where(t => t.AppId.HasValue).Select(t => t.AppId!.Value).Distinct().ToList();
-            var appDict = await GetAppDictAsync(appIds);
-            var allTokens = raw.Sum(t => t.TotalTokens);
-            return raw.OrderByDescending(t => t.TotalTokens).Select(t =>
+            if (!trendMap.TryGetValue(key, out var acc))
             {
-                var appName = "未知智能体";
-                string? appIcon = null;
-                if (t.AppId.HasValue && appDict.TryGetValue(t.AppId.Value, out var app))
-                {
-                    appName = app.Name;
-                    appIcon = app.Icon;
-                }
-                return new AITokenAppStatDto
-                {
-                    AppId = t.AppId,
-                    AppName = appName,
-                    AppIcon = appIcon,
-                    CallCount = t.CallCount,
-                    InputTokens = t.InputTokens,
-                    OutputTokens = t.OutputTokens,
-                    TotalTokens = t.TotalTokens,
-                    Percent = allTokens > 0 ? Math.Round(t.TotalTokens * 100d / allTokens, 2) : 0
-                };
-            }).ToList();
+                return new AITokenUsageTrendPointDto { Date = key };
+            }
+            return new AITokenUsageTrendPointDto
+            {
+                Date = key,
+                Tokens = acc.TotalTokens,
+                InputTokens = acc.InputTokens,
+                OutputTokens = acc.OutputTokens,
+                CachedInputTokens = acc.CachedInputTokens,
+                CacheHitRate = CalcCacheHitRate(acc.CachedInputTokens, acc.InputTokens),
+                EstimatedCost = acc.Cost(priceDict),
+                Count = acc.CallCount
+            };
         }
 
         #endregion
@@ -335,6 +395,8 @@ namespace kevin.Application.Services.AI
                     ChatId = t.h.AIChatsId,
                     t.h.AuthorAppId,
                     t.h.AuthorName,
+                    t.h.ModelName,
+                    CachedInputTokenCount = t.h.CachedInputTokenCount ?? 0,
                     AnswerContent = t.h.Content,
                     ChatAppId = t.c.AppId,
                     ChatName = t.c.Name
@@ -381,6 +443,11 @@ namespace kevin.Application.Services.AI
             var appIds = rows.Select(t => t.AuthorAppId ?? t.ChatAppId).Where(t => t.HasValue).Select(t => t!.Value).Distinct().ToList();
             var appDict = await GetAppDictAsync(appIds);
             var userDict = await GetUserDictAsync(rows.Select(t => t.UserId).Distinct().ToList());
+            // 历史记录未落模型名时回退按智能体绑定的会话模型归属
+            var legacyAppIds = rows.Where(t => string.IsNullOrWhiteSpace(t.ModelName))
+                .Select(t => t.AuthorAppId ?? t.ChatAppId).Where(t => t.HasValue).Select(t => t!.Value).Distinct().ToList();
+            var appModelDict = await GetAppModelNameDictAsync(legacyAppIds);
+            var priceDict = await GetModelPriceDictAsync(tenantId);
 
             result.data = rows.Select(t =>
             {
@@ -392,6 +459,8 @@ namespace kevin.Application.Services.AI
                     appName = app.Name;
                     appIcon = app.Icon;
                 }
+                var modelName = ResolveModelName(t.ModelName, appId, appModelDict);
+                var cachedTokens = t.CachedInputTokenCount;
                 askMap.TryGetValue(t.Id, out var ask);
                 userDict.TryGetValue(t.UserId, out var userName);
                 return new AITokenUsageDto
@@ -410,6 +479,10 @@ namespace kevin.Application.Services.AI
                     InputTokenCount = t.InputTokenCount,
                     OutputTokenCount = t.OutputTokenCount,
                     TotalTokenCount = t.TotalTokenCount,
+                    ModelName = modelName,
+                    CachedInputTokenCount = cachedTokens,
+                    CacheHitRate = CalcCacheHitRate(cachedTokens, t.InputTokenCount),
+                    EstimatedCost = CalcCost(t.InputTokenCount, t.OutputTokenCount, cachedTokens, priceDict.GetValueOrDefault(modelName)),
                     CreateTime = t.CreateTime
                 };
             }).ToList();
@@ -481,6 +554,14 @@ namespace kevin.Application.Services.AI
             var userDict = await GetUserDictAsync(new List<long> { usage.UserId });
             userDict.TryGetValue(usage.UserId, out var userName);
 
+            var legacyAppIds = string.IsNullOrWhiteSpace(history?.ModelName) && appId.HasValue
+                ? new List<long> { appId.Value }
+                : new List<long>();
+            var appModelDict = await GetAppModelNameDictAsync(legacyAppIds);
+            var priceDict = await GetModelPriceDictAsync(tenantId);
+            var modelName = ResolveModelName(history?.ModelName, appId, appModelDict);
+            var cachedTokens = history?.CachedInputTokenCount ?? 0;
+
             return new AITokenUsageDetailDto
             {
                 Id = usage.Id,
@@ -500,6 +581,9 @@ namespace kevin.Application.Services.AI
                 TotalTokenCount = usage.TotalTokenCount,
                 CachedInputTokenCount = history?.CachedInputTokenCount,
                 ReasoningTokenCount = history?.ReasoningTokenCount,
+                ModelName = modelName,
+                CacheHitRate = CalcCacheHitRate(cachedTokens, usage.InputTokenCount),
+                EstimatedCost = CalcCost(usage.InputTokenCount, usage.OutputTokenCount, cachedTokens, priceDict.GetValueOrDefault(modelName)),
                 DurationSeconds = history?.DurationSeconds,
                 CreateTime = usage.CreateTime
             };
@@ -544,6 +628,196 @@ namespace kevin.Application.Services.AI
                 dict[user.Id] = string.IsNullOrWhiteSpace(user.NickName) ? (user.Name ?? $"用户#{user.Id}") : user.NickName;
             }
             return dict;
+        }
+
+        /// <summary>
+        /// 按智能体绑定的会话模型反查模型名称（仅用于历史记录未落 ModelName 的旧数据回退）
+        /// </summary>
+        private async Task<Dictionary<long, string>> GetAppModelNameDictAsync(List<long> appIds)
+        {
+            var dict = new Dictionary<long, string>();
+            if (appIds.Count == 0)
+            {
+                return dict;
+            }
+            var apps = await AIAppsRp.Query(isTenant: false, isDataPer: false)
+                .Where(t => appIds.Contains(t.Id))
+                .Select(t => new { t.Id, t.ChatModelID })
+                .ToListAsync();
+            var modelIds = apps.Select(t => (t.ChatModelID ?? "").ToTryInt64()).Where(t => t > 0).Distinct().ToList();
+            if (modelIds.Count == 0)
+            {
+                return dict;
+            }
+            var models = await AIModelsRp.Query(isTenant: false, isDataPer: false)
+                .Where(t => modelIds.Contains(t.Id))
+                .Select(t => new { t.Id, t.ModelName })
+                .ToListAsync();
+            var modelDict = new Dictionary<long, string>();
+            foreach (var model in models)
+            {
+                if (!string.IsNullOrWhiteSpace(model.ModelName))
+                {
+                    modelDict[model.Id] = model.ModelName.Trim();
+                }
+            }
+            foreach (var app in apps)
+            {
+                var modelId = (app.ChatModelID ?? "").ToTryInt64();
+                if (modelDict.TryGetValue(modelId, out var modelName))
+                {
+                    dict[app.Id] = modelName;
+                }
+            }
+            return dict;
+        }
+
+        /// <summary>
+        /// 当前租户模型单价表（按模型名称索引，同名取最近更新的一条）
+        /// </summary>
+        private async Task<Dictionary<string, ModelPrice>> GetModelPriceDictAsync(int tenantId)
+        {
+            var models = await AIModelsRp.Query(isTenant: false, isDataPer: false)
+                .Where(t => t.TenantId == tenantId)
+                .Select(t => new { t.ModelName, t.InputPricePerMillion, t.OutputPricePerMillion, t.CachedInputPricePerMillion, t.UpdateTime })
+                .ToListAsync();
+            var dict = new Dictionary<string, ModelPrice>(StringComparer.OrdinalIgnoreCase);
+            foreach (var model in models.Where(t => !string.IsNullOrWhiteSpace(t.ModelName)).OrderBy(t => t.UpdateTime))
+            {
+                dict[model.ModelName.Trim()] = new ModelPrice
+                {
+                    Input = model.InputPricePerMillion,
+                    Output = model.OutputPricePerMillion,
+                    CachedInput = model.CachedInputPricePerMillion
+                };
+            }
+            return dict;
+        }
+
+        private static string ResolveModelName(string? historyModelName, long? appId, Dictionary<long, string> appModelDict)
+        {
+            if (!string.IsNullOrWhiteSpace(historyModelName))
+            {
+                return historyModelName.Trim();
+            }
+            if (appId.HasValue && appModelDict.TryGetValue(appId.Value, out var appModelName))
+            {
+                return appModelName;
+            }
+            return "未知模型";
+        }
+
+        /// <summary>
+        /// 预估费用（元）：未命中缓存的输入按输入单价、命中缓存部分按缓存单价（未配置缓存单价时按输入单价）、输出按输出单价
+        /// </summary>
+        private static decimal CalcCost(long inputTokens, long outputTokens, long cachedInputTokens, ModelPrice? price)
+        {
+            if (price == null || !price.HasPricing)
+            {
+                return 0;
+            }
+            var input = Math.Max(inputTokens, 0);
+            var cached = Math.Clamp(cachedInputTokens, 0, input);
+            var uncachedInput = input - cached;
+            var cachedPrice = price.CachedInput > 0 ? price.CachedInput : price.Input;
+            var cost = uncachedInput / 1_000_000m * price.Input
+                       + cached / 1_000_000m * cachedPrice
+                       + Math.Max(outputTokens, 0) / 1_000_000m * price.Output;
+            return Math.Round(cost, 4, MidpointRounding.AwayFromZero);
+        }
+
+        /// <summary>
+        /// 缓存命中率（0-100，缓存命中 Token 计入输入 Token）
+        /// </summary>
+        private static double CalcCacheHitRate(long cachedInputTokens, long inputTokens)
+        {
+            if (inputTokens <= 0)
+            {
+                return 0;
+            }
+            var cached = Math.Clamp(cachedInputTokens, 0, inputTokens);
+            return Math.Round(cached * 100d / inputTokens, 2);
+        }
+
+        private static UsageAccumulator GetBucket<TKey>(Dictionary<TKey, UsageAccumulator> map, TKey key) where TKey : notnull
+        {
+            if (!map.TryGetValue(key, out var acc))
+            {
+                acc = new UsageAccumulator();
+                map[key] = acc;
+            }
+            return acc;
+        }
+
+        private sealed class ModelPrice
+        {
+            public decimal Input { get; init; }
+
+            public decimal Output { get; init; }
+
+            public decimal CachedInput { get; init; }
+
+            public bool HasPricing => Input > 0 || Output > 0 || CachedInput > 0;
+        }
+
+        private sealed class TokenBucket
+        {
+            public int CallCount { get; private set; }
+
+            public long InputTokens { get; private set; }
+
+            public long OutputTokens { get; private set; }
+
+            public long CachedInputTokens { get; private set; }
+
+            public long TotalTokens { get; private set; }
+
+            public void Add(long input, long output, long cached, long total, int count)
+            {
+                CallCount += count;
+                InputTokens += input;
+                OutputTokens += output;
+                CachedInputTokens += cached;
+                TotalTokens += total;
+            }
+        }
+
+        /// <summary>
+        /// 用量累加器：按模型分桶累计，费用按模型单价线性相加
+        /// </summary>
+        private sealed class UsageAccumulator
+        {
+            private Dictionary<string, TokenBucket> ByModel { get; } = new(StringComparer.Ordinal);
+
+            public int CallCount => ByModel.Values.Sum(t => t.CallCount);
+
+            public long InputTokens => ByModel.Values.Sum(t => t.InputTokens);
+
+            public long OutputTokens => ByModel.Values.Sum(t => t.OutputTokens);
+
+            public long CachedInputTokens => ByModel.Values.Sum(t => t.CachedInputTokens);
+
+            public long TotalTokens => ByModel.Values.Sum(t => t.TotalTokens);
+
+            public void Add(string modelName, long input, long output, long cached, long total, int count)
+            {
+                if (!ByModel.TryGetValue(modelName, out var bucket))
+                {
+                    bucket = new TokenBucket();
+                    ByModel[modelName] = bucket;
+                }
+                bucket.Add(input, output, cached, total, count);
+            }
+
+            public decimal Cost(Dictionary<string, ModelPrice> priceDict)
+            {
+                return ByModel.Sum(kv => CalcCost(kv.Value.InputTokens, kv.Value.OutputTokens, kv.Value.CachedInputTokens, priceDict.GetValueOrDefault(kv.Key)));
+            }
+
+            public bool HasPricing(Dictionary<string, ModelPrice> priceDict)
+            {
+                return ByModel.Any(kv => priceDict.TryGetValue(kv.Key, out var price) && price.HasPricing);
+            }
         }
 
         /// <summary>

@@ -68,6 +68,10 @@
                   <span class="octop-card-row-label">矢量精度</span>
                   <span class="octop-card-row-value">{{ model.embeddingValueSize }}</span>
                 </div>
+                <div class="octop-card-row" v-if="model.aiModelType === 1">
+                  <span class="octop-card-row-label">单价(元/百万)</span>
+                  <span class="octop-card-row-value">入 {{ formatPrice(model.inputPricePerMillion) }} / 出 {{ formatPrice(model.outputPricePerMillion) }}</span>
+                </div>
               </div>
             </div>
             <div class="octop-card-footer" v-if="model.createUser || model.updateUser">
@@ -129,7 +133,7 @@
           <a-input v-model:value="modelForm.endPoint" placeholder="请输入模型地址" />
         </a-form-item> 
         <a-form-item label="模型名称" v-bind="validateInfos.modelName">
-          <a-input v-model:value="modelForm.modelName" placeholder="请输入模型名称" />
+          <a-input v-model:value="modelForm.modelName" :maxlength="50" show-count placeholder="请输入模型名称" />
         </a-form-item>
         <a-form-item label="模型秘钥">
           <a-input-password v-model:value="modelForm.modelKey" placeholder="请输入模型秘钥" />
@@ -163,6 +167,39 @@
               @click="modelForm.answerTokens = opt.value"
             >{{ opt.label }}</a-tag>
           </div>
+        </a-form-item>
+        <a-form-item v-if="modelForm.aiModelType === 1" label="输入单价">
+          <a-input-number
+            v-model:value="modelForm.inputPricePerMillion"
+            :min="0"
+            :precision="4"
+            :step="0.1"
+            addon-after="元/百万Token"
+            style="width: 100%"
+            placeholder="用于统计预估费用"
+          />
+        </a-form-item>
+        <a-form-item v-if="modelForm.aiModelType === 1" label="输出单价">
+          <a-input-number
+            v-model:value="modelForm.outputPricePerMillion"
+            :min="0"
+            :precision="4"
+            :step="0.1"
+            addon-after="元/百万Token"
+            style="width: 100%"
+            placeholder="用于统计预估费用"
+          />
+        </a-form-item>
+        <a-form-item v-if="modelForm.aiModelType === 1" label="缓存命中单价">
+          <a-input-number
+            v-model:value="modelForm.cachedInputPricePerMillion"
+            :min="0"
+            :precision="4"
+            :step="0.1"
+            addon-after="元/百万Token"
+            style="width: 100%"
+            placeholder="缓存命中输入Token单价，为 0 时按输入单价计算"
+          />
         </a-form-item>
       </a-form>
     </a-modal>
@@ -219,8 +256,18 @@ const modelForm = reactive({
   modelDescription: '',
   embeddingValueSize: 2048,
   maxAskPromptSize: 131072,
-  answerTokens: 8192
+  answerTokens: 8192,
+  inputPricePerMillion: 0,
+  outputPricePerMillion: 0,
+  cachedInputPricePerMillion: 0
 });
+
+// 单价展示（元/百万Token）
+const formatPrice = (value) => {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return '0';
+  return String(Number(num.toFixed(4)));
+};
 
 // Token快捷赋值选项（1k = 1024 Token）
 const askTokenOptions = [
@@ -248,7 +295,8 @@ const modelRules = reactive({
     { required: true, message: '请输入模型地址' }
   ],
   modelName: [
-    { required: true, message: '请输入模型名称' }
+    { required: true, message: '请输入模型名称' },
+    { max: 50, message: '模型名称不能超过50个字符' }
   ], 
   modelDescription: [
     { required: true, message: '请输入部署名' }
@@ -335,7 +383,10 @@ const showAddModelModal = () => {
     modelDescription: '',
     embeddingValueSize: 2048,
     maxAskPromptSize: 131072,
-    answerTokens: 8192
+    answerTokens: 8192,
+    inputPricePerMillion: 0,
+    outputPricePerMillion: 0,
+    cachedInputPricePerMillion: 0
   }); 
   modelModalVisible.value = true;
 };
@@ -354,6 +405,9 @@ const showEditModelModal = (record) => {
   modelForm.embeddingValueSize = record.embeddingValueSize || 2048;
   modelForm.maxAskPromptSize = record.maxAskPromptSize || 131072;
   modelForm.answerTokens = record.answerTokens || 8192;
+  modelForm.inputPricePerMillion = Number(record.inputPricePerMillion) || 0;
+  modelForm.outputPricePerMillion = Number(record.outputPricePerMillion) || 0;
+  modelForm.cachedInputPricePerMillion = Number(record.cachedInputPricePerMillion) || 0;
   modelModalVisible.value = true;
 };
 
@@ -402,7 +456,10 @@ const handleModelModalOk = () => {
         modelDescription: modelForm.modelDescription,
         embeddingValueSize: modelForm.embeddingValueSize,
         maxAskPromptSize: modelForm.maxAskPromptSize,
-        answerTokens: modelForm.answerTokens
+        answerTokens: modelForm.answerTokens,
+        inputPricePerMillion: modelForm.inputPricePerMillion || 0,
+        outputPricePerMillion: modelForm.outputPricePerMillion || 0,
+        cachedInputPricePerMillion: modelForm.cachedInputPricePerMillion || 0
       }:{ 
         aiType: modelForm.aiType,
         aiModelType: modelForm.aiModelType,
@@ -412,7 +469,10 @@ const handleModelModalOk = () => {
         modelDescription: modelForm.modelDescription,
         embeddingValueSize: modelForm.embeddingValueSize,
         maxAskPromptSize: modelForm.maxAskPromptSize,
-        answerTokens: modelForm.answerTokens
+        answerTokens: modelForm.answerTokens,
+        inputPricePerMillion: modelForm.inputPricePerMillion || 0,
+        outputPricePerMillion: modelForm.outputPricePerMillion || 0,
+        cachedInputPricePerMillion: modelForm.cachedInputPricePerMillion || 0
       });
       
       message.success(currentModel.value ? '模型信息更新成功' : '模型信息添加成功');
