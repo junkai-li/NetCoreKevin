@@ -6,7 +6,8 @@ namespace kevin.AI.AgentFramework.Dto
     /// <summary>
     /// 用户月度 AI Token 额度配置（对应 appsettings 的 AITokenQuotaSetting 节，可不配置，默认 2 亿）。
     /// <para>
-    /// 每月 1 日由定时任务按 <see cref="MonthlyQuota"/> 给所有用户颁发当月额度，
+    /// 每月 1 日由定时任务给所有用户颁发当月额度：优先按用户角色（TRole.MonthlyTokenQuota）配置的额度取最高，
+    /// 角色未配置额度或用户无角色时沿用 <see cref="MonthlyQuota"/> 作为默认额度；
     /// 聊天前按当月已用额度校验、聊天完成后累加用量。
     /// </para>
     /// <para>
@@ -22,7 +23,7 @@ namespace kevin.AI.AgentFramework.Dto
         private const string SectionKey = "AITokenQuotaSetting";
 
         /// <summary>
-        /// 每个用户每月默认颁发的额度（Token），默认 2 亿
+        /// 每个用户每月默认颁发的额度（Token），角色未配置额度时使用，默认 2 亿
         /// </summary>
         public long MonthlyQuota { get; set; } = 200_000_000;
 

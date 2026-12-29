@@ -143,7 +143,7 @@ namespace kevin.Application.EventHandlers
                 Id = _snowflakeIdService.GetNextId(),
                 UserId = userId,
                 QuotaMonth = quotaMonth,
-                TotalQuota = AITokenQuotaService.DefaultMonthlyQuota,
+                TotalQuota = await AITokenQuotaService.ResolveUserMonthlyQuotaAsync(db, userId),
                 UsedQuota = totalTokenCount,
                 IsDelete = false,
                 CreateTime = DateTime.Now,

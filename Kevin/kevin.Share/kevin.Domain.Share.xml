@@ -2275,6 +2275,11 @@
             备注信息
             </summary>
         </member>
+        <member name="P:kevin.Share.Dtos.System.dtoRole.MonthlyTokenQuota">
+            <summary>
+            每月 AI Token 额度（Token 数，0 表示沿用系统默认额度）
+            </summary>
+        </member>
         <member name="P:kevin.Share.Dtos.System.dtoRole.CreateTime">
             <summary>
             创建时间

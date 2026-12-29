@@ -20,6 +20,11 @@ namespace kevin.Share.Dtos.System
         public string Remarks { get; set; } = "";
 
         /// <summary>
+        /// 每月 AI Token 额度（Token 数，0 表示沿用系统默认额度）
+        /// </summary>
+        public long MonthlyTokenQuota { get; set; }
+
+        /// <summary>
         /// 创建时间
         /// </summary>
         public DateTime CreateTime { get; set; }

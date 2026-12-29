@@ -30,6 +30,7 @@ namespace kevin.Application.Services
                 Id = t.Id,
                 Name = t.Name ?? "",
                 Remarks = t.Remarks ?? "",
+                MonthlyTokenQuota = t.MonthlyTokenQuota,
                 CreateTime = t.CreateTime
             }).ToListAsync();
 
@@ -46,6 +47,7 @@ namespace kevin.Application.Services
                         Id = SnowflakeIdService.GetNextId(),
                         Name = dtoRole.Name,
                         Remarks = dtoRole.Remarks,
+                        MonthlyTokenQuota = dtoRole.MonthlyTokenQuota < 0 ? 0 : dtoRole.MonthlyTokenQuota,
                         CreateTime = DateTime.Now,
                         TenantId = CurrentUser.TenantId,
                         IsDelete = false
@@ -61,6 +63,7 @@ namespace kevin.Application.Services
                     {
                         edit.Name = dtoRole.Name;
                         edit.Remarks = dtoRole.Remarks;
+                        edit.MonthlyTokenQuota = dtoRole.MonthlyTokenQuota < 0 ? 0 : dtoRole.MonthlyTokenQuota;
                         RoleRp.Update(edit);
                         return RoleRp.SaveChangesWithSaveLog() > 0;
                     }
@@ -97,6 +100,7 @@ namespace kevin.Application.Services
                 Id = t.Id,
                 Name = t.Name ?? "",
                 Remarks = t.Remarks ?? "",
+                MonthlyTokenQuota = t.MonthlyTokenQuota,
                 CreateTime = t.CreateTime
             }).ToListAsync();
         }
@@ -108,6 +112,7 @@ namespace kevin.Application.Services
                 Id = t.Id,
                 Name = t.Name ?? "",
                 Remarks = t.Remarks ?? "",
+                MonthlyTokenQuota = t.MonthlyTokenQuota,
                 CreateTime = t.CreateTime
             }).FirstAsync();
         }

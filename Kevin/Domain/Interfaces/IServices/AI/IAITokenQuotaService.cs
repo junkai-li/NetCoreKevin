@@ -8,7 +8,7 @@ namespace kevin.Domain.Interfaces.IServices.AI
     public interface IAITokenQuotaService : IBaseService
     {
         /// <summary>
-        /// 获取当前登录用户当月 Token 额度（无记录时按默认额度返回）
+        /// 获取当前登录用户当月 Token 额度（无记录时按用户角色额度返回，未配置角色额度时按默认额度）
         /// </summary>
         Task<AIUserTokenQuotaDto> GetMyQuotaAsync();
 
@@ -18,7 +18,7 @@ namespace kevin.Domain.Interfaces.IServices.AI
         Task EnsureQuotaAvailableAsync();
 
         /// <summary>
-        /// 每月初给所有用户颁发当月 Token 额度（已存在当月记录的用户跳过，Hangfire 定时任务调用）
+        /// 每月初给所有用户颁发当月 Token 额度（按用户角色配置的额度取最高，未配置角色额度时按默认额度；已存在当月记录的用户跳过，Hangfire 定时任务调用）
         /// </summary>
         Task GrantMonthlyQuotaAsync();
     }

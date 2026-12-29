@@ -6148,6 +6148,11 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         .HasColumnName("is_delete")
                         .HasComment("是否删除");
 
+                    b.Property<long>("MonthlyTokenQuota")
+                        .HasColumnType("bigint")
+                        .HasColumnName("monthly_token_quota")
+                        .HasComment("每月AI Token额度（0表示沿用系统默认额度）");
+
                     b.Property<string>("Name")
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)")
@@ -6195,6 +6200,7 @@ namespace Kevin.EntityFrameworkCore.Migrations
                             Id = 4514140354257222771L,
                             CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
                             IsDelete = 0ul,
+                            MonthlyTokenQuota = 0L,
                             Name = "admin",
                             Remarks = "admin",
                             TenantId = 1000,

@@ -28,6 +28,13 @@ namespace kevin.Domain.Entities
         public string? Remarks { get; set; }
 
 
+        /// <summary>
+        /// 每月 AI Token 额度（Token 数，0 表示沿用系统默认额度；用户多角色时取已配置角色中的最大值）
+        /// </summary>
+        [Description("每月AI Token额度（0表示沿用系统默认额度）")]
+        public long MonthlyTokenQuota { get; set; }
+
+
 
         /// <summary>
         /// 该角色所有用户

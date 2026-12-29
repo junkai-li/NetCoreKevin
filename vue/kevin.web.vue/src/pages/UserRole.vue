@@ -36,6 +36,10 @@
             <template v-if="column.dataIndex === 'name'">
               {{ record.name }}
             </template>
+
+            <template v-else-if="column.dataIndex === 'monthlyTokenQuota'">
+              {{ formatMonthlyQuota(record.monthlyTokenQuota) }}
+            </template>
               
             <template v-else-if="column.dataIndex === 'action'">
               <div class="action-buttons">
@@ -79,6 +83,15 @@
         </a-form-item>
         <a-form-item label="备注信息">
           <a-textarea v-model:value="roleForm.remarks" :rows="3" />
+        </a-form-item>
+        <a-form-item label="月度Token额度" extra="单位：万 Token，0 表示不单独配置，沿用系统默认额度；用户绑定多个角色时取已配置角色中的最大额度，修改后下月颁发时生效">
+          <a-input-number
+            v-model:value="roleForm.monthlyTokenQuotaWan"
+            :min="0"
+            :step="1000"
+            style="width: 100%"
+            placeholder="0 表示沿用系统默认额度"
+          />
         </a-form-item>
       </a-form>
     </a-modal>
@@ -138,6 +151,11 @@ const columns = ref([
     key: 'remarks'
   },
   {
+    title: '月度Token额度',
+    dataIndex: 'monthlyTokenQuota',
+    key: 'monthlyTokenQuota'
+  },
+  {
     title: '创建时间',
     dataIndex: 'createTime',
     key: 'createTime'
@@ -173,8 +191,18 @@ const currentRole = ref(null);
 const roleForm = reactive({
   id: '',
   name: '',
-  remarks: ''
+  remarks: '',
+  monthlyTokenQuotaWan: 0
 });
+
+// 角色额度展示：后端 long 序列化为字符串，先转数字再按亿/万显示
+const formatMonthlyQuota = (value) => {
+  const num = Number(value || 0);
+  if (!num) return '默认额度';
+  if (num >= 100000000) return `${(num / 100000000).toFixed(2)} 亿`;
+  if (num >= 10000) return `${(num / 10000).toFixed(2)} 万`;
+  return `${num} Token`;
+};
 
 // 表单验证规则
 const roleRules = reactive({
@@ -229,7 +257,8 @@ const showAddRoleModal = () => {
   Object.assign(roleForm, {
     id: '',
     name: '',
-    remarks: ''
+    remarks: '',
+    monthlyTokenQuotaWan: 0
   });
   roleModalVisible.value = true;
 };
@@ -242,7 +271,8 @@ const showEditRoleModal = (record) => {
   Object.assign(roleForm, {
     id: record.id,
     name: record.name,
-    remarks: record.remarks
+    remarks: record.remarks,
+    monthlyTokenQuotaWan: Number(record.monthlyTokenQuota || 0) / 10000
   });
   roleModalVisible.value = true;
 };
@@ -281,7 +311,8 @@ const handleRoleModalOk = () => {
       const params = {
         id: roleForm.id,
         name: roleForm.name,
-        remarks: roleForm.remarks
+        remarks: roleForm.remarks,
+        monthlyTokenQuota: Math.round(Number(roleForm.monthlyTokenQuotaWan || 0) * 10000)
       };
       
       
@@ -293,7 +324,8 @@ const handleRoleModalOk = () => {
       } else {
           const addparams = { 
         name: roleForm.name,
-        remarks: roleForm.remarks
+        remarks: roleForm.remarks,
+        monthlyTokenQuota: params.monthlyTokenQuota
       }; 
          await addEidtRole(addparams);
           message.success("角色信息添加成功");

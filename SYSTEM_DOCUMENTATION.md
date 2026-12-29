@@ -252,7 +252,7 @@ dotnet ef database update --project Kevin/Kevin.EntityFrameworkCore --startup-pr
 | `DoubaoSearchApiSetting` | 豆包联网搜索 | `ApiKey`、`GlobalApiKey`、`CustomApiKey` |
 | `SkillToolSecuritySetting` | 技能脚本 URL 白名单 | `IsOpenAllowedUrlPrefixes`、`AllowedUrlPrefixes` |
 | `AIChatStorageSetting` | 对话入库体积上限 | 单条提问/回答 40 万字符等 |
-| `AITokenQuotaSetting` | 用户月度 Token 额度 | `MonthlyQuota`(200000000) |
+| `AITokenQuotaSetting` | 用户月度 Token 额度（角色未配置额度时的默认值，角色额度在后台角色管理配置） | `MonthlyQuota`(200000000) |
 | `Modality` | 音视频输入限制 | 音频 20MB/600s、图片 10MB、单消息 10 个附件 |
 | `ImageGeneration` | 文生图 | 尺寸、质量、OSS 上传开关 |
 | `OpenAICompatibleSetting` | OpenAI 兼容网关 | `SessionExpirationHours`(24)、`ReasoningOutput`、`AIChatIsHidden` |
