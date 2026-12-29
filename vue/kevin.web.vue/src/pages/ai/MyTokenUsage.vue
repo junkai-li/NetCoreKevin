@@ -12,7 +12,7 @@
         </div>
         <div class="overview-actions">
           <span class="update-tip"><ClockCircleOutlined /> 统计数据每小时更新一次</span>
-          <a-radio-group v-model:value="range" class="range-switch" button-style="solid" @change="loadSummary">
+          <a-radio-group v-model:value="range" class="range-switch" button-style="solid" @change="onRangeChange">
             <a-radio-button value="week">近一周</a-radio-button>
             <a-radio-button value="month">近一个月</a-radio-button>
             <a-radio-button value="year">近一年</a-radio-button>
@@ -303,6 +303,9 @@
         <a-select
           v-model:value="filterAppId"
           :options="appOptions"
+          placeholder="全部智能体"
+          show-search
+          option-filter-prop="label"
           style="width: 180px"
           @change="onFilterChange"
         />
@@ -443,6 +446,26 @@ const rangeLabel = computed(() => {
 });
 const trendTip = computed(() => (range.value === 'year' ? '按月统计最近 12 个月' : '按天统计'));
 
+// 顶部时间范围对应的起止日期（与后端统计窗口一致）
+const formatDateStr = (d) => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+const getRangeDateRange = (val) => {
+  const today = new Date();
+  let start;
+  if (val === 'month') {
+    start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29);
+  } else if (val === 'year') {
+    start = new Date(today.getFullYear(), today.getMonth() - 11, 1);
+  } else {
+    start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
+  }
+  return [formatDateStr(start), formatDateStr(today)];
+};
+
 const overview = computed(() => summary.value.overview || {});
 const rangeStats = computed(() => summary.value.rangeStats || {});
 
@@ -569,7 +592,7 @@ const modelPriceTip = (record) => {
 // ===== 消耗明细 =====
 const usageList = ref([]);
 const usageLoading = ref(false);
-const dateRange = ref([]);
+const dateRange = ref(getRangeDateRange(range.value));
 const filterAppId = ref('0');
 const searchKey = ref('');
 const pagination = reactive({
@@ -641,8 +664,15 @@ const onFilterChange = () => {
   loadUsageList();
 };
 
+const onRangeChange = () => {
+  dateRange.value = getRangeDateRange(range.value);
+  pagination.current = 1;
+  loadSummary();
+  loadUsageList();
+};
+
 const resetFilter = () => {
-  dateRange.value = [];
+  dateRange.value = getRangeDateRange(range.value);
   filterAppId.value = '0';
   searchKey.value = '';
   pagination.current = 1;
