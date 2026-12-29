@@ -80,6 +80,24 @@
   color: var(--tu-text-muted);
   line-height: 1.4;
 }
+.overview-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.update-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid #e9eef5;
+  background: #f8fafc;
+  font-size: 12px;
+  color: var(--tu-text-sub);
+  white-space: nowrap;
+}
 .range-switch :deep(.ant-radio-button-wrapper) {
   height: 32px;
   line-height: 30px;

@@ -10,11 +10,14 @@
             <span class="title-desc">全平台用户与智能体的 Token 消耗概览</span>
           </div>
         </div>
-        <a-radio-group v-model:value="range" class="range-switch" button-style="solid" @change="loadSummary">
-          <a-radio-button value="week">最近一周</a-radio-button>
-          <a-radio-button value="month">最近一个月</a-radio-button>
-          <a-radio-button value="year">最近一年</a-radio-button>
-        </a-radio-group>
+        <div class="overview-actions">
+          <span class="update-tip"><ClockCircleOutlined /> 统计数据每小时更新一次</span>
+          <a-radio-group v-model:value="range" class="range-switch" button-style="solid" @change="loadSummary">
+            <a-radio-button value="week">最近一周</a-radio-button>
+            <a-radio-button value="month">最近一个月</a-radio-button>
+            <a-radio-button value="year">最近一年</a-radio-button>
+          </a-radio-group>
+        </div>
       </div>
       <a-row :gutter="[16, 16]" class="overview-stats">
         <a-col :xs="24" :sm="12" :md="8" :lg="4">
@@ -479,6 +482,7 @@ import {
   ArrowUpOutlined,
   BarChartOutlined,
   CalendarOutlined,
+  ClockCircleOutlined,
   DatabaseOutlined,
   EyeOutlined,
   FundOutlined,

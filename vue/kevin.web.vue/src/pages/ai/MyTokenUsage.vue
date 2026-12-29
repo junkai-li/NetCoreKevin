@@ -10,11 +10,14 @@
             <span class="title-desc">个人对话与自动任务的 Token 使用情况</span>
           </div>
         </div>
-        <a-radio-group v-model:value="range" class="range-switch" button-style="solid" @change="loadSummary">
-          <a-radio-button value="week">近一周</a-radio-button>
-          <a-radio-button value="month">近一个月</a-radio-button>
-          <a-radio-button value="year">近一年</a-radio-button>
-        </a-radio-group>
+        <div class="overview-actions">
+          <span class="update-tip"><ClockCircleOutlined /> 统计数据每小时更新一次</span>
+          <a-radio-group v-model:value="range" class="range-switch" button-style="solid" @change="loadSummary">
+            <a-radio-button value="week">近一周</a-radio-button>
+            <a-radio-button value="month">近一个月</a-radio-button>
+            <a-radio-button value="year">近一年</a-radio-button>
+          </a-radio-group>
+        </div>
       </div>
       <a-row :gutter="[16, 16]" class="overview-stats">
         <a-col :xs="12" :sm="12" :md="6">
@@ -414,6 +417,7 @@ import {
   ArrowUpOutlined,
   BarChartOutlined,
   CalendarOutlined,
+  ClockCircleOutlined,
   DatabaseOutlined,
   EyeOutlined,
   FundOutlined,
