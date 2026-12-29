@@ -26,7 +26,7 @@ namespace Kevin.Web.Basics.Controllers
         [HttpPost("GetPageData")]
         [ActionDescription("获取租户列表")]
         [HttpLog("租户管理", "获取租户列表")]
-        public async Task<dtoPageData<dtoTenant>> GetPageData([FromBody] dtoPagePar<string> par)
+        public async Task<dtoPageData<dtoTenant>> GetPageData([FromBody] dtoTenantQuery par)
         {
             var result = await _ITenantService.GetPageData(par);
             return result;

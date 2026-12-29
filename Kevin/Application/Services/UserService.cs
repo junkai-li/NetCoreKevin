@@ -425,8 +425,74 @@ namespace kevin.Application
                 var ids = departmentService.GetDepartmentChildUserIds(par.Parameter.DepartmentId);
                 data = data.Where(t => ids.Contains(t.Id));
             }
-            dtoPage.total = data.Count();
-            dtoPage.data = data.OrderByDescending(t => t.CreateTime).Skip(skip).Take(par.pageSize).Select(t => new dtoUser
+            if (par.Parameter?.Status != null)
+            {
+                var status = par.Parameter.Status.Value;
+                data = data.Where(t => t.Status == status);
+            }
+            if (par.Parameter?.RoleId > 0)
+            {
+                var roleId = par.Parameter.RoleId.Value;
+                var roleUserQuery = userBindRoleRp.Query(isTenant: true, isDataPer: false);
+                data = data.Where(t => roleUserQuery.Any(r => r.IsDelete == false && r.RoleId == roleId && r.UserId == t.Id));
+            }
+            if (par.Parameter?.IsSuperAdmin != null)
+            {
+                var isSuperAdmin = par.Parameter.IsSuperAdmin.Value;
+                data = data.Where(t => t.IsSuperAdmin == isSuperAdmin);
+            }
+            if (par.Parameter?.IsLocked != null)
+            {
+                var now = DateTime.Now;
+                data = par.Parameter.IsLocked.Value
+                    ? data.Where(t => t.LockoutEnd != null && t.LockoutEnd > now)
+                    : data.Where(t => t.LockoutEnd == null || t.LockoutEnd <= now);
+            }
+            if (par.StartTime != null)
+            {
+                var start = par.StartTime.Value;
+                data = data.Where(t => t.CreateTime >= start);
+            }
+            if (par.EndTime != null)
+            {
+                var end = par.EndTime.Value;
+                var endExclusive = end.TimeOfDay == TimeSpan.Zero ? end.Date.AddDays(1) : end.AddTicks(1);
+                data = data.Where(t => t.CreateTime < endExclusive);
+            }
+            if (par.Parameter?.RecentLoginStart != null)
+            {
+                var start = par.Parameter.RecentLoginStart.Value;
+                data = data.Where(t => t.RecentLoginTime != null && t.RecentLoginTime >= start);
+            }
+            if (par.Parameter?.RecentLoginEnd != null)
+            {
+                var end = par.Parameter.RecentLoginEnd.Value;
+                var endExclusive = end.TimeOfDay == TimeSpan.Zero ? end.Date.AddDays(1) : end.AddTicks(1);
+                data = data.Where(t => t.RecentLoginTime != null && t.RecentLoginTime < endExclusive);
+            }
+            dtoPage.total = await data.CountAsync();
+            var sortField = par.Parameter?.SortField;
+            var sortDesc = par.Parameter?.SortOrder == "descend";
+            IOrderedQueryable<TUser> orderedData;
+            switch (sortField)
+            {
+                case "recentLoginTime":
+                    orderedData = sortDesc ? data.OrderByDescending(t => t.RecentLoginTime) : data.OrderBy(t => t.RecentLoginTime);
+                    break;
+                case "lockoutEnd":
+                    orderedData = sortDesc ? data.OrderByDescending(t => t.LockoutEnd) : data.OrderBy(t => t.LockoutEnd);
+                    break;
+                case "failedCount":
+                    orderedData = sortDesc ? data.OrderByDescending(t => t.FailedCount) : data.OrderBy(t => t.FailedCount);
+                    break;
+                case "createTime":
+                    orderedData = sortDesc ? data.OrderByDescending(t => t.CreateTime) : data.OrderBy(t => t.CreateTime);
+                    break;
+                default:
+                    orderedData = data.OrderByDescending(t => t.CreateTime);
+                    break;
+            }
+            dtoPage.data = orderedData.Skip(skip).Take(par.pageSize).Select(t => new dtoUser
             {
                 Id = t.Id,
                 Name = t.Name,
@@ -434,6 +500,7 @@ namespace kevin.Application
                 Email = t.Email,
                 NickName = t.NickName,
                 Status = t.Status,
+                IsSuperAdmin = t.IsSuperAdmin,
                 RecentLoginTime = t.RecentLoginTime,
                 FailedCount = t.FailedCount,
                 LockoutEnd = t.LockoutEnd,

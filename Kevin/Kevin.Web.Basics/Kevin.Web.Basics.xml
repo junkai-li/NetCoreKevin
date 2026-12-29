@@ -49,7 +49,7 @@
             AI应用管理
             </summary>
         </member>
-        <member name="M:Kevin.Web.Basics.AI.AIAppsController.GetPageData(kevin.Domain.Share.Dtos.dtoPagePar{System.String})">
+        <member name="M:Kevin.Web.Basics.AI.AIAppsController.GetPageData(kevin.Domain.Share.Dtos.AI.dtoAIAppsQuery)">
             <summary>
             获取AI应用列表
             </summary>
@@ -173,7 +173,7 @@
             智能体群聊管理
             </summary>
         </member>
-        <member name="M:Kevin.Web.Basics.AI.AIGroupChatsController.GetPageData(kevin.Domain.Share.Dtos.dtoPagePar{System.String})">
+        <member name="M:Kevin.Web.Basics.AI.AIGroupChatsController.GetPageData(kevin.Domain.Share.Dtos.AI.dtoAIGroupChatsQuery)">
             <summary>
             分页获取群聊配置（管理页）
             </summary>
@@ -227,7 +227,7 @@
             AI知识库管理
             </summary>
         </member>
-        <member name="M:Kevin.Web.Basics.AI.AIKmssController.GetPageData(kevin.Domain.Share.Dtos.dtoPagePar{System.String})">
+        <member name="M:Kevin.Web.Basics.AI.AIKmssController.GetPageData(kevin.Domain.Share.Dtos.AI.dtoAIKmssQuery)">
             <summary>
             获取AI知识库分页列表
             </summary>
@@ -284,7 +284,7 @@
             AI模型管理
             </summary>
         </member>
-        <member name="M:Kevin.Web.Basics.AI.AIModelsController.GetPageData(kevin.Domain.Share.Dtos.dtoPagePar{System.String})">
+        <member name="M:Kevin.Web.Basics.AI.AIModelsController.GetPageData(kevin.Domain.Share.Dtos.AI.dtoAIModelsQuery)">
             <summary>
             获取AI模型
             </summary>
@@ -310,7 +310,7 @@
             AI提示词管理
             </summary>
         </member>
-        <member name="M:Kevin.Web.Basics.AI.AIPromptsController.GetPageData(kevin.Domain.Share.Dtos.dtoPagePar{System.String})">
+        <member name="M:Kevin.Web.Basics.AI.AIPromptsController.GetPageData(kevin.Domain.Share.Dtos.AI.dtoAIPromptsQuery)">
             <summary>
             获取提示词列表
             </summary>
@@ -396,7 +396,7 @@
             AI技能工具管理
             </summary>
         </member>
-        <member name="M:Kevin.Web.Basics.Controllers.AI.AISkillToolManagementController.GetPageData(kevin.Domain.Share.Dtos.dtoPagePar{System.Int32})">
+        <member name="M:Kevin.Web.Basics.Controllers.AI.AISkillToolManagementController.GetPageData(kevin.Domain.Share.Dtos.AI.dtoAISkillToolManagementQuery)">
             <summary>
             获取AI技能工具列表
             </summary>
@@ -824,7 +824,7 @@
             </summary> 
             <returns></returns>
         </member>
-        <member name="M:Kevin.Web.Basics.Controllers.PermissionController.GetPageData(kevin.Share.Dtos.dtoPageData{kevin.Permission.Permisson.PermissionDto})">
+        <member name="M:Kevin.Web.Basics.Controllers.PermissionController.GetPageData(kevin.Domain.Share.Dtos.System.dtoPermissionQuery)">
             <summary>
              获取权限分页列表
             </summary>

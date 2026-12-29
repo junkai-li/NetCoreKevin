@@ -141,6 +141,35 @@ namespace kevin.Application
                      || (t.ModuleName ?? "").Contains(dtoPage.searchKey)
                     );
             }
+            if (dtoPage is dtoPermissionQuery query)
+            {
+                if (query.PermissionType.HasValue)
+                {
+                    var permissionType = query.PermissionType.Value;
+                    data = data.Where(t => t.PermissionType == permissionType);
+                }
+                if (!string.IsNullOrEmpty(query.HttpMethod))
+                {
+                    data = data.Where(t => (t.HttpMethod ?? "") == query.HttpMethod);
+                }
+                if (query.IsManual.HasValue)
+                {
+                    var isManual = query.IsManual.Value;
+                    data = data.Where(t => t.IsManual == isManual);
+                }
+                if (!string.IsNullOrEmpty(query.AreaName))
+                {
+                    data = data.Where(t => (t.AreaName ?? "").Contains(query.AreaName));
+                }
+                if (!string.IsNullOrEmpty(query.ModuleName))
+                {
+                    data = data.Where(t => (t.ModuleName ?? "").Contains(query.ModuleName));
+                }
+                if (!string.IsNullOrEmpty(query.ActionName))
+                {
+                    data = data.Where(t => (t.ActionName ?? "").Contains(query.ActionName));
+                }
+            }
             dtoPage.total = await data.CountAsync();
             dtoPage.data = await data.OrderByDescending(x => x.Area).Skip(skip).Take(dtoPage.pageSize).Select(t => new PermissionDto
             {

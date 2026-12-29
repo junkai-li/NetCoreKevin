@@ -7,18 +7,84 @@
             <SafetyCertificateOutlined class="title-icon" />
             <span>操作日志管理</span>
           </div>
-          <div class="header-actions">
-            <a-input-search
-              class="search-input"
-              placeholder="搜索操作日志..."
-              style="width: 250px; margin-right: 16px"
-              @search="onSearch"
-            /> 
-          </div>
         </div>
       </template>
 
       <div class="toolbar"> 
+        <div class="toolbar-left">
+          <a-input-search
+            v-model:value="searchKeyword"
+            class="filter-field filter-w-lg"
+            placeholder="搜索操作日志..."
+            allow-clear
+            @search="onSearch"
+          />
+          <a-range-picker
+            v-model:value="dateRange"
+            show-time
+            value-format="YYYY-MM-DD HH:mm:ss"
+            :placeholder="['开始时间', '结束时间']"
+            class="filter-field filter-range-time"
+            @change="onFilterChange"
+          />
+          <a-input
+            v-model:value="filterUserName"
+            placeholder="登录人"
+            class="filter-field filter-w-xs"
+            allow-clear
+            @press-enter="onFilterChange"
+          />
+          <a-input
+            v-model:value="filterOperateType"
+            placeholder="操作类型"
+            class="filter-field filter-w-xs"
+            allow-clear
+            @press-enter="onFilterChange"
+          />
+          <a-select
+            v-model:value="filterHttpMethod"
+            :options="httpMethodOptions"
+            placeholder="请求方法"
+            class="filter-field filter-w-xs"
+            allow-clear
+            @change="onFilterChange"
+          />
+          <a-input
+            v-model:value="filterIp"
+            placeholder="IP"
+            class="filter-field filter-w-xs"
+            allow-clear
+            @press-enter="onFilterChange"
+          />
+          <a-input
+            v-model:value="filterHttpAction"
+            placeholder="接口地址"
+            class="filter-field filter-w-md"
+            allow-clear
+            @press-enter="onFilterChange"
+          />
+          <a-input
+            v-model:value="filterHttpBody"
+            placeholder="请求内容"
+            class="filter-field filter-w-sm"
+            allow-clear
+            @press-enter="onFilterChange"
+          />
+          <div class="filter-actions">
+            <a-button type="primary" @click="onFilterChange">
+              <template #icon>
+                <SearchOutlined />
+              </template>
+              查询
+            </a-button>
+            <a-button @click="resetFilter">
+              <template #icon>
+                <ReloadOutlined />
+              </template>
+              重置
+            </a-button>
+          </div>
+        </div>
         <div class="toolbar-right">
           <a-dropdown>
             <a-button class="toolbar-button">
@@ -64,6 +130,8 @@ import { ref, onMounted, computed } from "vue";
 import {
   SafetyCertificateOutlined, 
   BarsOutlined,
+  SearchOutlined,
+  ReloadOutlined,
 } from "@ant-design/icons-vue";
 import { message } from "ant-design-vue"; 
 import { GetHttpLogPageData } from "@/api/log"; 
@@ -156,9 +224,39 @@ const pagination = ref({
 });  
 // 搜索关键字
 const searchKeyword = ref(""); 
+// 筛选条件
+const dateRange = ref([]);
+const filterUserName = ref("");
+const filterOperateType = ref("");
+const filterHttpMethod = ref(undefined);
+const filterIp = ref("");
+const filterHttpAction = ref("");
+const filterHttpBody = ref("");
+const httpMethodOptions = ["GET", "POST", "PUT", "DELETE", "PATCH"].map((v) => ({
+  value: v,
+  label: v,
+}));
 // 搜索处理
 const onSearch = (value) => {
   searchKeyword.value = value;
+  pagination.value.current = 1;
+  loadPermData();
+};
+// 筛选条件变化
+const onFilterChange = () => {
+  pagination.value.current = 1;
+  loadPermData();
+};
+// 重置筛选
+const resetFilter = () => {
+  dateRange.value = [];
+  searchKeyword.value = "";
+  filterUserName.value = "";
+  filterOperateType.value = "";
+  filterHttpMethod.value = undefined;
+  filterIp.value = "";
+  filterHttpAction.value = "";
+  filterHttpBody.value = "";
   pagination.value.current = 1;
   loadPermData();
 };
@@ -166,10 +264,19 @@ const onSearch = (value) => {
 // 加载操作日志数据
 const loadPermData = async () => {
   try {
+    const hasRange = dateRange.value && dateRange.value.length === 2;
     const params = {
       pageNum: pagination.value.current,
       pageSize: pagination.value.pageSize,
       searchKey: searchKeyword.value,
+      StartTime: hasRange ? dateRange.value[0] : null,
+      EndTime: hasRange ? dateRange.value[1] : null,
+      userName: filterUserName.value || "",
+      operateType: filterOperateType.value || "",
+      httpMethod: filterHttpMethod.value || "",
+      ip: filterIp.value || "",
+      httpAction: filterHttpAction.value || "",
+      httpBody: filterHttpBody.value || "",
     };
     loading.value = true;
     const response = await GetHttpLogPageData(params);

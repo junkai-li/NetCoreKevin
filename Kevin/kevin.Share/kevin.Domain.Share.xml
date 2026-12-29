@@ -1051,6 +1051,41 @@
             重要程度上界（含边界）；null 表示不过滤。三档映射：高=10 / 中=7 / 低=4
             </summary>
         </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIAgentMemoryQuery.MemoryType">
+            <summary>
+            记忆类型
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIAgentMemoryQuery.MemoryTerm">
+            <summary>
+            记忆期限：longTerm长期/shortTerm短期
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIAgentMemoryQuery.VerifyStatus">
+            <summary>
+            确认状态：resolved已解决/verified已确认/unverified未验证
+            </summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.AI.dtoAIAppsQuery">
+            <summary>
+            AI应用（智能体）分页查询参数
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIAppsQuery.Type">
+            <summary>
+            类型
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIAppsQuery.ChatModelID">
+            <summary>
+            会话模型ID
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIAppsQuery.CreateUser">
+            <summary>
+            创建人名称
+            </summary>
+        </member>
         <member name="T:kevin.Domain.Share.Dtos.AI.dtoAIChatPlanTodo">
             <summary>
             AI 会话待办明细（官方 TodoProvider 结构化待办，供前端展示计划进度）
@@ -1114,6 +1149,66 @@
         </member>
         <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatGateLog.CreateTime">
             <summary>发生时间</summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatsQuery">
+            <summary>
+            智能体群聊分页查询参数
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatsQuery.IsSystem">
+            <summary>
+            是否系统预置
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatsQuery.MemberAppId">
+            <summary>
+            成员智能体Id
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIGroupChatsQuery.CreateUser">
+            <summary>
+            创建人名称
+            </summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.AI.dtoAIKmssQuery">
+            <summary>
+            AI知识库分页查询参数
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIKmssQuery.CreateUser">
+            <summary>
+            创建人名称
+            </summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.AI.dtoAIModelsQuery">
+            <summary>
+            AI模型分页查询参数
+            </summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.AI.dtoAIPromptsQuery">
+            <summary>
+            AI提示词分页查询参数
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAIPromptsQuery.CreateUser">
+            <summary>
+            创建人名称
+            </summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.AI.dtoAISkillToolManagementQuery">
+            <summary>
+            AI技能工具分页查询参数
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAISkillToolManagementQuery.ActiveStatus">
+            <summary>
+            启用状态（1启用 0禁用）
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.AI.dtoAISkillToolManagementQuery.IsSystem">
+            <summary>
+            是否系统内置
+            </summary>
         </member>
         <member name="T:kevin.Domain.Share.Dtos.AI.McpConnectionTestDto">
             <summary>
@@ -1500,6 +1595,36 @@
             排序
             </summary>
         </member>
+        <member name="T:kevin.Domain.Share.Dtos.System.dtoDictionaryQuery">
+            <summary>
+            字典分页查询参数
+            </summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.System.dtoHttpLogQuery">
+            <summary>
+            操作日志分页查询参数
+            </summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.System.dtoMessageQuery">
+            <summary>
+            消息分页查询条件
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.System.dtoMessageQuery.CreateUser">
+            <summary>
+            创建人名称
+            </summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.System.dtoOSLogQuery">
+            <summary>
+            关键数据变动日志分页查询参数
+            </summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.System.dtoPermissionQuery">
+            <summary>
+            权限分页查询参数
+            </summary>
+        </member>
         <member name="P:kevin.Domain.Share.Dtos.System.dtoTenant.Id">
             <summary>
             主键标识ID
@@ -1524,6 +1649,11 @@
             <summary>
             创建时间
             </summary>S
+        </member>
+        <member name="T:kevin.Domain.Share.Dtos.System.dtoTenantQuery">
+            <summary>
+            租户分页查询参数
+            </summary>
         </member>
         <member name="T:kevin.Domain.Share.Dtos.System.FileDto">
             <summary>
@@ -1898,6 +2028,46 @@
         <member name="P:kevin.Domain.Share.Dtos.User.dtoUserPar.DepartmentId">
             <summary>
             部门id
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.User.dtoUserPar.Status">
+            <summary>
+            状态
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.User.dtoUserPar.RoleId">
+            <summary>
+            角色id
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.User.dtoUserPar.IsSuperAdmin">
+            <summary>
+            是否超级管理员
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.User.dtoUserPar.IsLocked">
+            <summary>
+            是否锁定
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.User.dtoUserPar.RecentLoginStart">
+            <summary>
+            最近登录开始时间
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.User.dtoUserPar.RecentLoginEnd">
+            <summary>
+            最近登录结束时间
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.User.dtoUserPar.SortField">
+            <summary>
+            排序字段
+            </summary>
+        </member>
+        <member name="P:kevin.Domain.Share.Dtos.User.dtoUserPar.SortOrder">
+            <summary>
+            排序方向
             </summary>
         </member>
         <member name="T:kevin.Domain.Share.Enums.AIChatHistorysSendStatusEnums">

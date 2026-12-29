@@ -12,13 +12,11 @@
 
       <div class="toolbar">
         <div class="toolbar-left">
-          <!-- 可以添加导出等工具按钮 -->
-        </div>
-        <div class="toolbar-right">
           <a-input-search
             v-model:value="searchKey"
             placeholder="搜索消息..."
-            style="width: 250px; margin-right: 16px"
+            class="filter-field filter-w-lg"
+            allow-clear
             @search="onSearch"
           />
         </div>
@@ -522,15 +520,6 @@ onMounted(() => {
 :deep(.user-management-card .ant-card-head-title) {
   color: rgba(0, 0, 0, 0.88);
   padding: 16px 0;
-}
-
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid #f0f0f0;
 }
 
 .toolbar-left,

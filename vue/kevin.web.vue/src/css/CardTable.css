@@ -62,7 +62,7 @@
 }
 
 .cards-container {
-  padding: 20px;
+  padding: 0 20px 20px;
 }
 
 /* ===================================================================
@@ -354,7 +354,7 @@
   }
 
   .cards-container {
-    padding: 12px;
+    padding: 0 12px 12px;
   }
 
   .pagination-container {

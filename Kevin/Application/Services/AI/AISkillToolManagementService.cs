@@ -56,16 +56,38 @@ namespace kevin.Application.Services.AI
             var data = AISkillToolManagementRp.Query(isDataPer: true).Where(t => t.IsDelete == false);
             if ((AISkillToolTypeEnums)dtoPagePar.Parameter == AISkillToolTypeEnums.Tool)
             {
+                // Tool 不受数据权限管控，全租户可见
                 data = AISkillToolManagementRp.Query(isDataPer: false).Where(t => t.IsDelete == false);
+            }
+            else if (dtoPagePar.Parameter <= 0)
+            {
+                // 全部：Tool 全租户可见，Skill/Mcp 仍按数据权限过滤（userIds 为空表示不受限）
+                var userIds = CurrentUser.GetModuleDataPermissionsUserIdsSync();
+                data = userIds.Count > 0
+                    ? AISkillToolManagementRp.Query(isDataPer: false).Where(t => t.IsDelete == false && (t.SkillToolType == AISkillToolTypeEnums.Tool || userIds.Contains(t.CreateUserId)))
+                    : AISkillToolManagementRp.Query(isDataPer: false).Where(t => t.IsDelete == false);
             }
             if (!string.IsNullOrEmpty(dtoPagePar.searchKey))
             {
                 //创建人按姓名模糊匹配：CreateUser 是必填导航（CreateUserId 非空且有外键约束），EF 生成的 INNER JOIN 不会丢记录
                 data = data.Where(t => (t.Name ?? "").Contains(dtoPagePar.searchKey) || (t.Description ?? "").Contains(dtoPagePar.searchKey) || (t.CreateUser.Name ?? "").Contains(dtoPagePar.searchKey));
             }
-            if (dtoPagePar.Parameter != null && dtoPagePar.Parameter > 0)
+            if (dtoPagePar.Parameter > 0)
             {
                 data = data.Where(t => t.SkillToolType == (AISkillToolTypeEnums)dtoPagePar.Parameter);
+            }
+            if (dtoPagePar is dtoAISkillToolManagementQuery query)
+            {
+                if (query.ActiveStatus != null)
+                {
+                    var activeStatus = (InActiveStatusEnums)query.ActiveStatus.Value;
+                    data = data.Where(t => t.ActiveStatus == activeStatus);
+                }
+                if (query.IsSystem != null)
+                {
+                    var isSystem = query.IsSystem.Value;
+                    data = data.Where(t => t.IsSystem == isSystem);
+                }
             }
             result.total = await data.CountAsync();
             var dbdata = await data.OrderByDescending(x => x.CreateTime).Skip(skip).Take(dtoPagePar.pageSize).Include(t => t.CreateUser).Include(t => t.UpdateUser).OrderByDescending(t => t.CreateTime).ToListAsync();

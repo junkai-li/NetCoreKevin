@@ -36,7 +36,7 @@ namespace Kevin.Web.Basics.AI
         [HttpPost("GetPageData")]
         [ActionDescription("获取AI应用")]
         [HttpLog("AI应用管理", "获取AI应用")]
-        public async Task<dtoPageData<AIAppsDto>> GetPageData([FromBody] dtoPagePar<string> par)
+        public async Task<dtoPageData<AIAppsDto>> GetPageData([FromBody] dtoAIAppsQuery par)
         {
             var result = await _service.GetPageData(par);
             return result;

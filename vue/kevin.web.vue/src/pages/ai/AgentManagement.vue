@@ -8,12 +8,6 @@
             <span>智能体管理</span>
           </div>
           <div class="header-actions">
-            <a-input-search
-              class="search-input"
-              placeholder="搜索智能体..."
-              style="width: 250px; margin-right: 16px"
-              @search="onSearch"
-            />
             <a-button type="primary" class="add-button" @click="showAddAgentModal">
               <template #icon>
                 <PlusOutlined />
@@ -25,6 +19,60 @@
       </template>
 
       <div class="cards-container">
+        <div class="filter-bar">
+          <a-input-search
+            v-model:value="searchKeyword"
+            class="filter-field filter-w-lg"
+            placeholder="搜索智能体..."
+            allow-clear
+            @search="onSearch"
+          />
+          <a-input
+            v-model:value="filterType"
+            placeholder="类型"
+            class="filter-field filter-w-xs"
+            allow-clear
+            @press-enter="onFilterChange"
+          />
+          <a-select
+            v-model:value="filterModelId"
+            placeholder="模型"
+            allow-clear
+            show-search
+            option-filter-prop="label"
+            :options="modelOptions"
+            class="filter-field filter-w-md"
+            @change="onFilterChange"
+          />
+          <a-input
+            v-model:value="filterCreateUser"
+            placeholder="创建人"
+            class="filter-field filter-w-xs"
+            allow-clear
+            @press-enter="onFilterChange"
+          />
+          <a-range-picker
+            v-model:value="filterCreateTime"
+            value-format="YYYY-MM-DD"
+            :placeholder="['开始日期', '结束日期']"
+            class="filter-field filter-range"
+            @change="onFilterChange"
+          />
+          <div class="filter-actions">
+            <a-button type="primary" @click="onFilterChange">
+              <template #icon>
+                <SearchOutlined />
+              </template>
+              查询
+            </a-button>
+            <a-button @click="resetSearch">
+              <template #icon>
+                <ReloadOutlined />
+              </template>
+              重置
+            </a-button>
+          </div>
+        </div>
         <div class="octop-card-grid">
           <div class="octop-card" v-for="agent in agentList" :key="agent.id">
             <div class="octop-card-accent"></div>
@@ -121,13 +169,16 @@
 
 <script setup> 
 import '../../css/CardTable.css';
+import '../../css/management.css';
 import { ref, reactive, onMounted } from 'vue';
 import { 
   RobotOutlined,
   PlusOutlined,
   EditOutlined,
   DeleteOutlined,
-  EllipsisOutlined
+  EllipsisOutlined,
+  SearchOutlined,
+  ReloadOutlined
 } from '@ant-design/icons-vue';
 import { message, Modal } from 'ant-design-vue';
 import {
@@ -137,6 +188,7 @@ import {
   getAIAppsDetails,
   NewInitialization
 } from '@/api/ai/aiapps';
+import { getAIModelsALLList } from '@/api/ai/aiModels';
 import AgentAddEdit from '@/components/ai/AgentAddEdit.vue';
 
 // 智能体数据
@@ -160,6 +212,28 @@ const currentAgent = ref(null);
 // 搜索关键字
 const searchKeyword = ref('');
 
+// 筛选条件
+const filterType = ref('');
+const filterModelId = ref(undefined);
+const filterCreateUser = ref('');
+const filterCreateTime = ref([]);
+const modelOptions = ref([]);
+
+// 加载会话模型下拉选项
+const loadModelOptions = async () => {
+  try {
+    const response = await getAIModelsALLList(1);
+    if (response && response.code === 200 && response.data) {
+      modelOptions.value = response.data.map(model => ({
+        value: model.id,
+        label: model.modelDescription
+      }));
+    }
+  } catch (error) {
+    console.error('加载模型列表失败:', error);
+  }
+};
+
 // 获取温度颜色
 const getTemperatureColor = (temp) => {
   if (temp < 30) return '#667eea';
@@ -182,13 +256,36 @@ const onSearch = (value) => {
   loadAgentData();
 };
 
+// 筛选条件变化
+const onFilterChange = () => {
+  pagination.current = 1;
+  loadAgentData();
+};
+
+// 重置筛选
+const resetSearch = () => {
+  searchKeyword.value = '';
+  filterType.value = '';
+  filterModelId.value = undefined;
+  filterCreateUser.value = '';
+  filterCreateTime.value = [];
+  pagination.current = 1;
+  loadAgentData();
+};
+
 // 加载智能体数据
 const loadAgentData = async () => {
   try {
     const params = {
       pageNum: pagination.current,
       pageSize: pagination.pageSize,
-      searchKey: searchKeyword.value
+      searchKey: searchKeyword.value,
+      Parameter: '',
+      type: filterType.value || null,
+      chatModelID: filterModelId.value || null,
+      createUser: filterCreateUser.value || null,
+      StartTime: filterCreateTime.value?.[0] || null,
+      EndTime: filterCreateTime.value?.[1] || null
     };
 
     const response = await getAIAppsPageData(params);
@@ -300,6 +397,14 @@ const agentAddEditRef = ref();
 // 组件挂载时的初始化
 onMounted(() => {
   console.log('智能体管理页面已加载');
+  loadModelOptions();
   loadAgentData();
 });
 </script>
+
+<style scoped>
+:deep(.header-actions) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+</style>

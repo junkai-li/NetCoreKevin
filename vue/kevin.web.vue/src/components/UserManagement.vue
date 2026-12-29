@@ -8,12 +8,6 @@
             <span>{{ title }}</span>
           </div>
           <div class="header-actions">
-            <a-input-search
-              class="search-input"
-              :placeholder="searchPlaceholder"
-              style="width: 250px; margin-right: 16px"
-              @search="onSearch"
-            />
             <a-button v-if="showAddButton" type="primary" class="add-button" @click="showAddUserModal">
               <template #icon>
                 <PlusOutlined />
@@ -26,14 +20,90 @@
 
       <div class="toolbar">
         <div class="toolbar-left">
+          <a-input-search
+            v-model:value="searchKey"
+            class="filter-field filter-w-lg"
+            :placeholder="searchPlaceholder"
+            allow-clear
+            @search="onSearch"
+          />
+          <a-select
+            v-model:value="filterStatus"
+            placeholder="状态"
+            allow-clear
+            class="filter-field filter-w-xs"
+            @change="onFilterChange"
+          >
+            <a-select-option :value="true">启用</a-select-option>
+            <a-select-option :value="false">禁用</a-select-option>
+          </a-select>
+          <a-select
+            v-model:value="filterRoleId"
+            placeholder="角色"
+            allow-clear
+            class="filter-field filter-w-md"
+            @change="onFilterChange"
+          >
+            <a-select-option v-for="role in roleOptions" :key="role.id" :value="role.value">
+              {{ role.name }}
+            </a-select-option>
+          </a-select>
+          <a-select
+            v-model:value="filterIsSuperAdmin"
+            placeholder="是否超管"
+            allow-clear
+            class="filter-field filter-w-xs"
+            @change="onFilterChange"
+          >
+            <a-select-option :value="true">是</a-select-option>
+            <a-select-option :value="false">否</a-select-option>
+          </a-select>
+          <a-select
+            v-model:value="filterIsLocked"
+            placeholder="锁定状态"
+            allow-clear
+            class="filter-field filter-w-xs"
+            @change="onFilterChange"
+          >
+            <a-select-option :value="true">已锁定</a-select-option>
+            <a-select-option :value="false">未锁定</a-select-option>
+          </a-select>
+          <a-range-picker
+            v-model:value="createTimeRange"
+            value-format="YYYY-MM-DD"
+            :placeholder="['创建开始', '创建结束']"
+            class="filter-field filter-range"
+            @change="onFilterChange"
+          />
+          <a-range-picker
+            v-model:value="loginTimeRange"
+            value-format="YYYY-MM-DD"
+            :placeholder="['登录开始', '登录结束']"
+            class="filter-field filter-range"
+            @change="onFilterChange"
+          />
+          <div class="filter-actions">
+            <a-button type="primary" class="toolbar-button" @click="onFilterQuery">
+              <template #icon>
+                <SearchOutlined />
+              </template>
+              查询
+            </a-button>
+            <a-button class="toolbar-button" @click="resetFilter">
+              <template #icon>
+                <ReloadOutlined />
+              </template>
+              重置
+            </a-button>
+          </div>
+        </div>
+        <div class="toolbar-right">
           <a-button v-if="showExportButton" class="toolbar-button" @click="handleExport">
             <template #icon>
               <DownloadOutlined />
             </template>
             导出
           </a-button>
-        </div>
-        <div class="toolbar-right">
           <a-dropdown>
             <a-button class="toolbar-button">
               <BarsOutlined />
@@ -180,9 +250,11 @@ import {
   BarsOutlined,
   EditOutlined,
   SwapOutlined,
+  SearchOutlined,
+  ReloadOutlined,
 } from "@ant-design/icons-vue";
 import { message, Modal } from "ant-design-vue";
-import { getUserList, DeleteUser, ExportGetSysUserList, switchLoginUser, getTokenUser } from "../api/userapi";
+import { getUserList, DeleteUser, ExportGetSysUserList, switchLoginUser, getTokenUser, getUserRoleList } from "../api/userapi";
 import { getUserPermissions } from "../api/baseapi";
 import hedeImage from "../assets/hede.png"; // 导入图片
 import UserAddEdit from "./UserAddEdit.vue";
@@ -314,10 +386,6 @@ const columns = ref([
     title: "状态",
     dataIndex: "status",
     key: "status",
-    filters: [
-      { text: "启用", value: true },
-      { text: "禁用", value: false },
-    ],
     width: 100,
   },
   {
@@ -382,6 +450,88 @@ const pagination = ref({
 // 搜索关键词
 const searchKey = ref("");
 
+// 筛选条件
+const filterStatus = ref(undefined);
+const filterRoleId = ref(undefined);
+const filterIsSuperAdmin = ref(undefined);
+const filterIsLocked = ref(undefined);
+const createTimeRange = ref([]);
+const loginTimeRange = ref([]);
+const roleOptions = ref([]);
+const sortState = ref({ field: "", order: "" });
+
+// 加载角色下拉选项
+const loadRoleOptions = async () => {
+  try {
+    const response = await getUserRoleList();
+    if (response && response.code === 200 && response.data) {
+      roleOptions.value = response.data.map((role) => ({
+        id: role.key,
+        name: role.value,
+        value: role.key,
+      }));
+    }
+  } catch (error) {
+    console.error("获取角色列表失败:", error);
+  }
+};
+
+// 构造查询参数
+const buildParams = () => {
+  const parameter = {
+    ...(props.queryParams?.Parameter || {}),
+    recentLoginStart: loginTimeRange.value?.[0] || null,
+    recentLoginEnd: loginTimeRange.value?.[1] || null,
+    sortField: sortState.value.field || null,
+    sortOrder: sortState.value.order || null,
+  };
+  if (filterStatus.value !== undefined && filterStatus.value !== null) {
+    parameter.status = filterStatus.value;
+  }
+  if (filterRoleId.value !== undefined && filterRoleId.value !== null && filterRoleId.value !== "") {
+    parameter.roleId = filterRoleId.value;
+  }
+  if (filterIsSuperAdmin.value !== undefined && filterIsSuperAdmin.value !== null) {
+    parameter.isSuperAdmin = filterIsSuperAdmin.value;
+  }
+  if (filterIsLocked.value !== undefined && filterIsLocked.value !== null) {
+    parameter.isLocked = filterIsLocked.value;
+  }
+  return {
+    searchKey: searchKey.value,
+    ...props.queryParams,
+    Parameter: parameter,
+    StartTime: createTimeRange.value?.[0] || null,
+    EndTime: createTimeRange.value?.[1] || null,
+  };
+};
+
+// 筛选条件变化
+const onFilterChange = () => {
+  pagination.value.current = 1;
+  fetchUserList();
+};
+
+// 点击查询
+const onFilterQuery = () => {
+  pagination.value.current = 1;
+  fetchUserList();
+};
+
+// 重置筛选
+const resetFilter = () => {
+  filterStatus.value = undefined;
+  filterRoleId.value = undefined;
+  filterIsSuperAdmin.value = undefined;
+  filterIsLocked.value = undefined;
+  createTimeRange.value = [];
+  loginTimeRange.value = [];
+  searchKey.value = "";
+  sortState.value = { field: "", order: "" };
+  pagination.value.current = 1;
+  fetchUserList();
+};
+
 // 模态框状态
 const userModalVisible = ref(false);
 const userModalTitle = ref("添加用户");
@@ -391,6 +541,7 @@ const currentUser = ref(null);
 
 // 组件挂载时加载数据
 onMounted(() => {
+  loadRoleOptions();
   if (props.autoLoad) {
     fetchUserList();
   }
@@ -440,8 +591,7 @@ const fetchUserList = async () => {
   try {
     // 构造查询参数，分页参数放在最后，确保不会被覆盖
     const params = {
-      searchKey: searchKey.value,
-      ...props.queryParams,
+      ...buildParams(),
       pageSize: pagination.value.pageSize,
       pageNum: pagination.value.current
     };
@@ -595,10 +745,9 @@ const handleExport = async () => {
   try {
     // 构造导出参数
     const params = {
-      searchKey: searchKey.value,
+      ...buildParams(),
       pageSize: pagination.value.pageSize,
       pageNum: pagination.value.current,
-      ...props.queryParams
     };
     
     const response = await ExportGetSysUserList(params);
@@ -617,8 +766,10 @@ const handleExport = async () => {
 const handleTableChange = (pager, filters, sorter) => {
   // eslint-disable-next-line no-unused-vars
   const unusedFilters = filters;
-  // eslint-disable-next-line no-unused-vars
-  const unusedSorter = sorter;
+  sortState.value = {
+    field: sorter?.field || "",
+    order: sorter?.order || "",
+  };
   pagination.value.current = pager.current;
   pagination.value.pageSize = pager.pageSize;
   fetchUserList(); // 重新加载数据

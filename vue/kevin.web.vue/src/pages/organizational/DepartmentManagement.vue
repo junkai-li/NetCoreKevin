@@ -14,9 +14,26 @@
         <!-- 左侧部门树 -->
         <div class="left-panel">  
           <div class="org-chart-container">
+            <div class="tree-toolbar">
+              <a-input
+                v-model:value="treeSearchKey"
+                class="tree-search"
+                placeholder="搜索部门名称/编码"
+                allow-clear
+                size="small"
+              />
+              <a-select
+                v-model:value="treeStatusFilter"
+                :options="treeStatusOptions"
+                placeholder="全部状态"
+                allow-clear
+                size="small"
+                class="tree-status-select"
+              />
+            </div>
             <a-spin :spinning="loading">
               <a-directory-tree
-                :tree-data="orgTreeData"
+                :tree-data="filteredOrgTreeData"
                 :expandedKeys="expandedKeys"
                 :selectedKeys="selectedKeys"
                 @expand="onExpand"
@@ -120,7 +137,7 @@ import "../../css/UserList.css";
 import '../../css/MyTable.css';
 import '../../css/buttons.css';
 import '../../css/management.css';
-import { ref, reactive, onMounted, computed } from 'vue';
+import { ref, reactive, onMounted, computed, watch } from 'vue';
 import { 
   ApartmentOutlined,
   PlusOutlined, 
@@ -138,6 +155,14 @@ const useForm = Form.useForm;
 const dataSource = ref([]);
 // 组织架构树数据
 const orgTreeData = ref([]);
+// 树搜索关键字
+const treeSearchKey = ref('');
+// 树状态筛选
+const treeStatusFilter = ref(undefined);
+const treeStatusOptions = [
+  { value: 1, label: '启用' },
+  { value: -1, label: '禁用' }
+];
 // 树节点展开的key
 const expandedKeys = ref([]);
 // 树节点选中的key
@@ -310,7 +335,7 @@ const convertToOrgTreeData = (data) => {
 const loadDepartmentData = async () => {
   try {
     loading.value = true;
-    const response = await getDepartmentTree();
+    const response = await getDepartmentTree(true);
     if (response && response.code == 200 && response.data) {   
       dataSource.value=[response.data];
       // 转换为组织架构树数据
@@ -330,6 +355,46 @@ const loadDepartmentData = async () => {
     loading.value = false;
   }
 };
+
+// 过滤后的树数据
+const filteredOrgTreeData = computed(() => {
+  const keyword = (treeSearchKey.value || '').trim().toLowerCase();
+  const status = treeStatusFilter.value;
+  const filterNodes = (nodes) => {
+    const result = [];
+    nodes.forEach((node) => {
+      const children = node.children ? filterNodes(node.children) : [];
+      const matchKeyword = !keyword
+        || (node.title || '').toLowerCase().includes(keyword)
+        || (node.code || '').toLowerCase().includes(keyword);
+      const matchStatus = status === undefined || status === null || node.status === status;
+      if ((matchKeyword && matchStatus) || children.length > 0) {
+        result.push({ ...node, children });
+      }
+    });
+    return result;
+  };
+  return filterNodes(orgTreeData.value);
+});
+
+// 收集所有父节点key
+const collectParentKeys = (nodes) => {
+  let keys = [];
+  nodes.forEach((node) => {
+    if (node.children && node.children.length > 0) {
+      keys.push(node.key);
+      keys = keys.concat(collectParentKeys(node.children));
+    }
+  });
+  return keys;
+};
+
+// 筛选变化时展开匹配到的父节点
+watch([treeSearchKey, treeStatusFilter], () => {
+  if (treeSearchKey.value || treeStatusFilter.value) {
+    expandedKeys.value = collectParentKeys(filteredOrgTreeData.value);
+  }
+});
 
 // 显示添加部门模态框
 const showAddDepartmentModal = (parentId) => {
@@ -487,6 +552,32 @@ onMounted(() => {
   overflow-y: auto;
   background: transparent;
   color: rgba(0, 0, 0, 0.88);
+}
+
+.tree-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  background: var(--fn-bg-toolbar, #fafbfc);
+  border: 1px solid var(--fn-border-secondary, #f3f4f6);
+  border-radius: var(--fn-radius-md, 8px);
+}
+
+.tree-toolbar .tree-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.tree-toolbar .tree-status-select {
+  width: 112px;
+  flex-shrink: 0;
+}
+
+.tree-toolbar :deep(.ant-input-affix-wrapper),
+.tree-toolbar :deep(.ant-select-selector) {
+  border-radius: 6px !important;
 }
 
 .org-node-content {

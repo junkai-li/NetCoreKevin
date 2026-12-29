@@ -48,7 +48,7 @@ namespace Kevin.Web.Basics.Controllers
         [HttpPost("GetPageData")]
         [ActionDescription("获取权限分页列表")]
         [HttpLog("权限管理", "获取权限分页列表")]
-        public async Task<dtoPageData<PermissionDto>> GetPageData(dtoPageData<PermissionDto> input)
+        public async Task<dtoPageData<PermissionDto>> GetPageData(dtoPermissionQuery input)
         {
             return await _permissionService.GetPageData(input);
         }

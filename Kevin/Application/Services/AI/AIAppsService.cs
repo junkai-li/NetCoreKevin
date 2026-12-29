@@ -110,6 +110,35 @@ namespace kevin.Application.Services.AI
             {
                 data = data.Where(t => t.Name.Contains(dtoPage.searchKey) || t.Describe.Contains(dtoPage.searchKey));
             }
+            if (dtoPage.StartTime != null)
+            {
+                var start = dtoPage.StartTime.Value;
+                data = data.Where(t => t.CreateTime >= start);
+            }
+            if (dtoPage.EndTime != null)
+            {
+                var end = dtoPage.EndTime.Value;
+                var endExclusive = end.TimeOfDay == TimeSpan.Zero ? end.Date.AddDays(1) : end.AddTicks(1);
+                data = data.Where(t => t.CreateTime < endExclusive);
+            }
+            if (dtoPage is dtoAIAppsQuery query)
+            {
+                if (!string.IsNullOrWhiteSpace(query.Type))
+                {
+                    var type = query.Type;
+                    data = data.Where(t => (t.Type ?? "").Contains(type));
+                }
+                if (!string.IsNullOrWhiteSpace(query.ChatModelID))
+                {
+                    var chatModelId = query.ChatModelID;
+                    data = data.Where(t => t.ChatModelID == chatModelId);
+                }
+                if (!string.IsNullOrWhiteSpace(query.CreateUser))
+                {
+                    var createUser = query.CreateUser;
+                    data = data.Where(t => t.CreateUser != null && (t.CreateUser.Name ?? "").Contains(createUser));
+                }
+            }
             result.total = await data.CountAsync();
             var dbdata = await data.OrderByDescending(x => x.CreateTime).Skip(skip).Take(dtoPage.pageSize).Include(t => t.CreateUser).Include(t => t.UpdateUser).ToListAsync();
             result.data = dbdata.MapToList<TAIApps, AIAppsDto>();

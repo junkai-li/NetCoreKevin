@@ -5,7 +5,7 @@ namespace kevin.Domain.Interfaces.IServices.Organizational
     public interface IPositionService : IBaseService
     {
 
-        Task<PositionDto> GetPositionTree();
+        Task<PositionDto> GetPositionTree(bool includeInactive = false);
         Task<dtoPageData<PositionDto>> GetPageData(dtoPagePar<string> par);
 
         Task<List<PositionDto>> GetALLList();

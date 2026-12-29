@@ -50,9 +50,9 @@ namespace Kevin.Web.Basics.AI.Organizational
         [ActionDescription("获取部门树形结构")]
         [HttpLog("部门管理", "获取部门树形结构")]
         [SkipAuthority]
-        public async Task<DepartmentDto> GetDepartmentTree()
+        public async Task<DepartmentDto> GetDepartmentTree([FromQuery] bool includeInactive = false)
         {
-            var result = await _departmentService.GetDepartmentTree();
+            var result = await _departmentService.GetDepartmentTree(includeInactive);
             return result;
         }
 

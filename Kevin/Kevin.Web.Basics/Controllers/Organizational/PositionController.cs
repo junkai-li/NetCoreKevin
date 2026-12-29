@@ -50,9 +50,9 @@ namespace Kevin.Web.Basics.AI.Organizational
         [ActionDescription("获取岗位树形结构")]
         [HttpLog("岗位管理", "获取岗位树形结构")]
         [SkipAuthority]
-        public async Task<PositionDto> GetPositionTree()
+        public async Task<PositionDto> GetPositionTree([FromQuery] bool includeInactive = false)
         {
-            var result = await _positionService.GetPositionTree();
+            var result = await _positionService.GetPositionTree(includeInactive);
             return result;
         }
 

@@ -8,12 +8,6 @@
             <span>模型配置管理</span>
           </div>
           <div class="header-actions">
-            <a-input-search
-              class="search-input"
-              placeholder="搜索模型..."
-              style="width: 250px; margin-right: 16px"
-              @search="onSearch"
-            />
             <a-button type="primary" class="add-button" @click="showAddModelModal">
               <template #icon>
                 <PlusOutlined />
@@ -25,6 +19,52 @@
       </template>
 
       <div class="cards-container">
+        <div class="filter-bar">
+          <a-input-search
+            v-model:value="searchKeyword"
+            class="filter-field filter-w-lg"
+            placeholder="搜索模型..."
+            allow-clear
+            @search="onSearch"
+          />
+          <a-select
+            v-model:value="filterModelType"
+            :options="modelTypeOptions"
+            placeholder="模型类型"
+            allow-clear
+            class="filter-field filter-w-sm"
+            @change="onFilterChange"
+          />
+          <a-select
+            v-model:value="filterAiType"
+            :options="aiTypeOptions"
+            placeholder="AI类型"
+            allow-clear
+            class="filter-field filter-w-sm"
+            @change="onFilterChange"
+          />
+          <a-input
+            v-model:value="filterCreateUser"
+            placeholder="创建人"
+            class="filter-field filter-w-xs"
+            allow-clear
+            @press-enter="onFilterChange"
+          />
+          <div class="filter-actions">
+            <a-button type="primary" @click="onFilterChange">
+              <template #icon>
+                <SearchOutlined />
+              </template>
+              查询
+            </a-button>
+            <a-button @click="resetFilter">
+              <template #icon>
+                <ReloadOutlined />
+              </template>
+              重置
+            </a-button>
+          </div>
+        </div>
         <div class="octop-card-grid">
           <div class="octop-card" v-for="model in modelList" :key="model.id">
             <div class="octop-card-accent"></div>
@@ -209,13 +249,16 @@
 <script setup>
 
 import '../../css/CardTable.css';
+import '../../css/management.css';
 import { ref, reactive, onMounted } from 'vue';
 import { 
   DatabaseOutlined,
   PlusOutlined,
   EditOutlined,
   DeleteOutlined,
-  EllipsisOutlined
+  EllipsisOutlined,
+  SearchOutlined,
+  ReloadOutlined
 } from '@ant-design/icons-vue';
 import { message, Modal } from 'ant-design-vue';
 import { Form } from 'ant-design-vue';
@@ -312,6 +355,28 @@ const { validate: validateModelForm, validateInfos } = useForm(modelForm, modelR
 // 搜索关键字
 const searchKeyword = ref('');
 
+// 筛选条件
+const filterModelType = ref(undefined);
+const filterAiType = ref(undefined);
+const filterCreateUser = ref('');
+const modelTypeOptions = [
+  { value: 1, label: 'Chat' },
+  { value: 2, label: 'Embedding' },
+  { value: 4, label: 'Rerank' },
+  { value: 8, label: 'ImageGeneration' },
+  { value: 16, label: 'AudioUnderstanding' }
+];
+const aiTypeOptions = [
+  { value: 1, label: 'OpenAI' },
+  { value: 2, label: 'Azure' },
+  { value: 3, label: '智谱AI' },
+  { value: 7, label: 'Bge Embedding' },
+  { value: 8, label: 'Bge Rerank' },
+  { value: 10, label: 'Ollama' },
+  { value: 11, label: 'OllamaEmbedding' },
+  { value: 12, label: 'Ali Rerank' }
+];
+
 // 获取AI类型名称
 const getAITypeName = (type) => {
   const types = {
@@ -346,13 +411,33 @@ const onSearch = (value) => {
   loadModelData();
 };
 
+// 筛选条件变化
+const onFilterChange = () => {
+  pagination.current = 1;
+  loadModelData();
+};
+
+// 重置筛选
+const resetFilter = () => {
+  searchKeyword.value = '';
+  filterModelType.value = undefined;
+  filterAiType.value = undefined;
+  filterCreateUser.value = '';
+  pagination.current = 1;
+  loadModelData();
+};
+
 // 加载模型数据
 const loadModelData = async () => {
   try {
     const params = {
       pageNum: pagination.current,
       pageSize: pagination.pageSize,
-      searchKey: searchKeyword.value
+      searchKey: searchKeyword.value,
+      Parameter: '',
+      aiModelType: filterModelType.value === undefined ? null : filterModelType.value,
+      aiType: filterAiType.value === undefined ? null : filterAiType.value,
+      createUser: filterCreateUser.value || ''
     };
 
     const response = await getAIModelsPageData(params);

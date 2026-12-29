@@ -5,7 +5,7 @@ namespace kevin.Domain.Interfaces.IServices.Organizational
     public interface IDepartmentService : IBaseService
     {
         Task<dtoPageData<DepartmentDto>> GetPageData(dtoPagePar<string> par);
-        Task<DepartmentDto> GetDepartmentTree();
+        Task<DepartmentDto> GetDepartmentTree(bool includeInactive = false);
 
         Task<List<DepartmentDto>> GetALLList();
 

@@ -8,8 +8,8 @@ export const getDepartmentPageData = (params) => {
 export const addEditDepartment = (data) => {
   return http.post('/api/Department/AddEdit', data);
 };
-export const getDepartmentTree = () => {
-  return http.get('/api/Department/GetDepartmentTree');
+export const getDepartmentTree = (includeInactive = false) => {
+  return http.get('/api/Department/GetDepartmentTree?includeInactive=' + includeInactive);
 };
 export const getDepartmentALLList = () => {
   return http.get('/api/Department/GetALLList');

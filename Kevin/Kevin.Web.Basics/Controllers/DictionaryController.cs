@@ -30,7 +30,7 @@ namespace Kevin.Web.Basics.Controllers
         [HttpPost("GetPageData")]
         [ActionDescription("获取系统字典列表")]
         [HttpLog("字典管理", "获取系统字典列表")]
-        public async Task<dtoPageData<DictionaryDto>> GetPageData([FromBody] dtoPagePar<string> dtoPage)
+        public async Task<dtoPageData<DictionaryDto>> GetPageData([FromBody] dtoDictionaryQuery dtoPage)
         {
             dtoPage.Parameter = dtoPage.Parameter == default ? "" : dtoPage.Parameter;
             var result = await _dictionaryService.GetPageData(dtoPage);

@@ -8,12 +8,6 @@
             <span>提示词管理</span>
           </div>
           <div class="header-actions">
-            <a-input-search
-              class="search-input"
-              placeholder="搜索提示词..."
-              style="width: 250px; margin-right: 16px"
-              @search="onSearch"
-            />
             <a-button type="primary" class="add-button" @click="showAddPromptModal">
               <template #icon>
                 <PlusOutlined />
@@ -25,6 +19,43 @@
       </template>
 
       <div class="cards-container">
+        <div class="filter-bar">
+          <a-input-search
+            v-model:value="searchKeyword"
+            class="filter-field filter-w-lg"
+            placeholder="搜索提示词..."
+            allow-clear
+            @search="onSearch"
+          />
+          <a-input
+            v-model:value="filterCreateUser"
+            placeholder="创建人"
+            class="filter-field filter-w-xs"
+            allow-clear
+            @press-enter="onFilterChange"
+          />
+          <a-range-picker
+            v-model:value="filterCreateTime"
+            value-format="YYYY-MM-DD"
+            :placeholder="['开始日期', '结束日期']"
+            class="filter-field filter-range"
+            @change="onFilterChange"
+          />
+          <div class="filter-actions">
+            <a-button type="primary" @click="onFilterChange">
+              <template #icon>
+                <SearchOutlined />
+              </template>
+              查询
+            </a-button>
+            <a-button @click="resetSearch">
+              <template #icon>
+                <ReloadOutlined />
+              </template>
+              重置
+            </a-button>
+          </div>
+        </div>
         <div class="octop-card-grid">
           <div class="octop-card" v-for="prompt in promptList" :key="prompt.id">
             <div class="octop-card-accent"></div>
@@ -124,6 +155,7 @@
 
 <script setup>
 import "../../css/CardTable.css";
+import "../../css/management.css";
 import { ref, reactive, onMounted } from "vue";
 import {
   MessageOutlined,
@@ -131,6 +163,8 @@ import {
   EditOutlined,
   DeleteOutlined,
   EllipsisOutlined,
+  SearchOutlined,
+  ReloadOutlined,
 } from "@ant-design/icons-vue";
 import { message, Modal } from "ant-design-vue";
 import { Form } from "ant-design-vue";
@@ -189,6 +223,24 @@ const { validate: validatePromptForm, validateInfos } = useForm(
 
 // 搜索关键字
 const searchKeyword = ref("");
+// 筛选条件
+const filterCreateUser = ref("");
+const filterCreateTime = ref([]);
+
+// 筛选条件变化
+const onFilterChange = () => {
+  pagination.current = 1;
+  loadPromptData();
+};
+
+// 重置筛选
+const resetSearch = () => {
+  searchKeyword.value = "";
+  filterCreateUser.value = "";
+  filterCreateTime.value = [];
+  pagination.current = 1;
+  loadPromptData();
+};
 
 // 搜索处理
 const onSearch = (value) => {
@@ -204,6 +256,10 @@ const loadPromptData = async () => {
       pageNum: pagination.current,
       pageSize: pagination.pageSize,
       searchKey: searchKeyword.value,
+      Parameter: '',
+      createUser: filterCreateUser.value || null,
+      StartTime: filterCreateTime.value?.[0] || null,
+      EndTime: filterCreateTime.value?.[1] || null,
     };
 
     const response = await getAIPromptsPageData(params);
@@ -321,3 +377,10 @@ onMounted(() => {
   loadPromptData();
 });
 </script>
+
+<style scoped>
+:deep(.header-actions) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+</style>

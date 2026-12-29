@@ -42,6 +42,30 @@ namespace kevin.Application
             {
                 data = data.Where(t => (t.Name ?? "").Contains(par.searchKey));
             }
+            if (par is dtoTenantQuery query)
+            {
+                if (query.Code != null)
+                {
+                    var code = query.Code.Value;
+                    data = data.Where(t => t.Code == code);
+                }
+                if (query.Status != null)
+                {
+                    var status = (TenantStatusEnums)query.Status.Value;
+                    data = data.Where(t => t.Status == status);
+                }
+            }
+            if (par.StartTime != null)
+            {
+                var start = par.StartTime.Value;
+                data = data.Where(t => t.CreateTime >= start);
+            }
+            if (par.EndTime != null)
+            {
+                var end = par.EndTime.Value;
+                var endExclusive = end.TimeOfDay == TimeSpan.Zero ? end.Date.AddDays(1) : end.AddTicks(1);
+                data = data.Where(t => t.CreateTime < endExclusive);
+            }
             dataPage.total = await data.CountAsync();
             var dbdata = await data.Skip(skip).Take(par.pageSize).ToListAsync();
             dataPage.data = dbdata.MapToList<TTenant, dtoTenant>();

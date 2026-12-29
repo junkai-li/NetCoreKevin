@@ -8,13 +8,6 @@
             <span>知识库管理</span>
           </div>
           <div class="header-actions">
-            <a-input-search
-              class="search-input"
-              placeholder="搜索知识库..."
-              style="width: 250px; margin-right: 16px"
-              v-model:value="searchParams.name"
-              @search="handleSearch"
-            />
             <a-button type="primary" class="add-button" @click="showAddModal">
               <template #icon>
                 <PlusOutlined />
@@ -26,6 +19,43 @@
       </template>
 
       <div class="cards-container">
+        <div class="filter-bar">
+          <a-input-search
+            v-model:value="searchParams.name"
+            class="filter-field filter-w-lg"
+            placeholder="搜索知识库..."
+            allow-clear
+            @search="handleSearch"
+          />
+          <a-input
+            v-model:value="searchParams.createUser"
+            placeholder="创建人"
+            class="filter-field filter-w-xs"
+            allow-clear
+            @press-enter="handleSearch"
+          />
+          <a-range-picker
+            v-model:value="searchParams.createTimeRange"
+            value-format="YYYY-MM-DD"
+            :placeholder="['创建开始', '创建结束']"
+            class="filter-field filter-range"
+            @change="handleSearch"
+          />
+          <div class="filter-actions">
+            <a-button type="primary" @click="handleSearch">
+              <template #icon>
+                <SearchOutlined />
+              </template>
+              查询
+            </a-button>
+            <a-button @click="resetSearch">
+              <template #icon>
+                <ReloadOutlined />
+              </template>
+              重置
+            </a-button>
+          </div>
+        </div>
         <div class="octop-card-grid">
           <div class="octop-card" v-for="kb in knowledgeBaseList" :key="kb.id">
             <div class="octop-card-accent"></div>
@@ -137,9 +167,25 @@
             @upload-error="(e) => message.error('文件上传失败')"
           />
         </div>
+        <div class="drawer-filter">
+          <a-input
+            v-model:value="drawerKeyword"
+            placeholder="搜索文件名..."
+            allow-clear
+            style="width: 220px"
+          />
+          <a-select
+            v-model:value="drawerStatusFilter"
+            placeholder="状态"
+            allow-clear
+            style="width: 120px"
+            :options="drawerStatusOptions"
+          />
+          <a-button @click="resetDrawerFilter">重置</a-button>
+        </div>
         <a-table
           :columns="fileColumns"
-          :data-source="fileDetails"
+          :data-source="filteredFileDetails"
           row-key="id"
           :pagination="false"
           size="middle"
@@ -213,7 +259,8 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue';
+import '../../css/management.css';
+import { ref, reactive, computed, onMounted } from 'vue';
 import {
   BookOutlined,
   PlusOutlined,
@@ -221,6 +268,8 @@ import {
   DeleteOutlined,
   EllipsisOutlined,
   FileAddOutlined,
+  SearchOutlined,
+  ReloadOutlined,
 } from '@ant-design/icons-vue';
 import { message, Modal } from 'ant-design-vue';
 import {
@@ -237,7 +286,9 @@ import FileUpload from '@/components/FileUpload.vue';
 
 // 搜索参数
 const searchParams = reactive({
-  name: ''
+  name: '',
+  createUser: '',
+  createTimeRange: []
 });
 
 // 分页信息
@@ -263,9 +314,13 @@ const loadKnowledgeBaseList = async () => {
   loading.value = true;
   try {
     const params = {
-      search: searchParams.name,
-      page: pagination.current,
-      limit: pagination.pageSize
+      searchKey: searchParams.name || '',
+      Parameter: '',
+      createUser: searchParams.createUser || null,
+      StartTime: searchParams.createTimeRange?.[0] || null,
+      EndTime: searchParams.createTimeRange?.[1] || null,
+      pageNum: pagination.current,
+      pageSize: pagination.pageSize
     };
     
     const response = await getAIKmssPageData(params);
@@ -284,6 +339,15 @@ const loadKnowledgeBaseList = async () => {
 
 // 搜索
 const handleSearch = () => {
+  pagination.current = 1;
+  loadKnowledgeBaseList();
+};
+
+// 重置搜索
+const resetSearch = () => {
+  searchParams.name = '';
+  searchParams.createUser = '';
+  searchParams.createTimeRange = [];
   pagination.current = 1;
   loadKnowledgeBaseList();
 };
@@ -415,6 +479,32 @@ const fileDrawerVisible = ref(false);
 const currentKb = ref(null);
 const drawerLoading = ref(false);
 const fileDetails = ref([]);
+const drawerKeyword = ref('');
+const drawerStatusFilter = ref(undefined);
+const drawerStatusOptions = [
+  { label: '导入中', value: 0 },
+  { label: '成功', value: 1 },
+  { label: '失败', value: 2 }
+];
+
+// 抽屉文档筛选（前端过滤当前文档列表）
+const filteredFileDetails = computed(() => {
+  const keyword = (drawerKeyword.value || '').trim().toLowerCase();
+  return fileDetails.value.filter((item) => {
+    if (drawerStatusFilter.value !== undefined && drawerStatusFilter.value !== null && item.status !== drawerStatusFilter.value) {
+      return false;
+    }
+    if (keyword && !(item.contentName || '').toLowerCase().includes(keyword)) {
+      return false;
+    }
+    return true;
+  });
+});
+
+const resetDrawerFilter = () => {
+  drawerKeyword.value = '';
+  drawerStatusFilter.value = undefined;
+};
 
 // 文件混合预览
 const filePreviewVisible = ref(false);
@@ -436,6 +526,7 @@ const fileColumns = [
 // 打开文档抽屉
 const openFileDrawer = (kb) => {
   currentKb.value = kb;
+  resetDrawerFilter();
   fileDrawerVisible.value = true;
   loadFileDetails(kb);
 };
@@ -590,6 +681,14 @@ onMounted(() => {
   border-bottom: 1px solid #f0f0f0;
 }
 
+.drawer-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
 .management-card {
   border-radius: 8px;
   overflow: hidden;
@@ -621,11 +720,13 @@ onMounted(() => {
 
 .header-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 8px;
 }
 
 .search-input {
-  margin-right: 16px;
+  margin-right: 0;
 }
 
 :deep(.ant-card-head) {
@@ -643,7 +744,7 @@ onMounted(() => {
    Octop 卡片网格（与 CardTable.css 一致，本页未 import 故 scoped 自带）
    =================================================================== */
 .cards-container {
-  padding: 20px;
+  padding: 0 20px 20px;
 }
 
 .octop-card-grid {
@@ -806,11 +907,9 @@ onMounted(() => {
   justify-content: flex-end;
 }
 
-:deep(.ant-input),
 :deep(.ant-input-number),
 :deep(.ant-select-selector),
-:deep(.ant-picker),
-:deep(.ant-input-search > .ant-input-group > .ant-input-group-addon .ant-input-search-button) {
+:deep(.ant-picker) {
   background: #fff !important;
   border: 1px solid #d9d9d9 !important;
   color: rgba(0, 0, 0, 0.88) !important;

@@ -50,10 +50,10 @@ namespace kevin.Domain.Interfaces.IServices.Organizational
         }
 
 
-        public Task<DepartmentDto> GetDepartmentTree()
+        public Task<DepartmentDto> GetDepartmentTree(bool includeInactive = false)
         {
             var dataPage = new DepartmentDto();
-            var allList = departmentRp.Query().Where(t => t.IsDelete == false && t.Status == OrganizationalStatus.Active && t.TenantId == CurrentUser.TenantId).ToList().MapToList<TDepartment, DepartmentDto>();
+            var allList = departmentRp.Query().Where(t => t.IsDelete == false && (includeInactive || t.Status == OrganizationalStatus.Active) && t.TenantId == CurrentUser.TenantId).ToList().MapToList<TDepartment, DepartmentDto>();
             var data = allList.FirstOrDefault(t => t.ParentId == default);
             if (data != default)
             {

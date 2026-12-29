@@ -30,6 +30,24 @@ namespace kevin.Application.Services.AI
             {
                 data = data.Where(t => (t.ModelName ?? "").Contains(dtoPage.searchKey) || (t.ModelDescription ?? "").Contains(dtoPage.searchKey));
             }
+            if (dtoPage is dtoAIModelsQuery query)
+            {
+                if (query.AIModelType.HasValue)
+                {
+                    var modelType = query.AIModelType.Value;
+                    // AIModelType 为 [Flags]，按位匹配以包含组合类型（如 Chat|AudioUnderstanding）
+                    data = data.Where(t => ((int)t.AIModelType & modelType) == modelType);
+                }
+                if (query.AIType.HasValue)
+                {
+                    var aiType = (AIType)query.AIType.Value;
+                    data = data.Where(t => t.AIType == aiType);
+                }
+                if (!string.IsNullOrEmpty(query.CreateUser))
+                {
+                    data = data.Where(t => t.CreateUser != null && (t.CreateUser.Name ?? "").Contains(query.CreateUser));
+                }
+            }
             result.total = await data.CountAsync();
             var dbdata = await data.OrderByDescending(x => x.CreateTime).Skip(skip).Take(dtoPage.pageSize).Include(t => t.CreateUser).Include(t => t.UpdateUser).ToListAsync();
             result.data = dbdata.MapToList<TAIModels, AIModelsDto>();

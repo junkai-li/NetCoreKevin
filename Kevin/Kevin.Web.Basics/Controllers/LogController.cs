@@ -31,7 +31,7 @@ namespace Kevin.Web.Basics.Controllers
         [HttpPost("GetHttpLogPageData")]
         [ActionDescription("获取请求操作日志")]
         [HttpLog("操作日志", "获取请求操作日志")]
-        public async Task<dtoPageData<HttpLogDto>> GetHttpLogPageData([FromBody] dtoPageData<HttpLogDto> dtoPage)
+        public async Task<dtoPageData<HttpLogDto>> GetHttpLogPageData([FromBody] dtoHttpLogQuery dtoPage)
         {
             var result = await _httpLogService.GetPageData(dtoPage);
             return result;
@@ -40,7 +40,7 @@ namespace Kevin.Web.Basics.Controllers
         [HttpPost("GetOSLogPageData")]
         [ActionDescription("获取关键数据变动日志")]
         [HttpLog("操作日志", "获取关键数据变动日志")]
-        public async Task<dtoPageData<OSLogDto>> GetOSLogPageData([FromBody] dtoPageData<OSLogDto> dtoPage)
+        public async Task<dtoPageData<OSLogDto>> GetOSLogPageData([FromBody] dtoOSLogQuery dtoPage)
         {
             var result = await _osLogService.GetPageData(dtoPage);
             return result;

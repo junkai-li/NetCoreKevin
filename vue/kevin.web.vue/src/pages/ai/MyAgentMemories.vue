@@ -36,22 +36,65 @@
 
         <!-- 右栏：记忆表格 + 筛选工具条 -->
         <div class="memory-panel">
-          <div class="toolbar">
+          <div class="filter-bar">
             <a-select
               v-model:value="importanceFilter"
-              class="toolbar-item"
-              style="width: 120px"
+              class="filter-field filter-w-sm"
               :options="importanceOptions"
+              @change="handleFilterChange"
+            />
+            <a-select
+              v-model:value="memoryTypeFilter"
+              class="filter-field filter-w-xs"
+              placeholder="记忆类型"
+              allow-clear
+              :options="memoryTypeOptions"
+              @change="handleFilterChange"
+            />
+            <a-select
+              v-model:value="memoryTermFilter"
+              class="filter-field filter-w-xs"
+              placeholder="期限"
+              allow-clear
+              :options="memoryTermOptions"
+              @change="handleFilterChange"
+            />
+            <a-select
+              v-model:value="verifyStatusFilter"
+              class="filter-field filter-w-xs"
+              placeholder="确认状态"
+              allow-clear
+              :options="verifyStatusOptions"
+              @change="handleFilterChange"
+            />
+            <a-range-picker
+              v-model:value="createTimeRange"
+              class="filter-field filter-range"
+              value-format="YYYY-MM-DD"
+              :placeholder="['创建开始', '创建结束']"
               @change="handleFilterChange"
             />
             <a-input-search
               v-model:value="searchKeyword"
-              class="toolbar-item"
+              class="filter-field filter-w-lg"
               placeholder="搜索内容/关键词..."
-              style="width: 250px"
               allow-clear
               @search="handleFilterChange"
             />
+            <div class="filter-actions">
+              <a-button type="primary" @click="handleFilterChange">
+                <template #icon>
+                  <SearchOutlined />
+                </template>
+                查询
+              </a-button>
+              <a-button @click="resetFilter">
+                <template #icon>
+                  <ReloadOutlined />
+                </template>
+                重置
+              </a-button>
+            </div>
           </div>
 
           <a-table
@@ -156,11 +199,14 @@
 
 <script setup>
 import '../../css/CardTable.css';
+import '../../css/management.css';
 import { ref, reactive, onMounted } from 'vue';
 import {
   BookOutlined,
   RobotOutlined,
-  GlobalOutlined
+  GlobalOutlined,
+  SearchOutlined,
+  ReloadOutlined
 } from '@ant-design/icons-vue';
 import { Modal, message } from 'ant-design-vue';
 import {
@@ -215,7 +261,29 @@ const selectedAIAppsId = ref(0);
 const memoryList = ref([]);
 const tableLoading = ref(false);
 const importanceFilter = ref('all');
+const memoryTypeFilter = ref(undefined);
+const memoryTermFilter = ref(undefined);
+const verifyStatusFilter = ref(undefined);
+const createTimeRange = ref([]);
 const searchKeyword = ref('');
+const memoryTypeOptions = [
+  { label: '偏好', value: 'preference' },
+  { label: '事实', value: 'fact' },
+  { label: '短期记忆', value: 'task' },
+  { label: '决策', value: 'decision' },
+  { label: '踩坑', value: 'pitfall' },
+  { label: '技能', value: 'skill' },
+  { label: '其他', value: 'other' }
+];
+const memoryTermOptions = [
+  { label: '长期', value: 'longTerm' },
+  { label: '短期', value: 'shortTerm' }
+];
+const verifyStatusOptions = [
+  { label: '已确认', value: 'verified' },
+  { label: '未验证', value: 'unverified' },
+  { label: '已解决/失效', value: 'resolved' }
+];
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -298,12 +366,23 @@ const loadMemoryData = async () => {
       searchKey: searchKeyword.value || '',
       // dtoPagePar<string> 的 Parameter 为非空引用类型，模型绑定缺省必填，需显式传空串（与 SkillToolManagement 等既有页面口径一致）
       parameter: '',
+      StartTime: createTimeRange.value?.[0] || null,
+      EndTime: createTimeRange.value?.[1] || null,
       pageNum: pagination.current,
       pageSize: pagination.pageSize
     };
     if (range) {
       params.importanceMin = range.min;
       params.importanceMax = range.max;
+    }
+    if (memoryTypeFilter.value) {
+      params.memoryType = memoryTypeFilter.value;
+    }
+    if (memoryTermFilter.value) {
+      params.memoryTerm = memoryTermFilter.value;
+    }
+    if (verifyStatusFilter.value) {
+      params.verifyStatus = verifyStatusFilter.value;
     }
     const response = await getMemoryPageData(params);
     if (response && response.code === 200 && response.data) {
@@ -328,6 +407,17 @@ const selectAgent = (aiAppsId) => {
 };
 
 const handleFilterChange = () => {
+  pagination.current = 1;
+  loadMemoryData();
+};
+
+const resetFilter = () => {
+  importanceFilter.value = 'all';
+  memoryTypeFilter.value = undefined;
+  memoryTermFilter.value = undefined;
+  verifyStatusFilter.value = undefined;
+  createTimeRange.value = [];
+  searchKeyword.value = '';
   pagination.current = 1;
   loadMemoryData();
 };
@@ -549,17 +639,6 @@ onMounted(async () => {
 .memory-panel {
   flex: 1;
   min-width: 0;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.toolbar-item {
-  flex-shrink: 0;
 }
 
 .content-cell {

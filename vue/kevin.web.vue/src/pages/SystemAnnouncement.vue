@@ -20,25 +20,41 @@
 
       <div class="toolbar">
         <div class="toolbar-left">
-          <!-- 可以添加导出等工具按钮 -->
-        </div>
-        <div class="toolbar-right">
-          <a-form :model="searchForm" layout="inline" @submit.prevent="handleSearch">
-            <a-form-item >
-              <a-input v-model:value="searchForm.title" placeholder="请输入标题" style="width: 200px;" />
-            </a-form-item>
-            <a-form-item>
-              <a-button type="primary" html-type="submit">
-                <template #icon>
-                  <SearchOutlined />
-                </template>
-                查询
-              </a-button>
-              <a-button style="margin-left: 8px" @click="resetSearch">
-                重置
-              </a-button>
-            </a-form-item>
-          </a-form>
+          <a-input
+            v-model:value="searchForm.searchKey"
+            placeholder="请输入标题/内容"
+            allow-clear
+            class="filter-field filter-w-lg"
+            @press-enter="handleSearch"
+          />
+          <a-input
+            v-model:value="searchForm.createUser"
+            placeholder="请输入创建人"
+            allow-clear
+            class="filter-field filter-w-sm"
+            @press-enter="handleSearch"
+          />
+          <a-range-picker
+            v-model:value="searchForm.createTimeRange"
+            value-format="YYYY-MM-DD"
+            :placeholder="['开始日期', '结束日期']"
+            class="filter-field filter-range"
+            @change="handleSearch"
+          />
+          <div class="filter-actions">
+            <a-button type="primary" @click="handleSearch">
+              <template #icon>
+                <SearchOutlined />
+              </template>
+              查询
+            </a-button>
+            <a-button @click="resetSearch">
+              <template #icon>
+                <ReloadOutlined />
+              </template>
+              重置
+            </a-button>
+          </div>
         </div>
       </div>
 
@@ -155,6 +171,7 @@ import {
 import { 
   PlusOutlined, 
   SearchOutlined, 
+  ReloadOutlined,
   EyeOutlined, 
   EditOutlined, 
   DeleteOutlined, 
@@ -217,7 +234,9 @@ const pagination = reactive({
 
 // 搜索表单
 const searchForm = reactive({
-  title: ''
+  searchKey: '',
+  createUser: '',
+  createTimeRange: []
 })
 
 // 模态框相关
@@ -245,9 +264,11 @@ const fetchData = async () => {
     const params = {
       pageNum: pagination.current,
       pageSize: pagination.pageSize,
-      parameter: {
-        title: searchForm.title
-      }
+      searchKey: searchForm.searchKey || '',
+      Parameter: {},
+      createUser: searchForm.createUser || null,
+      StartTime: searchForm.createTimeRange?.[0] || null,
+      EndTime: searchForm.createTimeRange?.[1] || null
     }
     
     const response = await getAnnouncementPageData(params)
@@ -283,7 +304,9 @@ const handleSearch = () => {
 
 // 重置搜索
 const resetSearch = () => {
-  searchForm.title = ''
+  searchForm.searchKey = ''
+  searchForm.createUser = ''
+  searchForm.createTimeRange = []
   pagination.current = 1
   fetchData()
 }

@@ -75,6 +75,22 @@ namespace kevin.Application.Services
                     data = data.Where(t => t.SysMsgType == par.Parameter.SysMsgType);
                 }
             }
+            if (par.StartTime != null)
+            {
+                var start = par.StartTime.Value;
+                data = data.Where(t => t.CreateTime >= start);
+            }
+            if (par.EndTime != null)
+            {
+                var end = par.EndTime.Value;
+                var endExclusive = end.TimeOfDay == TimeSpan.Zero ? end.Date.AddDays(1) : end.AddTicks(1);
+                data = data.Where(t => t.CreateTime < endExclusive);
+            }
+            if (par is dtoMessageQuery query && !string.IsNullOrWhiteSpace(query.CreateUser))
+            {
+                var createUser = query.CreateUser;
+                data = data.Where(t => t.CreateUser != null && (t.CreateUser.Name ?? "").Contains(createUser));
+            }
 
             dataPage.total = await data.CountAsync();
             var dbdata = await data.OrderByDescending(x => x.CreateTime).Skip(skip).Take(par.pageSize).Include(t => t.CreateUser).ToListAsync();

@@ -25,5 +25,23 @@ namespace kevin.Domain.Share.Dtos.AI
         /// </summary>
         [Description("重要程度上界（含边界），null 表示不过滤；三档：高10/中7/低4")]
         public int? ImportanceMax { get; set; }
+
+        /// <summary>
+        /// 记忆类型
+        /// </summary>
+        [Description("记忆类型")]
+        public string? MemoryType { get; set; }
+
+        /// <summary>
+        /// 记忆期限：longTerm长期/shortTerm短期
+        /// </summary>
+        [Description("记忆期限：longTerm长期/shortTerm短期")]
+        public string? MemoryTerm { get; set; }
+
+        /// <summary>
+        /// 确认状态：resolved已解决/verified已确认/unverified未验证
+        /// </summary>
+        [Description("确认状态：resolved已解决/verified已确认/unverified未验证")]
+        public string? VerifyStatus { get; set; }
     }
 }

@@ -8,12 +8,6 @@
             <span>智能体群聊管理</span>
           </div>
           <div class="header-actions">
-            <a-input-search
-              class="search-input"
-              placeholder="搜索群聊..."
-              style="width: 250px; margin-right: 16px"
-              @search="onSearch"
-            />
             <a-button type="primary" class="add-button" @click="showAddModal">
               <template #icon>
                 <PlusOutlined />
@@ -25,6 +19,63 @@
       </template>
 
       <div class="cards-container">
+        <div class="filter-bar">
+          <a-input-search
+            v-model:value="searchKeyword"
+            class="filter-field filter-w-lg"
+            placeholder="搜索群聊..."
+            allow-clear
+            @search="onSearch"
+          />
+          <a-select
+            v-model:value="filterIsSystem"
+            placeholder="是否系统预置"
+            allow-clear
+            class="filter-field filter-w-sm"
+            @change="onFilterChange"
+          >
+            <a-select-option :value="true">系统预置</a-select-option>
+            <a-select-option :value="false">用户创建</a-select-option>
+          </a-select>
+          <a-select
+            v-model:value="filterMemberAppId"
+            placeholder="群聊成员"
+            allow-clear
+            show-search
+            option-filter-prop="label"
+            :options="appOptions"
+            class="filter-field filter-w-md"
+            @change="onFilterChange"
+          />
+          <a-input
+            v-model:value="filterCreateUser"
+            placeholder="创建人"
+            class="filter-field filter-w-xs"
+            allow-clear
+            @press-enter="onFilterChange"
+          />
+          <a-range-picker
+            v-model:value="filterCreateTime"
+            value-format="YYYY-MM-DD"
+            :placeholder="['开始日期', '结束日期']"
+            class="filter-field filter-range"
+            @change="onFilterChange"
+          />
+          <div class="filter-actions">
+            <a-button type="primary" @click="onFilterChange">
+              <template #icon>
+                <SearchOutlined />
+              </template>
+              查询
+            </a-button>
+            <a-button @click="resetSearch">
+              <template #icon>
+                <ReloadOutlined />
+              </template>
+              重置
+            </a-button>
+          </div>
+        </div>
         <div class="octop-card-grid">
           <div class="octop-card" v-for="group in groupChatList" :key="group.id">
             <div class="octop-card-accent"></div>
@@ -210,13 +261,16 @@
 
 <script setup>
 import '../../css/CardTable.css';
+import '../../css/management.css';
 import { ref, reactive, computed, onMounted } from 'vue';
 import {
   TeamOutlined,
   PlusOutlined,
   EditOutlined,
   DeleteOutlined,
-  EllipsisOutlined
+  EllipsisOutlined,
+  SearchOutlined,
+  ReloadOutlined
 } from '@ant-design/icons-vue';
 import { message, Modal } from 'ant-design-vue';
 import {
@@ -244,6 +298,11 @@ const confirmLoading = ref(false);
 const modalTabKey = ref('base');
 const bindTabKey = ref('users');
 const searchKeyword = ref('');
+// 筛选条件
+const filterIsSystem = ref(null);
+const filterMemberAppId = ref(undefined);
+const filterCreateUser = ref('');
+const filterCreateTime = ref([]);
 const formData = reactive({
   id: 0,
   name: '',
@@ -409,12 +468,35 @@ const onSearch = (value) => {
   loadGroupChatData();
 };
 
+// 筛选条件变化
+const onFilterChange = () => {
+  pagination.current = 1;
+  loadGroupChatData();
+};
+
+// 重置筛选
+const resetSearch = () => {
+  searchKeyword.value = '';
+  filterIsSystem.value = null;
+  filterMemberAppId.value = undefined;
+  filterCreateUser.value = '';
+  filterCreateTime.value = [];
+  pagination.current = 1;
+  loadGroupChatData();
+};
+
 const loadGroupChatData = async () => {
   try {
     const params = {
       pageNum: pagination.current,
       pageSize: pagination.pageSize,
-      searchKey: searchKeyword.value
+      searchKey: searchKeyword.value,
+      Parameter: '',
+      isSystem: filterIsSystem.value ?? null,
+      memberAppId: filterMemberAppId.value || null,
+      createUser: filterCreateUser.value || null,
+      StartTime: filterCreateTime.value?.[0] || null,
+      EndTime: filterCreateTime.value?.[1] || null
     };
     const response = await getAIGroupChatsPageData(params);
     if (response && response.code === 200 && response.data && response.data.data) {
@@ -541,6 +623,10 @@ onMounted(() => {
 </script>
 
 <style scoped>
+:deep(.header-actions) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .title-icon {
   margin-right: 8px;
   color: #667eea;

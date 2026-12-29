@@ -57,6 +57,27 @@ namespace kevin.Application.Services.AI
             int skip = dtoPagePar.GetSkip();
             var result = new dtoPageData<AIKmssDto>();
             var data = AIKmssRp.Query(isDataPer: true).Where(t => t.IsDelete == false);
+            if (!string.IsNullOrEmpty(dtoPagePar.searchKey))
+            {
+                var searchKey = dtoPagePar.searchKey;
+                data = data.Where(t => t.Name.Contains(searchKey));
+            }
+            if (dtoPagePar.StartTime != null)
+            {
+                var start = dtoPagePar.StartTime.Value;
+                data = data.Where(t => t.CreateTime >= start);
+            }
+            if (dtoPagePar.EndTime != null)
+            {
+                var end = dtoPagePar.EndTime.Value;
+                var endExclusive = end.TimeOfDay == TimeSpan.Zero ? end.Date.AddDays(1) : end.AddTicks(1);
+                data = data.Where(t => t.CreateTime < endExclusive);
+            }
+            if (dtoPagePar is dtoAIKmssQuery query && !string.IsNullOrWhiteSpace(query.CreateUser))
+            {
+                var createUser = query.CreateUser;
+                data = data.Where(t => t.CreateUser != null && (t.CreateUser.Name ?? "").Contains(createUser));
+            }
             result.total = await data.CountAsync();
             var dbdata = await data.OrderByDescending(x => x.CreateTime).Skip(skip).Take(dtoPagePar.pageSize).Include(t => t.CreateUser).Include(t => t.UpdateUser).ToListAsync();
             result.data = dbdata.MapToList<TAIKmss, AIKmssDto>();

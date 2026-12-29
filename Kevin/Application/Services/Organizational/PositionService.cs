@@ -44,10 +44,10 @@ namespace kevin.Domain.Interfaces.IServices.Organizational
         }
 
 
-        public Task<PositionDto> GetPositionTree()
+        public Task<PositionDto> GetPositionTree(bool includeInactive = false)
         {
             var dataPage = new PositionDto();
-            var allList = positionRp.Query().Where(t => t.IsDelete == false && t.Status == OrganizationalStatus.Active && t.TenantId == CurrentUser.TenantId).ToList().MapToList<TPosition, PositionDto>();
+            var allList = positionRp.Query().Where(t => t.IsDelete == false && (includeInactive || t.Status == OrganizationalStatus.Active) && t.TenantId == CurrentUser.TenantId).ToList().MapToList<TPosition, PositionDto>();
             var data = allList.FirstOrDefault(t => t.ParentId == default);
             if (data != default)
             {

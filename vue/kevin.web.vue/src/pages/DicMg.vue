@@ -8,20 +8,6 @@
             <span>字典管理</span>
           </div>
           <div class="header-actions">
-            <a-select
-              v-model:value="selectedType"
-              :options="typeOptions"
-              placeholder="请选择字典类型"
-              style="width: 200px; margin-right: 16px"
-              allow-clear
-              @change="onTypeChange"
-            />
-            <a-input-search
-              class="search-input"
-              placeholder="搜索字典..."
-              style="width: 250px; margin-right: 16px"
-              @search="onSearch"
-            />
             <Button type="primary" class="add-button" @click="showAddDicModal">
               <template #icon>
                 <PlusOutlined />
@@ -31,6 +17,76 @@
           </div>
         </div>
       </template> 
+
+      <div class="filter-bar">
+        <a-input-search
+          v-model:value="searchKeyword"
+          class="filter-field filter-w-lg"
+          placeholder="搜索字典..."
+          allow-clear
+          @search="onSearch"
+        />
+        <a-select
+          v-model:value="selectedType"
+          :options="typeOptions"
+          placeholder="请选择字典类型"
+          class="filter-field filter-w-md"
+          allow-clear
+          @change="onTypeChange"
+        />
+        <a-input
+          v-model:value="filterKey"
+          placeholder="字典键"
+          class="filter-field filter-w-xs"
+          allow-clear
+          @press-enter="onFilterQuery"
+        />
+        <a-input
+          v-model:value="filterValue"
+          placeholder="字典值"
+          class="filter-field filter-w-xs"
+          allow-clear
+          @press-enter="onFilterQuery"
+        />
+        <a-input
+          v-model:value="filterRemarks"
+          placeholder="备注"
+          class="filter-field filter-w-xs"
+          allow-clear
+          @press-enter="onFilterQuery"
+        />
+        <a-select
+          v-model:value="filterIsSystem"
+          placeholder="是否系统创建"
+          class="filter-field filter-w-sm"
+          allow-clear
+          @change="onFilterQuery"
+        >
+          <a-select-option :value="true">是</a-select-option>
+          <a-select-option :value="false">否</a-select-option>
+        </a-select>
+        <a-range-picker
+          v-model:value="createTimeRange"
+          value-format="YYYY-MM-DD"
+          :placeholder="['创建开始', '创建结束']"
+          class="filter-field filter-range"
+          @change="onFilterQuery"
+        />
+        <div class="filter-actions">
+          <a-button type="primary" @click="onFilterQuery">
+            <template #icon>
+              <SearchOutlined />
+            </template>
+            查询
+          </a-button>
+          <a-button @click="resetFilter">
+            <template #icon>
+              <ReloadOutlined />
+            </template>
+            重置
+          </a-button>
+        </div>
+      </div>
       
       <div class="table-container">
         <a-table 
@@ -141,7 +197,9 @@ import {
   BookOutlined, 
   PlusOutlined, 
   DeleteOutlined,
-  EditOutlined  
+  EditOutlined,
+  SearchOutlined,
+  ReloadOutlined
 } from '@ant-design/icons-vue';
 import { message, Button } from 'ant-design-vue';
 import { Form } from 'ant-design-vue';
@@ -251,6 +309,11 @@ const { validate: validateDicForm, validateInfos } = useForm(dicForm, dicRules);
 
 // 搜索关键字
 const searchKeyword = ref('');
+const filterKey = ref('');
+const filterValue = ref('');
+const filterRemarks = ref('');
+const filterIsSystem = ref(undefined);
+const createTimeRange = ref([]);
 
 // 日期格式化函数
 const formatDate = (dateString) => {
@@ -285,7 +348,26 @@ const onTypeChange = (value) => {
 
 // 搜索处理
 const onSearch = (value) => {
-  searchKeyword.value = value;
+  searchKeyword.value = value ?? searchKeyword.value;
+  pagination.value.current = 1;
+  loadDicData();
+};
+
+// 筛选查询
+const onFilterQuery = () => {
+  pagination.value.current = 1;
+  loadDicData();
+};
+
+// 重置筛选
+const resetFilter = () => {
+  selectedType.value = undefined;
+  searchKeyword.value = '';
+  filterKey.value = '';
+  filterValue.value = '';
+  filterRemarks.value = '';
+  filterIsSystem.value = undefined;
+  createTimeRange.value = [];
   pagination.value.current = 1;
   loadDicData();
 };
@@ -297,7 +379,13 @@ const loadDicData = async () => {
       pageNum: pagination.value.current,
       pageSize: pagination.value.pageSize,
       searchKey: searchKeyword.value,
-      Parameter: selectedType.value
+      Parameter: selectedType.value || '',
+      key: filterKey.value || null,
+      value: filterValue.value || null,
+      remarks: filterRemarks.value || null,
+      isSystem: filterIsSystem.value !== undefined && filterIsSystem.value !== null ? filterIsSystem.value : null,
+      StartTime: createTimeRange.value?.[0] || null,
+      EndTime: createTimeRange.value?.[1] || null
     };
     
     const response = await GetPageData(params); 
@@ -437,6 +525,18 @@ onMounted(() => {
 </script>
 
 <style scoped>
+:deep(.card-header) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+:deep(.header-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 :deep(.my-table .ant-btn-link) {
   color: var(--accent) !important;
   padding: 0;

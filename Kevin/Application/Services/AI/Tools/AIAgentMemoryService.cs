@@ -136,6 +136,42 @@ namespace kevin.Application.Services.AI
                 {
                     data = data.Where(t => t.Importance <= query.ImportanceMax.Value);
                 }
+                if (!string.IsNullOrWhiteSpace(query.MemoryType))
+                {
+                    var memoryType = query.MemoryType;
+                    data = data.Where(t => t.MemoryType == memoryType);
+                }
+                if (query.MemoryTerm == "longTerm")
+                {
+                    data = data.Where(t => t.ExpireTime == null);
+                }
+                else if (query.MemoryTerm == "shortTerm")
+                {
+                    data = data.Where(t => t.ExpireTime != null);
+                }
+                if (query.VerifyStatus == "resolved")
+                {
+                    data = data.Where(t => t.IsResolved);
+                }
+                else if (query.VerifyStatus == "verified")
+                {
+                    data = data.Where(t => !t.IsResolved && t.LastVerifiedTime != null);
+                }
+                else if (query.VerifyStatus == "unverified")
+                {
+                    data = data.Where(t => !t.IsResolved && t.LastVerifiedTime == null);
+                }
+                if (query.StartTime != null)
+                {
+                    var start = query.StartTime.Value;
+                    data = data.Where(t => t.CreateTime >= start);
+                }
+                if (query.EndTime != null)
+                {
+                    var end = query.EndTime.Value;
+                    var endExclusive = end.TimeOfDay == TimeSpan.Zero ? end.Date.AddDays(1) : end.AddTicks(1);
+                    data = data.Where(t => t.CreateTime < endExclusive);
+                }
                 // “我的记忆”语义：isDataPer 只做租户/数据权限，记忆查询固定叠加当前用户过滤；
                 // 管理端纯 HTTP 请求用 CurrentUser（用户架构口径：AIShareInfoService 仅用于 AI 工具调用场景）；
                 // 管理端接口必有登录态，取不到用户时禁止静默放大为租户全量（CR-005）

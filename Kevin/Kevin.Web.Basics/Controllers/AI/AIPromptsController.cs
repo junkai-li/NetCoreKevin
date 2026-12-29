@@ -35,7 +35,7 @@ namespace Kevin.Web.Basics.AI
         [HttpPost("GetPageData")]
         [ActionDescription("获取提示词列表")]
         [HttpLog("提示词管理", "获取提示词列表")]
-        public async Task<dtoPageData<AIPromptsDto>> GetPageData([FromBody] dtoPagePar<string> par)
+        public async Task<dtoPageData<AIPromptsDto>> GetPageData([FromBody] dtoAIPromptsQuery par)
         {
             var result = await _service.GetPageData(par);
             return result;

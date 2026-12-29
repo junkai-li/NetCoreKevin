@@ -5,8 +5,8 @@ export const getPositionPageData = (params) => {
   return http.post('/api/Position/GetPageData', params);
 };
 
-export const getPositionTree = () => {
-  return http.get('/api/Position/GetPositionTree');
+export const getPositionTree = (includeInactive = false) => {
+  return http.get('/api/Position/GetPositionTree?includeInactive=' + includeInactive);
 };
 export const getPositionALLList = () => {
   return http.get('/api/Position/GetALLList');

@@ -8,12 +8,6 @@
             <span>权限管理</span>
           </div>
           <div class="header-actions">
-            <a-input-search
-              class="search-input"
-              placeholder="搜索权限..."
-              style="width: 250px; margin-right: 16px"
-              @search="onSearch"
-            />
             <Button type="primary" class="add-button" @click="showAddPermModal">
               <template #icon>
                 <PlusOutlined />
@@ -26,14 +20,80 @@
 
       <div class="toolbar">
         <div class="toolbar-left">
+          <a-input-search
+            v-model:value="searchKeyword"
+            class="filter-field filter-w-lg"
+            placeholder="搜索权限..."
+            allow-clear
+            @search="onSearch"
+          />
+          <a-select
+            v-model:value="filterPermissionType"
+            :options="permissionTypeOptions"
+            placeholder="权限类型"
+            allow-clear
+            class="filter-field filter-w-sm"
+            @change="onFilterChange"
+          />
+          <a-select
+            v-model:value="filterHttpMethod"
+            :options="httpMethodOptions"
+            placeholder="请求方法"
+            allow-clear
+            class="filter-field filter-w-xs"
+            @change="onFilterChange"
+          />
+          <a-select
+            v-model:value="filterIsManual"
+            :options="isManualOptions"
+            placeholder="是否手动添加"
+            allow-clear
+            class="filter-field filter-w-sm"
+            @change="onFilterChange"
+          />
+          <a-input
+            v-model:value="filterAreaName"
+            placeholder="区域名称"
+            allow-clear
+            class="filter-field filter-w-xs"
+            @press-enter="onFilterChange"
+          />
+          <a-input
+            v-model:value="filterModuleName"
+            placeholder="模块名称"
+            allow-clear
+            class="filter-field filter-w-xs"
+            @press-enter="onFilterChange"
+          />
+          <a-input
+            v-model:value="filterActionName"
+            placeholder="功能名称"
+            allow-clear
+            class="filter-field filter-w-xs"
+            @press-enter="onFilterChange"
+          />
+          <div class="filter-actions">
+            <a-button type="primary" @click="onFilterChange">
+              <template #icon>
+                <SearchOutlined />
+              </template>
+              查询
+            </a-button>
+            <a-button @click="resetFilter">
+              <template #icon>
+                <ReloadOutlined />
+              </template>
+              重置
+            </a-button>
+          </div>
+        </div>
+        <div class="toolbar-right">
           <a-button :loading="loadingReload" class="toolbar-button" @click="handleReload">
             <template #icon>
               <DownloadOutlined />
             </template>
             初始化权限
           </a-button>
-        </div>
-        <div class="toolbar-right">
           <a-dropdown>
             <a-button class="toolbar-button">
               <BarsOutlined />
@@ -172,6 +232,8 @@ import {
   EditOutlined,
   DownloadOutlined,
   BarsOutlined,
+  SearchOutlined,
+  ReloadOutlined,
 } from "@ant-design/icons-vue";
 import { message, Button } from "ant-design-vue";
 import { Form } from "ant-design-vue";
@@ -349,10 +411,49 @@ const { validate: validatePermForm, validateInfos } = useForm(permForm, permRule
 
 // 搜索关键字
 const searchKeyword = ref("");
+// 筛选条件
+const filterPermissionType = ref(undefined);
+const filterHttpMethod = ref(undefined);
+const filterIsManual = ref(undefined);
+const filterAreaName = ref("");
+const filterModuleName = ref("");
+const filterActionName = ref("");
+const permissionTypeOptions = [
+  { value: 0, label: "其他" },
+  { value: 1, label: "菜单权限" },
+  { value: 2, label: "功能权限" },
+  { value: 3, label: "数据权限" },
+  { value: 4, label: "接口权限" },
+];
+const httpMethodOptions = ["GET", "POST", "PUT", "DELETE", "PATCH"].map((v) => ({
+  value: v,
+  label: v,
+}));
+const isManualOptions = [
+  { value: true, label: "是" },
+  { value: false, label: "否" },
+];
 
 // 搜索处理
 const onSearch = (value) => {
   searchKeyword.value = value;
+  pagination.value.current = 1;
+  loadPermData();
+};
+// 筛选条件变化
+const onFilterChange = () => {
+  pagination.value.current = 1;
+  loadPermData();
+};
+// 重置筛选
+const resetFilter = () => {
+  searchKeyword.value = "";
+  filterPermissionType.value = undefined;
+  filterHttpMethod.value = undefined;
+  filterIsManual.value = undefined;
+  filterAreaName.value = "";
+  filterModuleName.value = "";
+  filterActionName.value = "";
   pagination.value.current = 1;
   loadPermData();
 };
@@ -364,6 +465,12 @@ const loadPermData = async () => {
       pageNum: pagination.value.current,
       pageSize: pagination.value.pageSize,
       searchKey: searchKeyword.value,
+      permissionType: filterPermissionType.value === undefined ? null : filterPermissionType.value,
+      httpMethod: filterHttpMethod.value || "",
+      isManual: filterIsManual.value === undefined ? null : filterIsManual.value,
+      areaName: filterAreaName.value || "",
+      moduleName: filterModuleName.value || "",
+      actionName: filterActionName.value || "",
     };
     loading.value = true;
     const response = await GetPageData(params);

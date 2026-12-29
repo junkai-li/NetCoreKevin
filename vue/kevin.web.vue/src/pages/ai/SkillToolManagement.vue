@@ -8,23 +8,6 @@
             <span>AI技能工具管理</span>
           </div>
           <div class="header-actions">
-            <a-select
-              v-model:value="filterType"
-              placeholder="筛选类型"
-              allow-clear
-              style="width: 120px; margin-right: 16px"
-              @change="onFilterChange"
-            >
-              <a-select-option :value="1">Tool</a-select-option>
-              <a-select-option :value="2">Skill</a-select-option>
-              <a-select-option :value="3">Mcp</a-select-option>
-            </a-select>
-            <a-input-search
-              class="search-input"
-              placeholder="搜索技能工具..."
-              style="width: 250px; margin-right: 16px"
-              @search="onSearch"
-            />
             <a-button type="primary" class="add-button" @click="showAddModal">
               <template #icon>
                 <PlusOutlined />
@@ -36,6 +19,60 @@
       </template>
 
       <div class="cards-container">
+        <div class="filter-bar">
+          <a-input-search
+            v-model:value="searchKeyword"
+            class="filter-field filter-w-lg"
+            placeholder="搜索技能工具..."
+            allow-clear
+            @search="onSearch"
+          />
+          <a-select
+            v-model:value="filterType"
+            placeholder="筛选类型"
+            class="filter-field filter-w-sm"
+            @change="onFilterChange"
+          >
+            <a-select-option :value="0">全部</a-select-option>
+            <a-select-option :value="1">Tool</a-select-option>
+            <a-select-option :value="2">Skill</a-select-option>
+            <a-select-option :value="3">Mcp</a-select-option>
+          </a-select>
+          <a-select
+            v-model:value="filterActiveStatus"
+            placeholder="启用状态"
+            allow-clear
+            class="filter-field filter-w-sm"
+            @change="onFilterChange"
+          >
+            <a-select-option :value="1">启用</a-select-option>
+            <a-select-option :value="0">禁用</a-select-option>
+          </a-select>
+          <a-select
+            v-model:value="filterIsSystem"
+            placeholder="系统内置"
+            allow-clear
+            class="filter-field filter-w-sm"
+            @change="onFilterChange"
+          >
+            <a-select-option :value="true">系统内置</a-select-option>
+            <a-select-option :value="false">用户创建</a-select-option>
+          </a-select>
+          <div class="filter-actions">
+            <a-button type="primary" @click="onFilterChange">
+              <template #icon>
+<SearchOutlined />
+              </template>
+              查询
+            </a-button>
+            <a-button @click="resetSearch">
+              <template #icon>
+<ReloadOutlined />
+              </template>
+              重置
+            </a-button>
+          </div>
+        </div>
         <div class="octop-card-grid">
           <div class="octop-card" v-for="item in dataList" :key="item.id">
             <div class="octop-card-accent"></div>
@@ -326,6 +363,7 @@
 
 <script setup>
 import "../../css/CardTable.css";
+import "../../css/management.css";
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick, h } from "vue";
 import {
   ToolOutlined,
@@ -336,6 +374,8 @@ import {
   EyeOutlined,
   LoadingOutlined,
   ApiOutlined,
+  SearchOutlined,
+  ReloadOutlined,
 } from "@ant-design/icons-vue";
 import { message, Modal } from "ant-design-vue";
 import { Form } from "ant-design-vue";
@@ -631,7 +671,9 @@ watch(() => form.name, () => {
 });
 
 const searchKeyword = ref("");
-const filterType = ref(2);
+const filterType = ref(0);
+const filterActiveStatus = ref(null);
+const filterIsSystem = ref(null);
 
 const getSkillToolTypeName = (type) => {
   const types = { 1: "Tool", 2: "Skill", 3: "Mcp" };
@@ -649,13 +691,24 @@ const onFilterChange = () => {
   loadData();
 };
 
+const resetSearch = () => {
+  searchKeyword.value = "";
+  filterType.value = 0;
+  filterActiveStatus.value = null;
+  filterIsSystem.value = null;
+  pagination.current = 1;
+  loadData();
+};
+
 const loadData = async () => {
   try {
     const params = {
       pageNum: pagination.current,
       pageSize: pagination.pageSize,
       searchKey: searchKeyword.value,
-      parameter: filterType.value,
+      parameter: filterType.value || 0,
+      activeStatus: filterActiveStatus.value ?? null,
+      isSystem: filterIsSystem.value ?? null,
     };
 
     const response = await getAISkillToolManagementPageData(params);
@@ -953,6 +1006,9 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+:deep(.header-actions) {
+  flex-wrap: wrap;
+}
 .mcp-tool-list {
   max-height: 260px;
   overflow-y: auto;

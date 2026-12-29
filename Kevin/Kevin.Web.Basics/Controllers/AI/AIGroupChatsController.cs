@@ -35,7 +35,7 @@ namespace Kevin.Web.Basics.AI
         [HttpPost("GetPageData")]
         [ActionDescription("获取智能体群聊")]
         [HttpLog("智能体群聊管理", "获取智能体群聊")]
-        public async Task<dtoPageData<AIGroupChatsDto>> GetPageData([FromBody] dtoPagePar<string> par)
+        public async Task<dtoPageData<AIGroupChatsDto>> GetPageData([FromBody] dtoAIGroupChatsQuery par)
         {
             var result = await _service.GetPageData(par);
             return result;

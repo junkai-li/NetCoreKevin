@@ -44,6 +44,40 @@
             {
                 data = data.Where(t => t.Type == dtoPage.Parameter);
             }
+            if (dtoPage is dtoDictionaryQuery query)
+            {
+                if (!string.IsNullOrWhiteSpace(query.Key))
+                {
+                    var key = query.Key;
+                    data = data.Where(t => (t.Key ?? "").Contains(key));
+                }
+                if (!string.IsNullOrWhiteSpace(query.Value))
+                {
+                    var value = query.Value;
+                    data = data.Where(t => (t.Value ?? "").Contains(value));
+                }
+                if (!string.IsNullOrWhiteSpace(query.Remarks))
+                {
+                    var remarks = query.Remarks;
+                    data = data.Where(t => (t.Remarks ?? "").Contains(remarks));
+                }
+                if (query.IsSystem != null)
+                {
+                    var isSystem = query.IsSystem.Value;
+                    data = data.Where(t => t.IsSystem == isSystem);
+                }
+            }
+            if (dtoPage.StartTime != null)
+            {
+                var start = dtoPage.StartTime.Value;
+                data = data.Where(t => t.CreateTime >= start);
+            }
+            if (dtoPage.EndTime != null)
+            {
+                var end = dtoPage.EndTime.Value;
+                var endExclusive = end.TimeOfDay == TimeSpan.Zero ? end.Date.AddDays(1) : end.AddTicks(1);
+                data = data.Where(t => t.CreateTime < endExclusive);
+            }
             result.total = await data.CountAsync();
             var list = (await data.Skip(skip).Take(dtoPage.pageSize).OrderByDescending(x => x.Sort).Include(t => t.CreateUser).Include(t => t.UpdateUser).ToListAsync());
             result.data = list.MapToList<TDictionary, DictionaryDto>();

@@ -16,6 +16,11 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
 }
 
+.management-container .management-card > .ant-card-body,
+.user-management-container .user-management-card > .ant-card-body {
+  padding-top: 16px;
+}
+
 .management-card .ant-card-head{
   border-bottom: 1px solid #f0f0f0;
   color: rgba(0, 0, 0, 0.88);
@@ -56,55 +61,132 @@
   gap: 16px;
 }
 
-.toolbar {
+.management-container .toolbar,
+.user-management-container .toolbar,
+.filter-bar {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 12px;
   margin-bottom: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid #f0f0f0;
+  padding: 12px 14px;
+  background: var(--fn-bg-toolbar, #fafbfc);
+  border: 1px solid var(--fn-border-secondary, #f3f4f6);
+  border-radius: var(--fn-radius-md, 8px);
 }
 
-.toolbar-left,
-.toolbar-right {
+.management-container .toolbar,
+.user-management-container .toolbar {
+  justify-content: space-between;
+}
+
+.management-container .toolbar-left,
+.management-container .toolbar-right,
+.user-management-container .toolbar-left,
+.user-management-container .toolbar-right {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
-.toolbar .ant-input-group-wrapper {
-  border-radius: 8px;
+.management-container .toolbar-left,
+.user-management-container .toolbar-left {
+  flex: 1;
+  min-width: 0;
+}
+
+.management-container .toolbar-right,
+.user-management-container .toolbar-right {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.filter-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.filter-bar > .filter-actions,
+.toolbar-left > .filter-actions {
+  margin-left: auto;
+}
+
+.filter-field {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.filter-w-xs {
+  width: 120px;
+  max-width: 100%;
+}
+
+.filter-w-sm {
+  width: 140px;
+  max-width: 100%;
+}
+
+.filter-w-md {
+  width: 160px;
+  max-width: 100%;
+}
+
+.filter-w-lg {
+  width: 200px;
+  max-width: 100%;
+}
+
+.filter-range {
+  width: 250px;
+  max-width: 100%;
+}
+
+.filter-range-time {
+  width: 330px;
+  max-width: 100%;
+}
+
+.filter-bar .ant-input,
+.filter-bar .ant-input-affix-wrapper,
+.filter-bar .ant-input-number,
+.filter-bar .ant-picker,
+.filter-bar .ant-select-selector,
+.toolbar .ant-input,
+.toolbar .ant-input-affix-wrapper,
+.toolbar .ant-input-number,
+.toolbar .ant-picker,
+.toolbar .ant-select-selector {
+  border-radius: 6px;
+}
+
+.filter-bar .ant-input-search .ant-input,
+.filter-bar .ant-input-search .ant-input-affix-wrapper,
+.toolbar .ant-input-search .ant-input,
+.toolbar .ant-input-search .ant-input-affix-wrapper {
+  border-radius: 6px 0 0 6px;
+}
+
+.filter-bar .ant-input-search .ant-input-group-addon,
+.toolbar .ant-input-search .ant-input-group-addon {
+  border-radius: 0 6px 6px 0;
   overflow: hidden;
 }
 
-.toolbar .ant-input-wrapper {
-  border-radius: 8px;
-  overflow: hidden;
-  border: 1px solid #d9d9d9;
-}
-
-.toolbar .ant-input {
-  border-radius: 8px 0 0 8px;
-  height: 36px;
-  padding: 0 12px;
-  border-right: none;
-}
-
-.toolbar .ant-input-group-addon {
-  border-radius: 0 8px 8px 0;
-  padding: 0;
-}
-
+.filter-bar .ant-input-search-button,
 .toolbar .ant-input-search-button {
-  height: 36px;
-  width: 40px;
-  border-radius: 0 8px 8px 0;
   background: var(--accent);
   border-color: var(--accent);
+  color: #fff;
 }
 
+.filter-bar .ant-input-search-button:hover,
 .toolbar .ant-input-search-button:hover {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
+  color: #fff;
 }
 
 .toolbar-button {
@@ -163,14 +245,38 @@
     justify-content: space-between;
   }
 
-  .toolbar {
+  .management-container .toolbar,
+  .user-management-container .toolbar {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
     gap: 12px;
   }
 
-  .toolbar-left,
-  .toolbar-right {
+  .management-container .toolbar-left,
+  .management-container .toolbar-right,
+  .user-management-container .toolbar-left,
+  .user-management-container .toolbar-right {
     width: 100%;
+    margin-left: 0;
+  }
+
+  .filter-bar {
+    padding: 10px;
+  }
+
+  .filter-bar > .filter-actions,
+  .toolbar-left > .filter-actions {
+    margin-left: 0;
+  }
+
+  .filter-bar .filter-w-xs,
+  .filter-bar .filter-w-sm,
+  .filter-bar .filter-w-md,
+  .filter-bar .filter-w-lg,
+  .filter-bar .filter-range,
+  .filter-bar .filter-range-time {
+    width: auto;
+    flex: 1 1 140px;
+    min-width: 0;
   }
 }

@@ -34,7 +34,7 @@ namespace Kevin.Web.Basics.Controllers
         [ActionDescription("获取公司公告数据")]
         [HttpLog("消息管理", "获取公司公告数据")]
         [SkipAuthority]
-        public async Task<dtoPageData<MessageDto>> GetAnnouncementPageData([FromBody] dtoPagePar<MsgGetPageDataParDto> dtoPage)
+        public async Task<dtoPageData<MessageDto>> GetAnnouncementPageData([FromBody] dtoMessageQuery dtoPage)
         {
             dtoPage.Parameter = dtoPage.Parameter == default ? new MsgGetPageDataParDto() : dtoPage.Parameter;
             dtoPage.Parameter.SysMsgType = MessageType.Announcement;

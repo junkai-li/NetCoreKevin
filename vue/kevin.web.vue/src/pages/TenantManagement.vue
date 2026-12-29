@@ -8,12 +8,6 @@
             <span>租户管理</span>
           </div>
           <div class="header-actions">
-            <a-input-search
-              class="search-input"
-              placeholder="搜索租户..."
-              style="width: 250px; margin-right: 16px"
-              @search="onSearch"
-            />
             <Button type="primary" class="add-button" @click="showAddTenantModal">
               <template #icon>
                 <PlusOutlined />
@@ -23,6 +17,55 @@
           </div>
         </div>
       </template> 
+
+      <div class="filter-bar">
+        <a-input-search
+          v-model:value="searchKeyword"
+          class="filter-field filter-w-lg"
+          placeholder="搜索租户..."
+          allow-clear
+          @search="onSearch"
+        />
+        <a-input-number
+          v-model:value="filterCode"
+          placeholder="租户编码"
+          :min="1"
+          :controls="false"
+          class="filter-field filter-w-xs"
+          @press-enter="onFilterQuery"
+        />
+        <a-select
+          v-model:value="filterStatus"
+          placeholder="状态"
+          class="filter-field filter-w-xs"
+          allow-clear
+          @change="onFilterQuery"
+        >
+          <a-select-option :value="1">有效</a-select-option>
+          <a-select-option :value="0">无效</a-select-option>
+        </a-select>
+        <a-range-picker
+          v-model:value="createTimeRange"
+          value-format="YYYY-MM-DD"
+          :placeholder="['创建开始', '创建结束']"
+          class="filter-field filter-range"
+          @change="onFilterQuery"
+        />
+        <div class="filter-actions">
+          <a-button type="primary" @click="onFilterQuery">
+            <template #icon>
+              <SearchOutlined />
+            </template>
+            查询
+          </a-button>
+          <a-button @click="resetFilter">
+            <template #icon>
+              <ReloadOutlined />
+            </template>
+            重置
+          </a-button>
+        </div>
+      </div>
       
       <div class="table-container">
         <a-table 
@@ -144,7 +187,9 @@ import {
   DeleteOutlined,
   EditOutlined,
   CheckCircleOutlined,
-  StopOutlined
+  StopOutlined,
+  SearchOutlined,
+  ReloadOutlined
 } from '@ant-design/icons-vue';
 import { message, Button } from 'ant-design-vue';
 import { Form } from 'ant-design-vue';
@@ -235,6 +280,9 @@ const { validate: validateTenantForm, validateInfos } = useForm(tenantForm, tena
 
 // 搜索关键字
 const searchKeyword = ref('');
+const filterCode = ref(null);
+const filterStatus = ref(undefined);
+const createTimeRange = ref([]);
 
 // 格式化日期
 const formatDate = (dateString) => {
@@ -245,7 +293,23 @@ const formatDate = (dateString) => {
 
 // 搜索处理
 const onSearch = (value) => {
-  searchKeyword.value = value;
+  searchKeyword.value = value ?? searchKeyword.value;
+  pagination.value.current = 1;
+  loadTenantData();
+};
+
+// 筛选查询
+const onFilterQuery = () => {
+  pagination.value.current = 1;
+  loadTenantData();
+};
+
+// 重置筛选
+const resetFilter = () => {
+  searchKeyword.value = '';
+  filterCode.value = null;
+  filterStatus.value = undefined;
+  createTimeRange.value = [];
   pagination.value.current = 1;
   loadTenantData();
 };
@@ -256,7 +320,12 @@ const loadTenantData = async () => {
     const params = {
       pageNum: pagination.value.current,
       pageSize: pagination.value.pageSize,
-      searchKey: searchKeyword.value
+      searchKey: searchKeyword.value,
+      Parameter: '',
+      code: filterCode.value ?? null,
+      status: filterStatus.value !== undefined && filterStatus.value !== null ? filterStatus.value : null,
+      StartTime: createTimeRange.value?.[0] || null,
+      EndTime: createTimeRange.value?.[1] || null
     };
     
     const response = await getTenantPage(params);
@@ -387,6 +456,18 @@ onMounted(() => {
 </script>
 
 <style scoped>
+:deep(.card-header) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+:deep(.header-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 :deep(.my-table .ant-btn-link) {
   color: var(--accent) !important;
   padding: 0;
