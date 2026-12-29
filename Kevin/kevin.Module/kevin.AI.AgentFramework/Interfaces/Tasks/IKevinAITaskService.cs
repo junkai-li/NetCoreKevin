@@ -13,12 +13,13 @@ namespace kevin.AI.AgentFramework.Interfaces.Tasks
     {
 
         /// <summary>
-        /// 创建或更新一个周期性自动任务 
-        /// <param name="cronExpression">cron表达式：用于定义任务的执行周期，不可为空</param>
+        /// 创建或更新一个周期性自动任务：cron 可指定星期（如 0 9 * * 1-5 表示每周一至周五9点），可选生效开始/结束日期（留空表示长期有效），支持「每周一到周五长期执行」或「某段日期内按星期执行」
         /// </summary>
         Task<string> AddOrUpdateCronTask([Description("可传入具体的任务名称，不可为空 比如：每六分钟AI热门资讯总结")][Required] string name,
       [Description("可传入具体的任务内容（禁止传入自动任务相关词汇，只能传入任务步骤！！！）。 比如：第一步：搜索并总结AI领域的热门资讯，包括技术突破、产品发布、行业动态等，第二步：生成总结报告为MkD格式")] string content,
-            [Description("cron表达式：用于定义任务的执行周期，不可为空 比如用户需要每六分钟执行一次则传入：0 0/6 0/1 * * ?  ")][Required] string cronExpression
+            [Description("cron表达式：用于定义任务的执行周期，不可为空 比如：每六分钟执行一次传 0 0/6 0/1 * * ?；每周一至周五9点传 0 9 * * 1-5  ")] string cronExpression,
+            [Description("可选：生效开始日期，格式 yyyy-MM-dd，如 2026-01-01；和 endDate 同时留空表示立即生效且长期有效")] string startDate = "",
+            [Description("可选：生效结束日期，格式 yyyy-MM-dd，如 2026-03-31；填写后结束日期当天结束后自动停止执行；留空表示长期有效")] string endDate = ""
          );
 
         /// <summary>

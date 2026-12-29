@@ -61,12 +61,12 @@ namespace kevin.AI.AgentFramework.Dto
         public string cron { get; set; } = "";
 
         /// <summary>
-        /// 日期区间任务开始时间（yyyy-MM-dd HH:mm:ss）
+        /// 日期区间任务开始时间（yyyy-MM-dd HH:mm:ss）；周期性任务生效开始时间（yyyy-MM-dd 00:00:00，空=长期生效）
         /// </summary>
         public string startTime { get; set; } = "";
 
         /// <summary>
-        /// 日期区间任务结束时间（yyyy-MM-dd HH:mm:ss）
+        /// 日期区间任务结束时间（yyyy-MM-dd HH:mm:ss）；周期性任务生效结束时间（yyyy-MM-dd 23:59:59，空=长期生效）
         /// </summary>
         public string endTime { get; set; } = "";
 
@@ -81,7 +81,7 @@ namespace kevin.AI.AgentFramework.Dto
         public bool isPaused { get; set; }
 
         /// <summary>
-        /// 是否已执行结束（一次性：执行时间已过且未暂停；日期区间：结束时间已过且未暂停）
+        /// 是否已执行结束（一次性：执行时间已过且未暂停；日期区间/周期性：生效结束时间已过且未暂停）
         /// </summary>
         public bool isExecuted { get; set; }
 
@@ -153,12 +153,12 @@ namespace kevin.AI.AgentFramework.Dto
         public string executeTime { get; set; } = "";
 
         /// <summary>
-        /// 日期区间任务首次执行时间（开始日期 + 每日执行时间，yyyy-MM-dd HH:mm）
+        /// 日期区间任务首次执行时间（开始日期 + 每日执行时间，yyyy-MM-dd HH:mm）；周期性任务生效开始日期（yyyy-MM-dd，空=长期生效）
         /// </summary>
         public string startTime { get; set; } = "";
 
         /// <summary>
-        /// 日期区间任务末次执行时间（结束日期 + 每日执行时间，yyyy-MM-dd HH:mm）
+        /// 日期区间任务末次执行时间（结束日期 + 每日执行时间，yyyy-MM-dd HH:mm）；周期性任务生效结束日期（yyyy-MM-dd，空=长期生效）
         /// </summary>
         public string endTime { get; set; } = "";
 

@@ -125,6 +125,11 @@ namespace kevin.Application.Services.AI.Tools
         /// </summary>
         private void RegisterCronJobFromConfig(TAITaskConfig config)
         {
+            if (config.EndTime != null && config.EndTime <= DateTime.Now)
+            {
+                _recurringJobManager.RemoveIfExists(config.UserId + config.Name);
+                return;
+            }
             var taskdata = string.IsNullOrWhiteSpace(config.TaskData) ? new AIShareInfoDto() : config.TaskData.ToObject<AIShareInfoDto>() ?? new AIShareInfoDto();
             _recurringJobManager.AddOrUpdate<IKevinAITaskService>(
                 recurringJobId: config.UserId + config.Name,
@@ -263,7 +268,7 @@ namespace kevin.Application.Services.AI.Tools
                 {
                     if (config.TaskType == "cron")
                     {
-                        if (config.IsPaused)
+                        if (config.IsPaused || (config.EndTime != null && config.EndTime <= DateTime.Now))
                         {
                             _recurringJobManager.RemoveIfExists(config.UserId + config.Name);
                             removed++;
@@ -416,7 +421,9 @@ namespace kevin.Application.Services.AI.Tools
         public async Task<string> AddOrUpdateCronTask(
             [Description("可传入具体的任务名称，不可为空 比如：每六分钟AI热门资讯总结")] string name,
             [Description("可传入具体的任务内容（禁止传入自动任务相关词汇，只能传入任务步骤！！！）。 比如：第一步：搜索并总结AI领域的热门资讯，包括技术突破、产品发布、行业动态等，第二步：生成总结报告为MkD格式")] string content,
-            [Description("cron表达式：用于定义任务的执行周期，不可为空 比如用户需要每六分钟执行一次则传入：0 0/6 0/1 * * ?  ")] string cronExpression)
+            [Description("cron表达式：用于定义任务的执行周期，不可为空 比如用户需要每六分钟执行一次则传入：0 0/6 0/1 * * ?  ")] string cronExpression,
+            [Description("可选：生效开始日期，格式 yyyy-MM-dd，如 2026-01-01；和 endDate 同时留空表示立即生效且长期有效")] string startDate = "",
+            [Description("可选：生效结束日期，格式 yyyy-MM-dd，如 2026-03-31；填写后结束日期当天结束后自动停止执行；留空表示长期有效")] string endDate = "")
         {
             try
             {
@@ -438,6 +445,11 @@ namespace kevin.Application.Services.AI.Tools
                 {
                     return "添加或更新定时任务失败：" + name + content + cronExpression + "，异常信息：cronExpression格式错误";
                 }
+                var validityError = ParseCronValidity(startDate, endDate, out var validStart, out var validEnd);
+                if (validityError != null)
+                {
+                    return "添加或更新定时任务失败：" + name + "，异常信息：" + validityError;
+                }
                
                 _recurringJobManager.AddOrUpdate<IKevinAITaskService>(
                          recurringJobId: userId + name,      // 唯一的 ID，用于后续修改或删除
@@ -447,9 +459,12 @@ namespace kevin.Application.Services.AI.Tools
                              TimeZone = TimeZoneInfo.Local,        // 指定时区（默认UTC）
                          }
                      );
-                await UpsertTaskConfigAsync(userId, name, "cron", cronExpression, null, content, _aIShareInfoService.GetData());
+                await UpsertTaskConfigAsync(userId, name, "cron", cronExpression, null, content, _aIShareInfoService.GetData(), validStart, validEnd);
                 InvalidateRecurringIndexCache();
-                return "添加或更新定时任务成功：" + name + content + cronExpression;
+                var validMsg = validStart == null && validEnd == null
+                    ? "，长期有效"
+                    : "，生效期：" + validStart!.Value.ToString("yyyy-MM-dd") + " 至 " + validEnd!.Value.ToString("yyyy-MM-dd");
+                return "添加或更新定时任务成功：" + name + content + cronExpression + validMsg;
             }
             catch (Exception ex)
             {
@@ -641,19 +656,26 @@ namespace kevin.Application.Services.AI.Tools
 
                 var connection = storage.GetConnection();
                 var recurringJobs = connection.GetRecurringJobs(); // 返回 IList<RecurringJobDto>
-
-                var result = recurringJobs.Where(t => t.Id.StartsWith(userId.ToString())).Select(r =>
-                {
-                    var next = r.NextExecution?.ToLocalTime().ToString("u") ?? "null";
-                    var last = r.LastExecution?.ToLocalTime().ToString("u") ?? "null";
-                    return $"name:{r.Id.Replace(userId.ToString(), "")} | Type:周期性任务 | Cron:{r.Cron} | Next:{next} | Last:{last} | TimeZone:{r.TimeZoneId}";
-                }).ToList();
-                // 查询一次性/按日期区间任务（Scheduled 状态的延迟作业，执行完后会自动结束不再列表中）
-                var nonCronConfigs = await _aITaskConfigRp.Query(isDataPer: false, isTenant: false)
-                    .Where(t => t.IsDelete == false && t.UserId == userId && t.TaskType != "cron")
+                // 一次性/按日期/周期任务配置统一加载：周期任务补充生效期展示，一次性/按日期任务按配置归并展示
+                var taskConfigs = await _aITaskConfigRp.Query(isDataPer: false, isTenant: false)
+                    .Where(t => t.IsDelete == false && t.UserId == userId)
                     .Select(t => new { t.Name, t.TaskType, t.StartTime, t.EndTime })
                     .ToListAsync();
-                var nonCronMap = nonCronConfigs.GroupBy(t => t.Name).ToDictionary(g => g.Key, g => g.First());
+                var configMap = taskConfigs.GroupBy(t => t.Name).ToDictionary(g => g.Key, g => g.First());
+                var result = recurringJobs.Where(t => t.Id.StartsWith(userId.ToString())).Select(r =>
+                {
+                    var taskName = r.Id.Replace(userId.ToString(), "");
+                    var next = r.NextExecution?.ToLocalTime().ToString("u") ?? "null";
+                    var last = r.LastExecution?.ToLocalTime().ToString("u") ?? "null";
+                    configMap.TryGetValue(taskName, out var cfg);
+                    var validText = cfg == null
+                        ? ""
+                        : (cfg.StartTime == null && cfg.EndTime == null
+                            ? " | Valid:长期有效"
+                            : " | Valid:" + (cfg.StartTime?.ToString("yyyy-MM-dd") ?? "立即生效") + " 至 " + (cfg.EndTime?.ToString("yyyy-MM-dd") ?? "长期"));
+                    return $"name:{taskName} | Type:周期性任务 | Cron:{r.Cron}{validText} | Next:{next} | Last:{last} | TimeZone:{r.TimeZoneId}";
+                }).ToList();
+                // 查询一次性/按日期区间任务（Scheduled 状态的延迟作业，执行完后会自动结束不再列表中）
                 var scheduledGroups = GetMyOnceJobs(userId.ToString())
                     .GroupBy(t =>
                     {
@@ -663,7 +685,7 @@ namespace kevin.Application.Services.AI.Tools
                 foreach (var group in scheduledGroups)
                 {
                     var taskName = group.Key;
-                    nonCronMap.TryGetValue(taskName, out var cfg);
+                    configMap.TryGetValue(taskName, out var cfg);
                     if (cfg != null && cfg.TaskType == "range" && cfg.StartTime != null && cfg.EndTime != null)
                     {
                         // 按日期任务：多次作业合并为一条展示，便于 AI 了解完整区间并修改
@@ -788,7 +810,23 @@ namespace kevin.Application.Services.AI.Tools
                     userId = _aIShareInfoService.GetData().UserId;
                 }
                 var config = await GetTaskConfigAsync(userId, name);
-                // 0. 日期区间任务：立即执行一次（Enqueue 临时作业，不影响已排期的每日执行时间点）
+                // 0. 周期性任务：校验暂停状态与生效期（生效期外不允许手动执行）
+                if (config != null && config.TaskType == "cron")
+                {
+                    if (config.IsPaused)
+                    {
+                        throw new UserFriendlyException("执行任务失败：" + name + "，任务处于暂停状态，请先恢复后再执行");
+                    }
+                    if (config.EndTime != null && config.EndTime <= DateTime.Now)
+                    {
+                        throw new UserFriendlyException("执行任务失败：" + name + "，该任务生效期已结束（结束时间已过），如需继续执行请编辑任务调整生效结束日期");
+                    }
+                    if (config.StartTime != null && config.StartTime > DateTime.Now)
+                    {
+                        throw new UserFriendlyException("执行任务失败：" + name + "，该任务尚未到生效开始时间（" + config.StartTime.Value.ToString("yyyy-MM-dd HH:mm") + "）");
+                    }
+                }
+                // 1. 日期区间任务：立即执行一次（Enqueue 临时作业，不影响已排期的每日执行时间点）
                 if (config != null && config.TaskType == "range")
                 {
                     if (config.IsPaused)
@@ -922,7 +960,10 @@ namespace kevin.Application.Services.AI.Tools
                     LogHelper.logger.Warn("任务列表解析 AI 上下文快照失败（智能体列展示为空）：" + config.Name + "，" + ex.Message);
                 }
                 var isRange = config.TaskType == "range";
+                var isCron = config.TaskType == "cron";
                 var isRangeEnded = isRange && config.EndTime != null && config.EndTime <= now;
+                var isCronEnded = isCron && config.EndTime != null && config.EndTime <= now;
+                var hasEffectivePeriod = isRange || isCron;
                 var item = new dtoAITaskItem
                 {
                     id = config.Id,
@@ -930,11 +971,11 @@ namespace kevin.Application.Services.AI.Tools
                     appId = appId,
                     taskType = config.TaskType,
                     cron = config.TaskType == "cron" ? config.CronExpression : (isRange ? "按日期任务" : "一次性任务"),
-                    startTime = isRange ? FormatDisplayTime(config.StartTime, isUtcSource: false) : "",
-                    endTime = isRange ? FormatDisplayTime(config.EndTime, isUtcSource: false) : "",
+                    startTime = hasEffectivePeriod ? FormatDisplayTime(config.StartTime, isUtcSource: false) : "",
+                    endTime = hasEffectivePeriod ? FormatDisplayTime(config.EndTime, isUtcSource: false) : "",
                     content = config.TaskContent,
                     isPaused = config.IsPaused,
-                    isExecuted = (config.TaskType == "once" && !config.IsPaused && config.ExecuteTime != null && config.ExecuteTime <= now) || (isRangeEnded && !config.IsPaused),
+                    isExecuted = (config.TaskType == "once" && !config.IsPaused && config.ExecuteTime != null && config.ExecuteTime <= now) || ((isRangeEnded || isCronEnded) && !config.IsPaused),
                     last = FormatDisplayTime(config.LastRunTime, isUtcSource: false),
                     timeZone = TimeZoneInfo.Local.Id
                 };
@@ -953,13 +994,33 @@ namespace kevin.Application.Services.AI.Tools
                         }
                     }
                 }
-                else if (!config.IsPaused && recurringIndex != null && recurringIndex.TryGetValue(userId + config.Name, out var job))
+                else if (isCron)
                 {
-                    // Hangfire dto 的 NextExecution/LastExecution 是真正的 UTC（Kind=Utc），需要 ToLocalTime 换算
-                    item.next = FormatDisplayTime(job.NextExecution, isUtcSource: true);
-                    if (job.LastExecution != null)
+                    if (!config.IsPaused && !isCronEnded && recurringIndex != null && recurringIndex.TryGetValue(userId + config.Name, out var job))
                     {
-                        item.last = FormatDisplayTime(job.LastExecution, isUtcSource: true);
+                        var nextLocal = job.NextExecution?.ToLocalTime();
+                        if (nextLocal == null)
+                        {
+                            item.next = "";
+                        }
+                        else if (config.StartTime != null && nextLocal.Value < config.StartTime.Value)
+                        {
+                            // 生效开始时间之前 Hangfire 计算的下次执行点无效，提示生效后执行
+                            item.next = "生效后执行";
+                        }
+                        else if (config.EndTime != null && nextLocal.Value > config.EndTime.Value)
+                        {
+                            // 下次执行点已超出生效结束时间：生效期内不会再执行
+                            item.next = "";
+                        }
+                        else
+                        {
+                            item.next = FormatDisplayTime(nextLocal, isUtcSource: false);
+                        }
+                        if (job.LastExecution != null)
+                        {
+                            item.last = FormatDisplayTime(job.LastExecution, isUtcSource: true);
+                        }
                     }
                 }
                 result.list.Add(item);
@@ -1055,6 +1116,10 @@ namespace kevin.Application.Services.AI.Tools
             {
                 throw new UserFriendlyException("任务不是暂停状态，无需恢复：" + name);
             }
+            if (config.TaskType == "cron" && config.EndTime != null && config.EndTime <= DateTime.Now)
+            {
+                throw new UserFriendlyException("恢复任务失败：" + name + "，任务生效期已结束（结束时间已过），如需继续执行请编辑任务调整生效结束日期");
+            }
             config.IsPaused = false;
             await _aITaskConfigRp.SaveChangesAsync();
             if (config.TaskType == "cron")
@@ -1128,6 +1193,61 @@ namespace kevin.Application.Services.AI.Tools
             }
             normalizedStart = DateTime.SpecifyKind(start.Value, DateTimeKind.Local);
             normalizedEnd = DateTime.SpecifyKind(normalizedEndValue, DateTimeKind.Local);
+            return null;
+        }
+
+        /// <summary>
+        /// 解析周期性任务的生效日期范围入参（yyyy-MM-dd，可为空表示长期有效），返回错误信息（无错误返回 null）
+        /// </summary>
+        private static string? ParseCronValidity(string? startDate, string? endDate, out DateTime? validStart, out DateTime? validEnd)
+        {
+            validStart = null;
+            validEnd = null;
+            var hasStart = !string.IsNullOrWhiteSpace(startDate);
+            var hasEnd = !string.IsNullOrWhiteSpace(endDate);
+            if (!hasStart && !hasEnd)
+            {
+                return null;
+            }
+            if (!hasStart || !hasEnd)
+            {
+                return "生效日期范围必须同时填写开始日期和结束日期（都留空表示长期有效）";
+            }
+            var start = TryParseExecuteTime(startDate!);
+            var end = TryParseExecuteTime(endDate!);
+            if (start == null || end == null)
+            {
+                return "生效日期格式无法识别，请使用格式如：2026-01-01";
+            }
+            return ValidateCronValidity(start, end, out validStart, out validEnd);
+        }
+
+        /// <summary>
+        /// 校验周期性任务生效日期范围：开始日期不晚于结束日期、结束日期不早于今天；
+        /// 归一化为 开始日期 00:00:00 ~ 结束日期 23:59:59（含结束当天）
+        /// </summary>
+        private static string? ValidateCronValidity(DateTime? start, DateTime? end, out DateTime? normalizedStart, out DateTime? normalizedEnd)
+        {
+            normalizedStart = null;
+            normalizedEnd = null;
+            if (start == null && end == null)
+            {
+                return null;
+            }
+            if (start == null || end == null)
+            {
+                return "生效日期范围必须同时填写开始日期和结束日期（都留空表示长期有效）";
+            }
+            if (start.Value.Date > end.Value.Date)
+            {
+                return "生效开始日期不能晚于结束日期";
+            }
+            if (end.Value.Date < DateTime.Today)
+            {
+                return "生效结束日期不能早于今天";
+            }
+            normalizedStart = DateTime.SpecifyKind(start.Value.Date, DateTimeKind.Local);
+            normalizedEnd = DateTime.SpecifyKind(end.Value.Date.AddDays(1).AddSeconds(-1), DateTimeKind.Local);
             return null;
         }
 
@@ -1231,6 +1351,11 @@ namespace kevin.Application.Services.AI.Tools
                     {
                         throw new UserFriendlyException("添加任务失败：cron表达式格式错误：" + par.cron);
                     }
+                    var validityError = ValidateCronValidity(TryParseExecuteTime(par.startTime), TryParseExecuteTime(par.endTime), out var validStart, out var validEnd);
+                    if (validityError != null)
+                    {
+                        throw new UserFriendlyException("添加任务失败：" + validityError);
+                    }
                     _recurringJobManager.AddOrUpdate<IKevinAITaskService>(
                         recurringJobId: CurrentUser.UserId + par.name,
                         (s) => s.RunTask(CurrentUser.UserId.ToString(), par.name, par.content, taskdata),
@@ -1238,7 +1363,7 @@ namespace kevin.Application.Services.AI.Tools
                         {
                             TimeZone = TimeZoneInfo.Local,
                         });
-                    await UpsertTaskConfigAsync(CurrentUser.UserId, par.name, "cron", par.cron, null, par.content, taskdata);
+                    await UpsertTaskConfigAsync(CurrentUser.UserId, par.name, "cron", par.cron, null, par.content, taskdata, validStart, validEnd);
                 }
                 InvalidateRecurringIndexCache();
                 return "添加任务成功：" + par.name;
@@ -1332,9 +1457,19 @@ namespace kevin.Application.Services.AI.Tools
                 newStartTime = rangeStart;
                 newEndTime = rangeEnd;
             }
-            else if (IsValidCronExpression(par.cron) == false)
+            else
             {
-                throw new UserFriendlyException("更新任务失败：cron表达式格式错误：" + par.cron);
+                if (IsValidCronExpression(par.cron) == false)
+                {
+                    throw new UserFriendlyException("更新任务失败：cron表达式格式错误：" + par.cron);
+                }
+                var validityError = ValidateCronValidity(TryParseExecuteTime(par.startTime), TryParseExecuteTime(par.endTime), out var validStart, out var validEnd);
+                if (validityError != null)
+                {
+                    throw new UserFriendlyException("更新任务失败：" + validityError);
+                }
+                newStartTime = validStart;
+                newEndTime = validEnd;
             }
             AIShareInfoDto taskdata;
             try
@@ -1413,8 +1548,8 @@ namespace kevin.Application.Services.AI.Tools
                 config.TaskType = newTaskType;
                 config.CronExpression = config.TaskType == "cron" ? par.cron : "";
                 config.ExecuteTime = config.TaskType == "once" ? newExecuteTime : null;
-                config.StartTime = config.TaskType == "range" ? newStartTime : null;
-                config.EndTime = config.TaskType == "range" ? newEndTime : null;
+                config.StartTime = (config.TaskType == "range" || config.TaskType == "cron") ? newStartTime : null;
+                config.EndTime = (config.TaskType == "range" || config.TaskType == "cron") ? newEndTime : null;
                 config.TaskContent = par.content;
                 config.TaskData = taskdata.ToJson();
                 config.IsPaused = false;
@@ -1558,6 +1693,22 @@ namespace kevin.Application.Services.AI.Tools
                     {
                         await WriteTaskRunLogAsync(taskConfig, userIdL, taskName, taskContent, 0, "fail", "任务处于暂停状态", (DateTime.UtcNow - runStart).TotalSeconds);
                         return "执行定时任务跳过：" + userId + taskName + "，任务处于暂停状态";
+                    }
+                    // 周期性任务生效期守卫：仅在生效日期范围内执行；生效期结束后移除周期调度，避免继续触发
+                    if (taskConfig != null && taskConfig.TaskType == "cron")
+                    {
+                        var nowCheck = DateTime.Now;
+                        if (taskConfig.StartTime != null && nowCheck < taskConfig.StartTime.Value)
+                        {
+                            return "执行定时任务跳过：" + userId + taskName + "，任务尚未到生效开始时间";
+                        }
+                        if (taskConfig.EndTime != null && nowCheck > taskConfig.EndTime.Value)
+                        {
+                            _recurringJobManager.RemoveIfExists(userId + taskName);
+                            InvalidateRecurringIndexCache();
+                            LogHelper.logger.Info("自动任务生效期已结束，已停止周期调度：" + userId + taskName);
+                            return "执行定时任务跳过：" + userId + taskName + "，任务生效期已结束";
+                        }
                     }
                     taskdata ??= new AIShareInfoDto();
                     // 解析绑定智能体：优先快照 AIAppsId，回退旧数据（快照仅有会话ID时从会话反查智能体）

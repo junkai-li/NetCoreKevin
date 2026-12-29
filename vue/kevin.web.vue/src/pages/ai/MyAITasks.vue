@@ -50,20 +50,30 @@
             </a-tag>
           </template>
           <template v-else-if="column.key === 'state'">
-            <a-tag v-if="record.isExecuted" color="default">{{ record.taskType === 'range' ? '已结束' : '已执行' }}</a-tag>
+            <a-tag v-if="record.isExecuted" color="default">{{ record.taskType === 'once' ? '已执行' : '已结束' }}</a-tag>
             <a-tag v-else :color="record.isPaused ? 'orange' : 'green'">
               {{ record.isPaused ? '已暂停' : '运行中' }}
             </a-tag>
           </template>
           <template v-else-if="column.key === 'cron'">
             <span v-if="record.taskType === 'range'">{{ formatRangeRule(record) }}</span>
+            <span v-else-if="record.taskType === 'cron'">{{ formatCronRule(record) }}</span>
             <span v-else>{{ record.cron }}</span>
           </template>
           <template v-else-if="column.key === 'next'">
-            {{ record.isExecuted ? (record.taskType === 'range' ? '已结束' : '已执行') : (record.isPaused ? '—（已暂停）' : (record.next || '—')) }}
+            {{ record.isExecuted ? (record.taskType === 'once' ? '已执行' : '已结束') : (record.isPaused ? '—（已暂停）' : (record.next || '—')) }}
           </template>
           <template v-else-if="column.key === 'last'">
             {{ record.last || '—' }}
+          </template>
+          <template v-else-if="column.key === 'content'">
+            <a-tooltip
+              :title="record.content"
+              placement="topLeft"
+              :overlay-style="{ maxWidth: '420px', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }"
+            >
+              <span class="task-content-ellipsis">{{ record.content }}</span>
+            </a-tooltip>
           </template>
           <template v-else-if="column.key === 'actions'">
             <a-space :size="8">
@@ -155,26 +165,48 @@
           </a-form-item>
           <a-form-item v-if="['daily', 'weekly', 'monthly'].includes(taskModal.preset)" label="执行时间" required>
             <a-time-picker v-model:value="taskModal.time" format="HH:mm" style="width: 120px" />
-            <span v-if="taskModal.preset === 'weekly'" style="margin-left: 12px">
-              <a-select v-model:value="taskModal.weekDay" style="width: 120px">
-                <a-select-option :value="1">周一</a-select-option>
-                <a-select-option :value="2">周二</a-select-option>
-                <a-select-option :value="3">周三</a-select-option>
-                <a-select-option :value="4">周四</a-select-option>
-                <a-select-option :value="5">周五</a-select-option>
-                <a-select-option :value="6">周六</a-select-option>
-                <a-select-option :value="0">周日</a-select-option>
-              </a-select>
-            </span>
-            <span v-else-if="taskModal.preset === 'monthly'" style="margin-left: 12px">
+            <span v-if="taskModal.preset === 'monthly'" style="margin-left: 12px">
               <a-select v-model:value="taskModal.monthDay" style="width: 120px">
                 <a-select-option v-for="d in 28" :key="d" :value="d">{{ d }}日</a-select-option>
               </a-select>
             </span>
           </a-form-item>
-          <a-form-item v-if="taskModal.preset === 'custom'" label="Cron表达式" required>
-            <a-input v-model:value="taskModal.customCron" placeholder="5字段格式，如：0 9 * * *" />
+          <a-form-item v-if="taskModal.preset === 'weekly'" label="星期" required>
+            <a-checkbox-group v-model:value="taskModal.weekDays" :options="weekDayOptions" />
+            <div class="range-tip" style="margin-left: 0; display: block; margin-top: 4px">
+              可多选，例如勾选周一至周五即每个工作日执行
+            </div>
           </a-form-item>
+          <a-form-item v-if="taskModal.preset === 'custom'" label="Cron表达式" required>
+            <a-input v-model:value="taskModal.customCron" placeholder="5字段格式，如：0 9 * * 1-5（每周一至周五9点）" />
+          </a-form-item>
+          <a-form-item label="生效时间" required>
+            <a-radio-group v-model:value="taskModal.effectiveMode">
+              <a-radio value="longTerm">长期有效</a-radio>
+              <a-radio value="range">指定日期范围</a-radio>
+            </a-radio-group>
+          </a-form-item>
+          <template v-if="taskModal.effectiveMode === 'range'">
+            <a-form-item label="生效开始日期" required>
+              <a-date-picker
+                v-model:value="taskModal.effectiveStartDate"
+                format="YYYY-MM-DD"
+                placeholder="选择生效开始日期"
+                style="width: 100%"
+              />
+            </a-form-item>
+            <a-form-item label="生效结束日期" required>
+              <a-date-picker
+                v-model:value="taskModal.effectiveEndDate"
+                format="YYYY-MM-DD"
+                placeholder="选择生效结束日期"
+                style="width: 100%"
+              />
+              <div class="range-tip" style="margin-left: 0; display: block; margin-top: 4px">
+                仅在生效日期范围内按执行周期运行，结束日期当天结束后自动停止
+              </div>
+            </a-form-item>
+          </template>
         </template>
         <template v-else-if="taskModal.taskType === 'once'">
           <a-form-item label="执行时间" required>
@@ -543,6 +575,118 @@ const fetchApps = async () => {
   }
 };
 
+// 星期选项（cron 周字段：0=周日、1=周一 ... 6=周六）
+const weekDayOptions = [
+  { label: "周一", value: 1 },
+  { label: "周二", value: 2 },
+  { label: "周三", value: 3 },
+  { label: "周四", value: 4 },
+  { label: "周五", value: 5 },
+  { label: "周六", value: 6 },
+  { label: "周日", value: 0 },
+];
+const weekDayLabelMap = { 0: "周日", 1: "周一", 2: "周二", 3: "周三", 4: "周四", 5: "周五", 6: "周六" };
+const weekDayDisplayOrder = [1, 2, 3, 4, 5, 6, 0];
+
+// 将选中的星期数组压缩为 cron 周字段（连续 3 天及以上折叠为区间，如 1,2,3,4,5 -> 1-5）
+const formatDowField = (days) => {
+  const sorted = [...new Set((days || []).map(Number))].sort((a, b) => a - b);
+  const parts = [];
+  let i = 0;
+  while (i < sorted.length) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+    if (j - i >= 2) {
+      parts.push(`${sorted[i]}-${sorted[j]}`);
+    } else {
+      for (let k = i; k <= j; k++) parts.push(String(sorted[k]));
+    }
+    i = j + 1;
+  }
+  return parts.join(",");
+};
+
+// 解析 cron 周字段（支持 1-5、1,3,5 等简单写法），失败返回 null
+const parseDowField = (field) => {
+  if (!field || field === "*" || field === "?") return null;
+  const days = new Set();
+  for (const part of field.split(",")) {
+    if (/^\d+$/.test(part)) {
+      const v = Number(part);
+      if (v < 0 || v > 7) return null;
+      days.add(v === 7 ? 0 : v);
+    } else if (/^\d+-\d+$/.test(part)) {
+      const [a, b] = part.split("-").map(Number);
+      if (a < 0 || b > 7 || a > b) return null;
+      for (let v = a; v <= b; v++) days.add(v === 7 ? 0 : v);
+    } else {
+      return null;
+    }
+  }
+  return weekDayDisplayOrder.filter((d) => days.has(d));
+};
+
+const formatWeekDaysText = (days) => {
+  const selected = weekDayDisplayOrder.filter((d) => (days || []).includes(d));
+  if (selected.length === 7) return "每天";
+  if (selected.length === 5 && [1, 2, 3, 4, 5].every((d) => selected.includes(d))) return "周一至周五";
+  if (selected.length === 6 && [1, 2, 3, 4, 5, 6].every((d) => selected.includes(d))) return "周一至周六";
+  return selected.map((d) => weekDayLabelMap[d]).join("、");
+};
+
+// 解析 5 字段简单 cron 到表单预设（复杂表达式回退自定义），供编辑回填和列表可读展示
+const parseCronToPreset = (cron) => {
+  const text = (cron || "").trim();
+  if (!text) return null;
+  const fields = text.split(/\s+/);
+  if (fields.length !== 5) return null;
+  const [min, hour, dom, month, dow] = fields;
+  const isNum = (v) => /^\d+$/.test(v);
+  if (text === "* * * * *") return { preset: "everyMinute" };
+  if (min === "*/5" && hour === "*" && dom === "*" && month === "*" && dow === "*") return { preset: "every5Min" };
+  if (min === "*/30" && hour === "*" && dom === "*" && month === "*" && dow === "*") return { preset: "every30Min" };
+  if (min === "0" && hour === "*" && dom === "*" && month === "*" && dow === "*") return { preset: "hourly" };
+  if (isNum(min) && isNum(hour) && month === "*") {
+    if (dom === "*" && dow === "*") return { preset: "daily", hour: Number(hour), minute: Number(min) };
+    if (dom === "*" && dow !== "*" && dow !== "?") {
+      const weekDays = parseDowField(dow);
+      if (weekDays && weekDays.length) {
+        return { preset: "weekly", hour: Number(hour), minute: Number(min), weekDays };
+      }
+    }
+    if (isNum(dom) && dow === "*") {
+      const monthDay = Number(dom);
+      if (monthDay >= 1 && monthDay <= 28) {
+        return { preset: "monthly", hour: Number(hour), minute: Number(min), monthDay };
+      }
+    }
+  }
+  return null;
+};
+
+// 周期性任务执行规则展示：cron 转可读描述 + 生效日期范围
+const formatCronRule = (record) => {
+  const cronText = record.cron || "";
+  const parsed = parseCronToPreset(cronText);
+  let rule = cronText;
+  if (parsed) {
+    const t = `${String(parsed.hour ?? 0).padStart(2, "0")}:${String(parsed.minute ?? 0).padStart(2, "0")}`;
+    if (parsed.preset === "everyMinute") rule = "每分钟";
+    else if (parsed.preset === "every5Min") rule = "每5分钟";
+    else if (parsed.preset === "every30Min") rule = "每30分钟";
+    else if (parsed.preset === "hourly") rule = "每小时";
+    else if (parsed.preset === "daily") rule = `每天 ${t}`;
+    else if (parsed.preset === "weekly") rule = `每${formatWeekDaysText(parsed.weekDays)} ${t}`;
+    else if (parsed.preset === "monthly") rule = `每月${parsed.monthDay}日 ${t}`;
+  }
+  const s = (record.startTime || "").slice(0, 10);
+  const e = (record.endTime || "").slice(0, 10);
+  if (s && e) {
+    rule += `（${s} ~ ${e} 生效）`;
+  }
+  return rule;
+};
+
 // 新增/编辑任务弹窗
 const taskModal = reactive({
   visible: false,
@@ -554,9 +698,12 @@ const taskModal = reactive({
   taskType: "cron",
   preset: "daily",
   time: null,
-  weekDay: 1,
+  weekDays: [1, 2, 3, 4, 5],
   monthDay: 1,
   customCron: "",
+  effectiveMode: "longTerm",
+  effectiveStartDate: null,
+  effectiveEndDate: null,
   executeTime: null,
   rangeStartDate: null,
   rangeEndDate: null,
@@ -576,9 +723,12 @@ const openAddModal = () => {
     taskType: "cron",
     preset: "daily",
     time: dayjs().hour(9).minute(0).second(0),
-    weekDay: 1,
+    weekDays: [1, 2, 3, 4, 5],
     monthDay: 1,
     customCron: "",
+    effectiveMode: "longTerm",
+    effectiveStartDate: null,
+    effectiveEndDate: null,
     executeTime: null,
     rangeStartDate: null,
     rangeEndDate: null,
@@ -599,13 +749,43 @@ const openEditModal = (record) => {
   taskModal.content = record.content || "";
   taskModal.appId = record.appId ? String(record.appId) : undefined;
   taskModal.time = dayjs().hour(9).minute(0).second(0);
+  taskModal.weekDays = [1, 2, 3, 4, 5];
+  taskModal.monthDay = 1;
+  taskModal.customCron = "";
+  taskModal.effectiveMode = "longTerm";
+  taskModal.effectiveStartDate = null;
+  taskModal.effectiveEndDate = null;
   taskModal.rangeStartDate = null;
   taskModal.rangeEndDate = null;
   taskModal.rangeTime = dayjs().hour(9).minute(0).second(0);
   if (taskModal.taskType === "cron") {
-    // 已保存的 cron 原样回填到自定义输入框，可修改后重新保存
-    taskModal.preset = "custom";
-    taskModal.customCron = record.cron || "";
+    // 简单 cron 回填到对应预设（可识别每周多选星期），复杂表达式回填自定义输入框
+    const parsedPreset = parseCronToPreset(record.cron);
+    if (parsedPreset) {
+      taskModal.preset = parsedPreset.preset;
+      if (parsedPreset.hour != null) {
+        taskModal.time = dayjs().hour(parsedPreset.hour).minute(parsedPreset.minute).second(0);
+      }
+      if (parsedPreset.weekDays && parsedPreset.weekDays.length) {
+        taskModal.weekDays = parsedPreset.weekDays;
+      }
+      if (parsedPreset.monthDay) {
+        taskModal.monthDay = parsedPreset.monthDay;
+      }
+    } else {
+      taskModal.preset = "custom";
+      taskModal.customCron = record.cron || "";
+    }
+    // 回填周期任务生效日期范围（长期有效时后端返回空）
+    if (record.startTime && record.endTime) {
+      const parsedStart = dayjs(record.startTime);
+      const parsedEnd = dayjs(record.endTime);
+      if (parsedStart.isValid() && parsedEnd.isValid()) {
+        taskModal.effectiveMode = "range";
+        taskModal.effectiveStartDate = parsedStart.startOf("day");
+        taskModal.effectiveEndDate = parsedEnd.startOf("day");
+      }
+    }
   } else if (taskModal.taskType === "range") {
     taskModal.preset = "daily";
     const parsedStart = dayjs(record.startTime);
@@ -641,7 +821,11 @@ const buildCronExpression = () => {
   if (p === "hourly") return "0 * * * *";
   const t = taskModal.time && taskModal.time.isValid() ? taskModal.time : dayjs().hour(9).minute(0).second(0);
   if (p === "daily") return `${t.minute()} ${t.hour()} * * *`;
-  if (p === "weekly") return `${t.minute()} ${t.hour()} * * ${taskModal.weekDay}`;
+  if (p === "weekly") {
+    const dow = formatDowField(taskModal.weekDays);
+    if (!dow) return "";
+    return `${t.minute()} ${t.hour()} * * ${dow}`;
+  }
   if (p === "monthly") return `${t.minute()} ${t.hour()} ${taskModal.monthDay} * *`;
   return (taskModal.customCron || "").trim();
 };
@@ -665,10 +849,36 @@ const handleTaskSave = async () => {
   let startTime = "";
   let endTime = "";
   if (m.taskType === "cron") {
+    if (m.preset === "weekly" && (!m.weekDays || m.weekDays.length === 0)) {
+      message.warning("请至少选择一个星期");
+      return;
+    }
     cron = buildCronExpression();
     if (!cron) {
-      message.warning("请填写Cron表达式");
+      message.warning(m.preset === "custom" ? "请填写Cron表达式" : "请完善执行周期设置");
       return;
+    }
+    if (m.effectiveMode === "range") {
+      if (!m.effectiveStartDate || !m.effectiveStartDate.isValid()) {
+        message.warning("请选择生效开始日期");
+        return;
+      }
+      if (!m.effectiveEndDate || !m.effectiveEndDate.isValid()) {
+        message.warning("请选择生效结束日期");
+        return;
+      }
+      const startDay = m.effectiveStartDate.startOf("day");
+      const endDay = m.effectiveEndDate.startOf("day");
+      if (endDay.isBefore(startDay)) {
+        message.warning("生效结束日期不能早于生效开始日期");
+        return;
+      }
+      if (endDay.isBefore(dayjs().startOf("day"))) {
+        message.warning("生效结束日期不能早于今天");
+        return;
+      }
+      startTime = startDay.format("YYYY-MM-DD");
+      endTime = endDay.format("YYYY-MM-DD");
     }
   } else if (m.taskType === "range") {
     if (!m.rangeStartDate || !m.rangeStartDate.isValid()) {
@@ -856,6 +1066,15 @@ onMounted(() => {
   margin-left: 12px;
   color: rgba(0, 0, 0, 0.45);
   font-size: 12px;
+}
+
+.task-content-ellipsis {
+  display: block;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 :deep(.ant-table-thead > tr > th) {

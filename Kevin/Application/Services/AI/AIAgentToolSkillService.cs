@@ -289,11 +289,11 @@ namespace kevin.Application.Services.AI
                         case "iKevinAITasksService.AddOrUpdateCronTask":
                             aiTools.Add(
                                 AIFunctionFactory.Create(_kevinAITaskService.AddOrUpdateCronTask,
-                                new AIFunctionFactoryOptions { Name = "AddOrUpdateCronTask", Description = "创建或更新一个周期性（长期重复）自动任务，如每天/每周/每月/每隔几分钟。只在某几天或某段日期内每天执行的需求不要用本工具，请用 AddOrUpdateRangeTask" }
+                                new AIFunctionFactoryOptions { Name = "AddOrUpdateCronTask", Description = "创建或更新一个周期性自动任务，如每天/每周/每月/每隔几分钟；cron 周字段可指定多个星期（如 0 9 * * 1-5 表示每周一至周五9点），并可通过 startDate/endDate 限定生效日期范围（都留空表示长期有效，结束日期过后自动停止）。适用于「每周一到周五9点长期执行」「2026年1月到3月期间每周一至周五9点执行」等需求" }
                             ));
                             aiTools.Add(
                                 AIFunctionFactory.Create(_kevinAITaskService.AddOrUpdateRangeTask,
-                                new AIFunctionFactoryOptions { Name = "AddOrUpdateRangeTask", Description = "创建或更新一个按日期区间执行的自动任务：在开始日期到结束日期之间的每天指定时间各执行一次，结束日期过后自动停止，无需手动移除。适用于「下周一到周四每天早上八点」「12月28日到31日每天8点」这类只在若干天内每天执行的需求；同名重复添加会覆盖旧任务等同于修改。当用户要求在指定日期区间内每天某时刻执行时使用本工具" }
+                                new AIFunctionFactoryOptions { Name = "AddOrUpdateRangeTask", Description = "创建或更新一个按日期区间执行的自动任务：在开始日期到结束日期之间的每天指定时间各执行一次，结束日期过后自动停止，无需手动移除。适用于「下周一到周四每天早上八点」「12月28日到31日每天8点」这类只在若干天内每天执行的需求；若区间内只需每周特定几天执行，请用 AddOrUpdateCronTask 的周字段 cron 加 startDate/endDate。同名重复添加会覆盖旧任务等同于修改。当用户要求在指定日期区间内每天某时刻执行时使用本工具" }
                             ));
                             break;
                         case "iKevinAITasksService.AddOnceTask":

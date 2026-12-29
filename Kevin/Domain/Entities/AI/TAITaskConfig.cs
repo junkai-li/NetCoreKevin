@@ -52,13 +52,13 @@ namespace kevin.Domain.Entities.AI
         public DateTime? ExecuteTime { get; set; }
 
         /// <summary>
-        /// 日期区间任务首次执行时间（开始日期 + 每日执行时间）
+        /// 日期区间任务首次执行时间（开始日期 + 每日执行时间）；周期性任务生效开始时间（空=长期生效）
         /// </summary>
         [Description("日期区间任务首次执行时间")]
         public DateTime? StartTime { get; set; }
 
         /// <summary>
-        /// 日期区间任务末次执行时间（结束日期 + 每日执行时间）
+        /// 日期区间任务末次执行时间（结束日期 + 每日执行时间）；周期性任务生效结束时间（空=长期生效）
         /// </summary>
         [Description("日期区间任务末次执行时间")]
         public DateTime? EndTime { get; set; }
