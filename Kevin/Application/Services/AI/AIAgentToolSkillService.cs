@@ -97,7 +97,7 @@ namespace kevin.Application.Services.AI
                 UseSkillManagement(s => s.ListSkillsAndMcpsFromAgent(type, keyword, page, ct)), new AIFunctionFactoryOptions
                 {
                     Name = "ListSkillsAndMcps",
-                    Description = "按当前用户的管理查看权限查询 Skill 和 MCP，包括未启用的记录。type 传 skill、mcp 或 null（两类都查），keyword 可按名称或描述筛选，page 默认第 1 页；NextPage 不为空时可继续查询。返回完整名称、类型、描述和启用状态。用户问有哪些，或不确定完整名称时先查列表。"
+                    Description = "按当前用户的管理查看权限查询启用中的 Skill 和 MCP，不返回未启用的记录。type 传 skill、mcp 或 null（两类都查），keyword 可按名称或描述筛选，page 默认第 1 页；NextPage 不为空时可继续查询。返回完整名称、类型和描述。用户问有哪些，或不确定完整名称时先查列表。"
                 });
             yield return AIFunctionFactory.Create((string type, string targetName, CancellationToken ct) =>
                 UseSkillManagement(s => s.GetSkillOrMcpDetailFromAgent(type, targetName, ct)), new AIFunctionFactoryOptions

@@ -685,7 +685,7 @@ namespace kevin.Application.Services.AI
             var search = keyword?.Trim();
             if (search?.Length > 100) throw new UserFriendlyException("查询关键词不能超过 100 字符");
 
-            var query = (await GetAgentAssetQuery()).AsNoTracking();
+            var query = (await GetAgentAssetQuery()).AsNoTracking().Where(t => t.ActiveStatus == InActiveStatusEnums.Active);
             if (kind is AISkillToolTypeEnums selectedType) query = query.Where(t => t.SkillToolType == selectedType);
             if (!string.IsNullOrEmpty(search))
                 query = query.Where(t => t.Name.Contains(search) || (t.Description ?? "").Contains(search));
