@@ -27,6 +27,8 @@ namespace WebApi
         {
             try
             {
+                //注册代码页编码，使 gbk/gb2312/big5 等字符集可按名称获取
+                System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
                 //设置环境变量-----如果需要手动切换环境 只需要修改这里即可 
                 Kevin.Common.Helper.EnvironmentConfigHelper.SetEnvironment(Kevin.Common.Helper.EnvironmentConfigHelper.GetEnvironment());
                 //线程池最小线程数默认等于逻辑核心数，而线程池每秒只补充约 2 个线程：

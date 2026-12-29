@@ -4,16 +4,18 @@ using kevin.AI.AgentFramework.Interfaces.Tools;
 using kevin.AI.AgentFramework.Modality;
 using kevin.AI.AgentFramework.TextLimits;
 using kevin.Domain.Share.Enums;
+using Kevin.Common.Helper.FileHandleTools;
 using Microsoft.Extensions.AI;
 using OpenAI;
 using System.ClientModel;
 using System.ComponentModel;
+using System.Text;
 
 namespace kevin.AI.AgentFramework.Tools
 {
     /// <summary>
-    /// 给智能体调用的远程文件解析工具：下载 URL 指向的文档并解析为纯文本；
-    /// 图片/音频则调用多模态模型解析为文字描述/转录。
+    /// 给智能体调用的远程文件工具：下载 URL 指向的文档并解析为纯文本（ParseRemoteFileAsync）；
+    /// 或按字节区间原样读取远程文件内容（ReadRemoteFileAsync，文本原样/base64 分片 + 续读偏移）。
     /// 解析管线与上传附件/知识库共用 <see cref="IModalityContentBuilder"/>，支持 PDF/Word/Excel/PPT/HTML/Markdown/文本/图片/音频。
     /// 返回解析后的文本内容，发生错误时以 "❌ " 开头。
     /// </summary>
@@ -36,6 +38,12 @@ namespace kevin.AI.AgentFramework.Tools
         private const string DocumentImagesParsePrompt =
             "你是一个文档页面内容解析助手。以下是同一份文档的若干页面渲染图。请逐页完整转录页面内容：" +
             "正文文字逐字转录；表格还原为 Markdown 表格；图表说明其结构与关键数据。只输出转录与描述文本。";
+
+        /// <summary>分片读取的最小字节数：字符预算配得极小时也保证单次能取到数据，避免 offset 停滞</summary>
+        private const int MinSegmentBytes = 256;
+
+        /// <summary>分片结果头部元信息预留的字符数（不占用正文额度）</summary>
+        private const int SegmentHeaderReserveChars = 512;
 
         public AgentFileParseToolsService(
             IAIShareInfoService aIShareInfoService,
@@ -76,6 +84,197 @@ namespace kevin.AI.AgentFramework.Tools
             catch (Exception ex)
             {
                 return $"❌ 解析失败: {ex.Message}";
+            }
+        }
+
+        [Description("原样读取远程文件内容（不做解析/提取）。文本类按原文返回，二进制类按 base64 返回；单次只返回一段，头部给出文件总字节、本次区间、是否读完与 nextOffset，数据量超过单次上限时按 offset 分段继续读取。当需要文件的原始内容（而非解析后的文本）、或需要按字节范围逐步读取大文件时调用。")]
+        public async Task<string> ReadRemoteFileAsync(
+            [Description("要读取的远程文件完整 URL 不能为 null")] string url,
+            [Description("文件名（含扩展名，如 xx.csv），不传时从 URL 提取；用于判定按文本还是 base64 返回")] string? fileName = null,
+            [Description("起始字节偏移，从 0 开始；后续按上次返回的 nextOffset 继续")] long offset = 0,
+            [Description("本次最多读取的字节数，传 0 或超限时按内容长度限制自动推算")] int maxBytes = 0,
+            [Description("用于取消请求的 CancellationToken")] CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(url))
+                    return "❌ 读取失败: 文件 URL 不能为空。";
+
+                // 域名护栏与解析工具一致：远程文件只能读智能体授权域名下的地址
+                var share = _aIShareInfoService.GetData();
+                if (!CommandGuardrails.IsUrlAuthorized(url, share?.AuthorizedDomainsList))
+                    return CommandGuardrails.UnauthorizedDomainMessage(url);
+
+                if (offset < 0) offset = 0;
+
+                var name = ResolveFileName(url, fileName);
+                var segmentBytes = ResolveSegmentBytes(maxBytes, share?.ContentLengthLimit ?? 0);
+
+                var segment = await RemoteFileRangeReader.ReadAsync(url, offset, segmentBytes, cancellationToken);
+                if (segment.Bytes.Length == 0)
+                    return EmptySegmentMessage(offset, segment.TotalLength);
+
+                var isText = IsTextContent(segment.MimeType, name);
+                var encoding = ResolveTextEncoding(segment.Charset);
+                int consumedBytes;
+                string body;
+                if (isText)
+                {
+                    // 文本：末尾被区间切断的多字节字符留给下一段，避免接缝处出现替换字符
+                    consumedBytes = IsUtf8(encoding) ? RemoteFileRangeReader.GetSafeUtf8Length(segment.Bytes) : segment.Bytes.Length;
+                    if (consumedBytes <= 0) consumedBytes = segment.Bytes.Length;
+                    body = encoding.GetString(segment.Bytes, 0, consumedBytes);
+                }
+                else
+                {
+                    consumedBytes = segment.Bytes.Length;
+                    body = Convert.ToBase64String(segment.Bytes);
+                }
+
+                return BuildSegmentResult(name, segment, body, consumedBytes, segment.Start + consumedBytes, segmentBytes, isText, encoding);
+            }
+            catch (OperationCanceledException)
+            {
+                throw; // 取消向上传播，走 CancellationToken 中止路径
+            }
+            catch (Exception ex)
+            {
+                return $"❌ 读取失败: {ex.Message}";
+            }
+        }
+
+        /// <summary>
+        /// 分片结果组装：头部给出文件总字节、本次区间、是否读完与下次 offset，正文前后用标记包裹，
+        /// 让模型能分清"元信息"与"文件原文"。续读提示只在确实还有后续字节时给出。
+        /// </summary>
+        private static string BuildSegmentResult(
+            string fileName,
+            RemoteFileRange segment,
+            string body,
+            int consumedBytes,
+            long nextOffset,
+            int requestedBytes,
+            bool isText,
+            Encoding encoding)
+        {
+            // 总长度已知就以总长度判断；未知（服务器未返回 Content-Range）时，取满一个分片即认为还有后续
+            var hasMore = segment.TotalLength > 0
+                ? nextOffset < segment.TotalLength
+                : segment.Bytes.Length >= requestedBytes;
+
+            var header = new StringBuilder();
+            header.AppendLine("【远程文件原样分片】");
+            header.AppendLine($"- 文件：{fileName}");
+            header.AppendLine(isText
+                ? $"- 内容类型：{segment.MimeType}（按文本原样返回，字符集 {encoding.WebName}）"
+                : $"- 内容类型：{segment.MimeType}（二进制，正文为 base64）");
+            header.AppendLine(segment.TotalLength > 0
+                ? $"- 文件总字节：{segment.TotalLength}"
+                : "- 文件总字节：未知（服务器未返回长度）");
+            header.AppendLine($"- 本次区间：offset={segment.Start}，读取 {segment.Bytes.Length} 字节，已消费 {consumedBytes} 字节");
+            if (hasMore)
+            {
+                header.AppendLine(segment.TotalLength > 0
+                    ? $"- 是否读完：否，剩余 {segment.TotalLength - nextOffset} 字节"
+                    : "- 是否读完：否");
+                header.AppendLine($"- 继续读取：ReadRemoteFileAsync(offset={nextOffset})");
+            }
+            else
+            {
+                header.AppendLine("- 是否读完：是（已到文件末尾）");
+            }
+            header.AppendLine("【分片内容开始】");
+            return header.ToString() + body + "\n【分片内容结束】";
+        }
+
+        /// <summary>
+        /// 分片字节数换算：ContentLengthLimit 是字符额度，文本按 1 字节≈1 字符、base64 按 3 字节→4 字符的
+        /// 最坏情况取保守口径，保证单段渲染结果连同头部元信息都不会二次超限（否则落库再截断，offset 就接不上）。
+        /// </summary>
+        private static int ResolveSegmentBytes(int requestedBytes, int charBudget)
+        {
+            if (charBudget <= 0)
+            {
+                var requested = requestedBytes > 0 ? requestedBytes : RemoteFileRangeReader.MaxRangeBytes;
+                return Math.Clamp(requested, MinSegmentBytes, RemoteFileRangeReader.MaxRangeBytes);
+            }
+
+            var contentBudget = Math.Max(charBudget - SegmentHeaderReserveChars, MinSegmentBytes);
+            var autoBytes = Math.Max(contentBudget * 3 / 4, MinSegmentBytes);
+            var limit = requestedBytes > 0 ? Math.Min(requestedBytes, autoBytes) : autoBytes;
+            return Math.Clamp(limit, MinSegmentBytes, RemoteFileRangeReader.MaxRangeBytes);
+        }
+
+        /// <summary>空分片兜底：区分空文件、已越过末尾、服务器未返回数据三种情况</summary>
+        private static string EmptySegmentMessage(long offset, long totalLength)
+        {
+            if (totalLength == 0)
+                return "❌ 读取失败: 文件内容为空（0 字节）。";
+            if (totalLength > 0 && offset >= totalLength)
+                return $"❌ 读取失败: offset={offset} 已到文件末尾（文件总字节 {totalLength}），无需继续读取。";
+            return $"❌ 读取失败: offset={offset} 处未读取到内容（服务器未返回数据）。";
+        }
+
+        /// <summary>常见文本扩展名：服务器 Content-Type 不可靠（octet-stream）时的兜底判定</summary>
+        private static readonly string[] TextExtensions =
+            [".txt", ".csv", ".json", ".xml", ".log", ".md", ".markdown", ".html", ".htm", ".yml", ".yaml", ".ini", ".sql", ".css", ".js", ".ts", ".py", ".cs"];
+
+        /// <summary>
+        /// 是否按文本返回：优先信 HTTP Content-Type（text/* 与 json/xml/yaml/csv 等结构化文本），
+        /// 缺失或为 octet-stream 时按扩展名兜底，仍未识别的按二进制走 base64（更保守，不会把二进制解成乱码）。
+        /// </summary>
+        private static bool IsTextContent(string? mime, string fileName)
+        {
+            if (!string.IsNullOrWhiteSpace(mime)
+                && !string.Equals(mime, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
+            {
+                if (mime.StartsWith("text/", StringComparison.OrdinalIgnoreCase))
+                    return true;
+                return mime.Contains("json", StringComparison.OrdinalIgnoreCase)
+                    || mime.Contains("xml", StringComparison.OrdinalIgnoreCase)
+                    || mime.Contains("yaml", StringComparison.OrdinalIgnoreCase)
+                    || mime.Contains("csv", StringComparison.OrdinalIgnoreCase)
+                    || mime.Contains("javascript", StringComparison.OrdinalIgnoreCase)
+                    || mime.Contains("x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase);
+            }
+
+            var extension = Path.GetExtension(fileName).ToLowerInvariant();
+            return TextExtensions.Contains(extension);
+        }
+
+        /// <summary>字符集解析：声明的字符集不可用时回落到 UTF-8</summary>
+        private static Encoding ResolveTextEncoding(string? charset)
+        {
+            if (!string.IsNullOrWhiteSpace(charset))
+            {
+                try
+                {
+                    return Encoding.GetEncoding(charset.Trim('"', ' '));
+                }
+                catch (ArgumentException)
+                {
+                    // 未注册/非法字符集：回落 UTF-8
+                }
+            }
+            return Encoding.UTF8;
+        }
+
+        /// <summary>是否 UTF-8：只有 UTF-8 需要做多字节字符边界裁剪</summary>
+        private static bool IsUtf8(Encoding encoding) => encoding.CodePage == Encoding.UTF8.CodePage;
+
+        /// <summary>文件名兜底：入参优先，其次从 URL 提取，失败时用占位名</summary>
+        private static string ResolveFileName(string url, string? fileName)
+        {
+            if (!string.IsNullOrWhiteSpace(fileName))
+                return fileName!;
+            try
+            {
+                var name = Path.GetFileName(new Uri(url).LocalPath);
+                return string.IsNullOrWhiteSpace(name) ? "file" : name;
+            }
+            catch
+            {
+                return "file";
             }
         }
 

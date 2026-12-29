@@ -186,6 +186,13 @@ namespace kevin.Application.Services.AI
                     Name = "ParseRemoteFileAsync",
                     Description = "解析远程文件。下载指定 URL 的文件并解析内容，支持 PDF、Word、Excel、PPT、HTML、Markdown、文本等文档类型；图片会调用多模态模型解析为文字描述，音频会调用音频理解模型转录为文字；扫描件/转曲类 PDF 等文档会结合页面渲染图调用当前会话模型逐页转录；当用户提供文件/媒体链接并需要读取、总结、分析其内容时调用。"
                 }
+          ),
+                AIFunctionFactory.Create(_agentFileParseToolsService.ReadRemoteFileAsync,
+                new AIFunctionFactoryOptions
+                {
+                    Name = "ReadRemoteFileAsync",
+                    Description = "原样读取远程文件内容（不做解析/提取）：文本类按原文返回，二进制类按 base64 返回。单次只返回一段，头部给出文件总字节、本次区间、是否读完与 nextOffset；数据量超过单次上限时，用 offset 按头部给的 nextOffset 继续分段读取直到读完。仅在需要远端文件的原始字节内容（而非解析后的文本）时调用；offset 是远端原始文件的字节偏移，ParseRemoteFileAsync 截断的是解析后的文本、与原始字节偏移不对应，不能用本工具续读。"
+                }
           )
             };
             if (toolNames.Contains("AISkillToolManagement.AgentManage"))

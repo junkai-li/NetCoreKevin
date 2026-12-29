@@ -392,8 +392,9 @@ namespace kevin.AI.AgentFramework.Agent.KevinChatMessageStore
             var contents = sourceContents.ToList();
             foreach (var (index, result, text) in oversize)
             {
-                contents[index] = new FunctionResultContent(result.CallId,
-                    SystemPrompt.ContentLimitPromptText + CharLimits.Truncate(text, limit));
+                // 统一走 CharLimits.TruncateToolResult：它会先剥离工具侧已拼接的截断提示词再截断，
+                // 避免“工具侧拼一次 + 入库侧再拼一次”叠出重复提示词
+                contents[index] = new FunctionResultContent(result.CallId, CharLimits.TruncateToolResult(text, limit));
             }
             return new ChatMessage(message.Role, contents)
             {

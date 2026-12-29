@@ -140,16 +140,20 @@ namespace kevin.Application.Services.AI
         /// <summary>
         /// 把反序列化后的载荷还原成展示文本：字符串直接取原文；对象/数组用关闭中文转义的选项重写一遍
         /// （JsonElement.GetRawText() 拿到的是库里的 \uXXXX 转义串，直接展示会把中文变成乱码串）。
+        /// <para>
+        /// 字符串先剥离截断提示词：存量历史里可能存了多份同段提示词，展示层不需要把它回显给用户，
+        /// 正文尾部的“...(输出已截断，超过 N 上限)”后缀仍能看出内容不全。
+        /// </para>
         /// </summary>
         private static string FormatValue(object? value, int maxChars = int.MaxValue)
         {
             if (value == null) return "";
-            if (value is string s) return TruncateToRoom(s, maxChars);
+            if (value is string s) return TruncateToRoom(CharLimits.StripContentLimitPrompt(s), maxChars);
             if (value is JsonElement element)
             {
                 return element.ValueKind switch
                 {
-                    JsonValueKind.String => TruncateToRoom(element.GetString() ?? "", maxChars),
+                    JsonValueKind.String => TruncateToRoom(CharLimits.StripContentLimitPrompt(element.GetString() ?? ""), maxChars),
                     JsonValueKind.Null or JsonValueKind.Undefined => "",
                     JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => TruncateToRoom(element.GetRawText(), maxChars),
                     _ => TruncateToRoom(JsonSerializer.Serialize(element, DisplayJsonOptions), maxChars),

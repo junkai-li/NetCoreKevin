@@ -129,13 +129,35 @@ namespace kevin.AI.AgentFramework.TextLimits
 
         /// <summary>
         /// 工具结果截断：超限时在开头加统一的“内容已截断”提示，避免模型把半截内容当成全文。
+        /// <para>
+        /// 幂等：文本已带同一提示时先剥离再判断与拼接。同一条工具结果会依次经过工具侧截断、
+        /// 入库副本截断（<c>KevinChatMessageStore.ShrinkToolResultsForStore</c>）、历史重放截断
+        /// （<c>AIChatHistorysService</c>），而工具侧返回值天然是“提示词 + maxChars 正文”（提示词不计入额度），
+        /// 入库侧再判超限就必定命中，不剥离会叠加出多份相同提示词（表现为工具返回里同一段提示重复出现）。
+        /// </para>
         /// maxChars ≤ 0 表示不限制。
         /// </summary>
         public static string TruncateToolResult(string? text, int maxChars)
         {
             text ??= "";
-            if (maxChars <= 0 || text.Length <= maxChars) return text;
+            if (maxChars <= 0) return text;
+            text = StripContentLimitPrompt(text);
+            if (text.Length <= maxChars) return text;
             return SystemPrompt.ContentLimitPromptText + StringHelper.SubstringText(text, maxChars);
+        }
+
+        /// <summary>
+        /// 剥离文本开头已拼接的截断提示词（存量数据可能叠了多份，逐份剥离），其余内容原样返回。
+        /// </summary>
+        public static string StripContentLimitPrompt(string? text)
+        {
+            if (string.IsNullOrEmpty(text)) return text ?? "";
+            var body = text;
+            while (body.StartsWith(SystemPrompt.ContentLimitPromptText, StringComparison.Ordinal))
+            {
+                body = body.Substring(SystemPrompt.ContentLimitPromptText.Length);
+            }
+            return body;
         }
 
         /// <summary>
