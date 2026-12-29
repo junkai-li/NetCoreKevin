@@ -65,13 +65,19 @@ const ensureChart = () => {
 
 const buildOption = () => {
   const raw = (props.appStats || []).filter((t) => toNumber(t.totalTokens) > 0);
-  const seriesData = raw.map((t) => ({
-    name: t.appName || '未知智能体',
-    value: toNumber(t.totalTokens),
-    callCount: toNumber(t.callCount),
-    percent: toNumber(t.percent),
-  }));
-  const total = seriesData.reduce((sum, t) => sum + toNumber(t.value), 0);
+  const total = raw.reduce((sum, t) => sum + toNumber(t.totalTokens), 0);
+  const seriesData = raw.map((t) => {
+    const value = toNumber(t.totalTokens);
+    const isTiny = total > 0 && value / total < 0.03;
+    return {
+      name: t.appName || '未知智能体',
+      value,
+      callCount: toNumber(t.callCount),
+      percent: toNumber(t.percent),
+      // 占比过小的扇区去掉白色描边与圆角，避免颜色被描边遮住
+      itemStyle: isTiny ? { borderWidth: 0, borderRadius: 0 } : undefined,
+    };
+  });
   const tooltipRow = (label, value) =>
     `<div style="display:flex;align-items:center;justify-content:space-between;gap:24px;line-height:22px">` +
     `<span style="color:#6b7280">${label}</span>` +
@@ -136,6 +142,7 @@ const buildOption = () => {
         radius: ['48%', '68%'],
         center: ['50%', '50%'],
         padAngle: 2,
+        minAngle: 5,
         avoidLabelOverlap: true,
         itemStyle: { borderRadius: 8, borderColor: '#fff', borderWidth: 3 },
         label: { show: false },
