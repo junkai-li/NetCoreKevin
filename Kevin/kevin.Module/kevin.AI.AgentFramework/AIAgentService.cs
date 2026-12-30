@@ -72,8 +72,9 @@ namespace kevin.AI.AgentFramework
             if (!aISetting.IsAISkills)
             {
                 // 只清技能类上下文提供器：官方规划/待办提供器（TodoProvider/AgentModeProvider）与技能开关无关，必须保留
+                // （提供器可能包着技能调用日志记录代理，需先解包再按真实类型判断）
                 chatClientAgentOptions.AIContextProviders = chatClientAgentOptions.AIContextProviders?
-                    .Where(p => p is TodoProvider or AgentModeProvider)
+                    .Where(p => UnwrapContextProvider(p) is TodoProvider or AgentModeProvider)
                     .ToList();
             }
             #endregion
@@ -90,7 +91,7 @@ namespace kevin.AI.AgentFramework
             IReadOnlyList<TodoItem>? todos = null;
             string? sessionSnapshotJson = null;
             // 官方待办提供器：流式过程中 todos_* 工具调用完成后实时读待办推给前端，轮末仍整份带出落库
-            var todoProvider = chatClientAgentOptions.AIContextProviders?.OfType<TodoProvider>().FirstOrDefault();
+            var todoProvider = FindContextProvider<TodoProvider>(chatClientAgentOptions.AIContextProviders);
         aiRun:
             aISetting.AttemptCount = retries;
             // 工具调用收集器：收集本轮全部调用（外部+自带），每次模型尝试（含失败重试/切换模型）都重置，避免上一轮残留混入本轮回传。
@@ -152,7 +153,7 @@ namespace kevin.AI.AgentFramework
                 session ??= await aiAgent.CreateSessionAsync();
                 if (!string.IsNullOrWhiteSpace(targetMode))
                 {
-                    var modeProvider = chatClientAgentOptions.AIContextProviders?.OfType<AgentModeProvider>().FirstOrDefault();
+                    var modeProvider = FindContextProvider<AgentModeProvider>(chatClientAgentOptions.AIContextProviders);
                     if (modeProvider != null)
                     {
                         // 应用侧切换：官方会在本轮 Run 时向模型注入一次性模式变更通知
@@ -450,6 +451,26 @@ namespace kevin.AI.AgentFramework
         {
             var declaredOnly = tools?.Where(t => t is AIFunctionDeclaration && t is not AIFunction).ToList();
             return declaredOnly is { Count: > 0 } ? declaredOnly : new List<AITool>();
+        }
+
+        /// <summary>
+        /// 解包 AIContextProvider 包装器（如技能调用日志记录代理），获取真实提供器实例
+        /// </summary>
+        private static AIContextProvider UnwrapContextProvider(AIContextProvider provider)
+        {
+            while (provider is IAIContextProviderWrapper wrapper)
+            {
+                provider = wrapper.InnerProvider;
+            }
+            return provider;
+        }
+
+        /// <summary>
+        /// 在提供器列表中查找指定真实类型的提供器（穿透包装器）
+        /// </summary>
+        private static T? FindContextProvider<T>(IEnumerable<AIContextProvider>? providers) where T : AIContextProvider
+        {
+            return providers?.Select(UnwrapContextProvider).OfType<T>().FirstOrDefault();
         }
 
         /// <summary>

@@ -3,6 +3,8 @@ using kevin.Domain.Interfaces.IRepositories;
 using kevin.Domain.Interfaces.IRepositories.AI;
 using kevin.Domain.Interfaces.IServices.AI;
 using kevin.Domain.Share.Dtos.AI;
+using kevin.Domain.Share.Enums;
+using Repository.Database;
 
 namespace kevin.Application.Services.AI
 {
@@ -562,7 +564,7 @@ namespace kevin.Application.Services.AI
             var modelName = ResolveModelName(history?.ModelName, appId, appModelDict);
             var cachedTokens = history?.CachedInputTokenCount ?? 0;
 
-            return new AITokenUsageDetailDto
+            var detail = new AITokenUsageDetailDto
             {
                 Id = usage.Id,
                 AIChatHistorysId = usage.AIChatHistorysId,
@@ -587,6 +589,63 @@ namespace kevin.Application.Services.AI
                 DurationSeconds = history?.DurationSeconds,
                 CreateTime = usage.CreateTime
             };
+            if (history != default)
+            {
+                await FillTurnLogsAsync(detail, tenantId, history.Id);
+            }
+            return detail;
+        }
+
+        /// <summary>
+        /// 按回复记录Id补充该轮的思考过程/工具调用（从消息存储还原）与 AI 相关日志（绑定日志）
+        /// </summary>
+        private static async Task FillTurnLogsAsync(AITokenUsageDetailDto detail, int tenantId, long historyId)
+        {
+            using var db = new KevinDbContext();
+
+            // 从消息存储还原该条回复对应的思考过程与工具调用（与聊天页展示同源）
+            var storeRows = await db.Set<TAIChatMessageStore>()
+                .AsNoTracking()
+                .Where(t => t.IsDelete == false && t.TenantId == tenantId && t.AIChatHistorysId == historyId)
+                .OrderBy(t => t.CreateTime).ThenBy(t => t.Id)
+                .Select(t => new { t.Role, t.MessageText, t.SerializedMessage })
+                .ToListAsync();
+            if (storeRows.Count > 0)
+            {
+                var log = AIHistoryContentExtractor.Extract(
+                    storeRows.Select(t => new AIHistoryContentExtractor.ExtractMessage(t.Role, t.MessageText, t.SerializedMessage)));
+                detail.AIReasoningContent = log.Reasoning;
+                detail.AIToolsContent = log.Tools;
+            }
+
+            // 绑定日志：知识库/网络搜索/系统提示词/文件内容（推荐问题为追问 JSON、群聊工具/思考日志已有专门展示区，均不重复列入）
+            var bindLogs = await db.Set<TAIChatHistorysBindLog>()
+                .AsNoTracking()
+                .Where(t => t.IsDelete == false && t.TenantId == tenantId && t.AIChatHistorysId == historyId)
+                .OrderBy(t => t.CreateTime).ThenBy(t => t.Id)
+                .Select(t => new { LogType = (int)t.LogType, t.LogContent })
+                .ToListAsync();
+
+            // 消息存储未还原出日志时（如群聊将工具/思考日志落在绑定日志），回退取绑定日志中的对应记录
+            if (string.IsNullOrEmpty(detail.AIReasoningContent))
+            {
+                detail.AIReasoningContent = bindLogs.FirstOrDefault(t => t.LogType == (int)AIChatHistorysBindLogEnums.ReasoningLog)?.LogContent;
+            }
+            if (string.IsNullOrEmpty(detail.AIToolsContent))
+            {
+                detail.AIToolsContent = bindLogs.FirstOrDefault(t => t.LogType == (int)AIChatHistorysBindLogEnums.ToolsLog)?.LogContent;
+            }
+
+            detail.BindLogs = bindLogs
+                .Where(t => t.LogType != (int)AIChatHistorysBindLogEnums.RecommendQuestions
+                    && t.LogType != (int)AIChatHistorysBindLogEnums.ToolsLog
+                    && t.LogType != (int)AIChatHistorysBindLogEnums.ReasoningLog
+                    && !string.IsNullOrWhiteSpace(t.LogContent))
+                .Select(t => new AITokenUsageBindLogDto
+                {
+                    LogType = t.LogType,
+                    LogContent = t.LogContent
+                }).ToList();
         }
 
         #endregion

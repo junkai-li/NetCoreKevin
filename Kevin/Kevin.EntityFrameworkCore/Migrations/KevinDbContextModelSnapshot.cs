@@ -2782,6 +2782,127 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         });
                 });
 
+            modelBuilder.Entity("kevin.Domain.Entities.AI.TAISkillCallLog", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasComment("主键标识ID");
+
+                    b.Property<long?>("AIChatHistorysId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("a_i_chat_historys_id")
+                        .HasComment("聊天记录Id");
+
+                    b.Property<long>("AIChatsId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("a_i_chats_id")
+                        .HasComment("对话Id");
+
+                    b.Property<long?>("AppId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("app_id")
+                        .HasComment("智能体Id");
+
+                    b.Property<string>("AppName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("app_name")
+                        .HasComment("智能体名称");
+
+                    b.Property<DateTime>("CreateTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("create_time")
+                        .HasComment("创建时间");
+
+                    b.Property<DateTime?>("DeleteTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("delete_time")
+                        .HasComment("删除时间");
+
+                    b.Property<double>("DurationMs")
+                        .HasColumnType("double")
+                        .HasColumnName("duration_ms")
+                        .HasComment("响应耗时（毫秒）");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)")
+                        .HasColumnName("error_message")
+                        .HasComment("失败原因");
+
+                    b.Property<ulong>("IsDelete")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_delete")
+                        .HasComment("是否删除");
+
+                    b.Property<ulong>("IsSuccess")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_success")
+                        .HasComment("是否调用成功");
+
+                    b.Property<Guid?>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("char(36)")
+                        .HasColumnName("row_version")
+                        .HasComment("行版本标记");
+
+                    b.Property<string>("SkillName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("skill_name")
+                        .HasComment("技能名称");
+
+                    b.Property<string>("SkillType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)")
+                        .HasColumnName("skill_type")
+                        .HasComment("技能类型");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int")
+                        .HasColumnName("tenant_id")
+                        .HasComment("租户ID_Code");
+
+                    b.Property<string>("ToolName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("tool_name")
+                        .HasComment("调用工具名");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id")
+                        .HasComment("操作人Id");
+
+                    b.Property<uint>("xmin")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("xmin")
+                        .HasComment("行版本标记");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreateTime");
+
+                    b.HasIndex("DeleteTime");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("SkillName", "SkillType");
+
+                    b.HasIndex("TenantId", "CreateTime");
+
+                    b.ToTable("t_a_i_skill_call_log", null, t =>
+                        {
+                            t.HasComment("AI 技能调用日志");
+                        });
+                });
+
             modelBuilder.Entity("kevin.Domain.Entities.AI.TAISkillToolBindId", b =>
                 {
                     b.Property<long>("Id")
@@ -5642,6 +5763,23 @@ namespace Kevin.EntityFrameworkCore.Migrations
                             CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
                             CreateUserId = 4514140314251222771L,
                             FullName = "菜单/AI管理/用户额度管理",
+                            IsDelete = 0ul,
+                            IsManual = 1ul,
+                            Module = "AIManagement",
+                            ModuleName = "AI管理",
+                            PermissionType = 1,
+                            TenantId = 1000
+                        },
+                        new
+                        {
+                            Id = "1000/Menu/AIManagement/AISkillCallLog",
+                            Action = "AISkillCallLog",
+                            ActionName = "技能调用日志",
+                            Area = "Menu",
+                            AreaName = "菜单",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            FullName = "菜单/AI管理/技能调用日志",
                             IsDelete = 0ul,
                             IsManual = 1ul,
                             Module = "AIManagement",

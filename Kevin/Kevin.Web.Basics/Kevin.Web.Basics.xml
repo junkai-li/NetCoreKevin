@@ -331,6 +331,27 @@
             <param name="Id"></param>
             <returns></returns>
         </member>
+        <member name="T:Kevin.Web.Basics.AI.AISkillCallLogController">
+            <summary>
+            技能调用日志（按技能聚合统计 + 调用明细）
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AISkillCallLogController.GetSummary(kevin.Domain.Share.Dtos.AI.AISkillCallLogPagePar)">
+            <summary>
+            技能调用统计汇总（总览 + 按技能聚合：调用次数/累计与平均响应耗时）
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AISkillCallLogController.GetPage(kevin.Domain.Share.Dtos.AI.AISkillCallLogPagePar)">
+            <summary>
+            技能调用日志明细分页
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AISkillCallLogController.GetDetail(System.Int64)">
+            <summary>
+            技能调用日志详情（含调用参数与结果摘要）
+            </summary>
+            <param name="Id">技能调用日志Id</param>
+        </member>
         <member name="T:Kevin.Web.Basics.AI.AITokenUsageController">
             <summary>
             Token 消耗统计（我的 Token 消耗 + AI 管理全平台统计）

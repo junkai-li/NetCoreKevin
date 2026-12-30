@@ -32,6 +32,7 @@ import OpenAICompatibleKey from '@/pages/ai/OpenAICompatibleKey.vue';
 import MyTokenUsage from '@/pages/ai/MyTokenUsage.vue';
 import TokenUsageManagement from '@/pages/ai/TokenUsageManagement.vue';
 import TokenQuotaManagement from '@/pages/ai/TokenQuotaManagement.vue';
+import SkillCallLog from '@/pages/ai/SkillCallLog.vue';
 //组织架构相关页面
 import PositionManagement from '@/pages/organizational/PositionManagement.vue';
 import DepartmentManagement from '@/pages/organizational/DepartmentManagement.vue';
@@ -203,6 +204,11 @@ const routes = [
         path: 'aimanagement/aitokenquota',
         name: 'aitokenquota',
         component: TokenQuotaManagement
+      },
+      {
+        path: 'aimanagement/aiskillcalllog',
+        name: 'aiskillcalllog',
+        component: SkillCallLog
       },
       {
         path: 'position/management',

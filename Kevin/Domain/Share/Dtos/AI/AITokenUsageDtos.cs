@@ -305,6 +305,15 @@ namespace kevin.Domain.Share.Dtos.AI
         /// <summary>回复内容（完整）</summary>
         public string? AnswerContent { get; set; }
 
+        /// <summary>思考过程（从消息存储还原，与聊天页展示同源）</summary>
+        public string? AIReasoningContent { get; set; }
+
+        /// <summary>调用工具（从消息存储还原的工具调用/返回日志）</summary>
+        public string? AIToolsContent { get; set; }
+
+        /// <summary>AI相关日志（知识库/网络搜索/系统提示词/文件内容等绑定日志）</summary>
+        public List<AITokenUsageBindLogDto> BindLogs { get; set; } = new();
+
         /// <summary>回复智能体名称（群聊发言智能体）</summary>
         public string? AuthorName { get; set; }
 
@@ -340,6 +349,18 @@ namespace kevin.Domain.Share.Dtos.AI
 
         /// <summary>消耗时间</summary>
         public DateTime CreateTime { get; set; }
+    }
+
+    /// <summary>
+    /// Token 消耗明细详情关联的 AI 日志（绑定日志）
+    /// </summary>
+    public class AITokenUsageBindLogDto
+    {
+        /// <summary>日志类型（1知识库 2网络搜索 3系统提示词 4文件内容）</summary>
+        public int LogType { get; set; }
+
+        /// <summary>日志内容</summary>
+        public string LogContent { get; set; } = "";
     }
 
     /// <summary>

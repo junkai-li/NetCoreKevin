@@ -331,6 +331,7 @@ import OpenAICompatibleKey from "./ai/OpenAICompatibleKey.vue";
 import MyTokenUsage from "./ai/MyTokenUsage.vue";
 import TokenUsageManagement from "./ai/TokenUsageManagement.vue";
 import TokenQuotaManagement from "./ai/TokenQuotaManagement.vue";
+import SkillCallLog from "./ai/SkillCallLog.vue";
 import PositionManagement from "./organizational/PositionManagement.vue";
 import DepartmentManagement from "./organizational/DepartmentManagement.vue";
 import TenantManagement from "./TenantManagement.vue";
@@ -369,6 +370,7 @@ const routeComponentMap = {
   'ai-groupchatmg': AiGroupChatMg,
   'ai-tokenusage': TokenUsageManagement,
   'ai-tokenquota': TokenQuotaManagement,
+  'ai-skillcalllog': SkillCallLog,
   'my-message': MyMessages,
   'my-ai-chat': MyAIChat,
   'my-group-chat': MyGroupChat,
@@ -420,6 +422,7 @@ const pageTitleMap = {
   'ai-groupchatmg': '智能体群聊管理',
   'ai-tokenusage': 'Token消耗统计',
   'ai-tokenquota': '用户额度管理',
+  'ai-skillcalllog': '技能调用日志',
   'my-message': '我的消息',
   'my-ai-chat': '我的AI对话',
   'my-group-chat': '我的群聊',
@@ -498,6 +501,7 @@ const routePathMap = {
   'ai-groupchatmg': '/home/aimanagement/aigroupchatmg',
   'ai-tokenusage': '/home/aimanagement/aitokenusage',
   'ai-tokenquota': '/home/aimanagement/aitokenquota',
+  'ai-skillcalllog': '/home/aimanagement/aiskillcalllog',
   'my-message': '/home/my/message',
   'my-ai-chat': '/home/my/ai-chat',
   'my-group-chat': '/home/my/group-chat',
@@ -719,7 +723,8 @@ const menuList = ref([
       { key: 'ai-skilltoolmg', title: 'AI技能工具管理', permission: 'Menu/AIManagement/AISkillToolManagement', icon: ToolOutlined },
       { key: 'ai-groupchatmg', title: '智能体群聊管理', permission: 'Menu/AIManagement/AIGroupChatManagement', icon: TeamOutlined },
       { key: 'ai-tokenusage', title: 'Token消耗统计', permission: 'Menu/AIManagement/AITokenUsage', icon: PieChartOutlined },
-      { key: 'ai-tokenquota', title: '用户额度管理', permission: 'Menu/AIManagement/AIUserTokenQuota', icon: WalletOutlined }
+      { key: 'ai-tokenquota', title: '用户额度管理', permission: 'Menu/AIManagement/AIUserTokenQuota', icon: WalletOutlined },
+      { key: 'ai-skillcalllog', title: '技能调用日志', permission: 'Menu/AIManagement/AISkillCallLog', icon: AuditOutlined }
     ]
   },
   {

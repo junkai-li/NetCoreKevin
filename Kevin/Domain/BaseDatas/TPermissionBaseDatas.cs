@@ -327,6 +327,22 @@ Action="AIUserTokenQuota",
                CreateUserId=TUserBaseData.TUsers[0].Id
            },
                new TPermission() {
+               Id=TenantHelper.GetSettingsTenantId()+"/Menu/AIManagement/AISkillCallLog",
+               PermissionType= 1,
+               Area="Menu",
+               AreaName="菜单",
+               Module="AIManagement",
+               ModuleName="AI管理",
+               Action="AISkillCallLog",
+               ActionName="技能调用日志",
+               FullName="菜单/AI管理/技能调用日志",
+               TenantId=TenantHelper.GetSettingsTenantId().ToTryInt32(),
+               CreateTime = DateTime.Parse("2020-01-01 00:00:01"),
+               IsDelete=false,
+               IsManual=true,
+               CreateUserId=TUserBaseData.TUsers[0].Id
+           },
+               new TPermission() {
                Id=TenantHelper.GetSettingsTenantId()+"/Menu/OrganizationalManagement",
                PermissionType= 1,
                Area="Menu",

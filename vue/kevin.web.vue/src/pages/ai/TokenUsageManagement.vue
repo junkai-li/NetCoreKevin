@@ -470,6 +470,26 @@
             <div class="dialog-label answer-label">AI 回复</div>
             <div class="dialog-content">{{ detailData.answerContent || '（无回复内容）' }}</div>
           </div>
+          <a-collapse
+            v-if="detailData.aiReasoningContent || detailData.aiToolsContent || (detailData.bindLogs && detailData.bindLogs.length > 0)"
+            class="detail-collapse"
+            ghost
+          >
+            <a-collapse-panel v-if="detailData.aiReasoningContent" key="reasoning" header="思考过程">
+              <div class="collapse-content">{{ detailData.aiReasoningContent }}</div>
+            </a-collapse-panel>
+            <a-collapse-panel v-if="detailData.aiToolsContent" key="tools" header="调用工具">
+              <div class="collapse-content tools-content">{{ detailData.aiToolsContent }}</div>
+            </a-collapse-panel>
+            <a-collapse-panel v-if="detailData.bindLogs && detailData.bindLogs.length > 0" key="logs" header="AI相关日志">
+              <div class="collapse-content">
+                <div v-for="(log, index) in detailData.bindLogs" :key="index" class="log-item">
+                  <span class="log-type-tag">{{ getLogTypeName(log.logType) }}</span>
+                  <span class="log-text">{{ log.logContent }}</span>
+                </div>
+              </div>
+            </a-collapse-panel>
+          </a-collapse>
         </div>
         <a-empty v-else-if="!detailLoading" description="暂无详情数据" />
       </a-spin>
@@ -788,6 +808,20 @@ const openDetail = async (record) => {
   } finally {
     detailLoading.value = false;
   }
+};
+
+// AI相关日志类型名称
+const getLogTypeName = (logType) => {
+  const types = {
+    1: '知识库',
+    2: '网络搜索',
+    3: '系统提示词',
+    4: '文件内容',
+    5: '推荐问题',
+    6: '工具调用',
+    7: '思考过程',
+  };
+  return types[logType] || '其他日志';
 };
 
 onMounted(() => {

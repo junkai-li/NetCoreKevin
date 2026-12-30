@@ -68,6 +68,9 @@ namespace kevin.Application.Services.AI
         /// <summary>子智能体调用记录器：每次子智能体工具调用写一条隐藏对话 + TAIChatHistorys 完成展示与 token 记账</summary>
         private readonly SubAgentChatRecorder _subAgentChatRecorder;
 
+        /// <summary>技能调用日志记录器：包装智能体挂载的工具/上下文提供器，记录每次技能/工具调用的操作人/智能体/对话/耗时</summary>
+        private readonly SkillCallLogRecorder _skillCallLogRecorder;
+
         public AIAppsService(IHttpContextAccessor _httpContextAccessor, IAIAppsRp _aIAppsRp,
             IAISkillToolManagementService aISkillToolManagementService, IAISkillToolBindIdService aISkillToolBindIdService, IAIAppsBindIdService aIAppsBindIdService,
             IKevinAIChatMessageStore kevinAIChatMessageStore, IAIAgentToolSkillService aIAgentToolSkillService, IAIModelsService aIModelsService, IAIPromptsService aIPromptsService,
@@ -94,6 +97,7 @@ namespace kevin.Application.Services.AI
             this._aIAgentMemoryService = aIAgentMemoryService;
             this._userAIContextService = userAIContextService;
             this._subAgentChatRecorder = new SubAgentChatRecorder(serviceScopeFactory, aIShareInfoService, CurrentUser);
+            this._skillCallLogRecorder = new SkillCallLogRecorder(serviceScopeFactory, aIShareInfoService, CurrentUser);
         }
 
         /// <summary>
@@ -635,6 +639,7 @@ namespace kevin.Application.Services.AI
             MountPlanContextProviders(chatAgOs);
             ApplyExternalToolConstraints(chatAgOs, par);
             DedupeAndSortTools(chatAgOs);
+            WrapSkillCallLog(aiapp, par, chatAgOs, aIChatHistorysId);
             #endregion
             return chatAgOs;
         }
@@ -720,6 +725,7 @@ namespace kevin.Application.Services.AI
             await TryMountImageGenToolAsync(aiapp, chatAgOs);
             await MountSkillsAsync(aiapp, chatAgOs);
             DedupeAndSortTools(chatAgOs);
+            WrapSkillCallLog(aiapp, par, chatAgOs, null);
             #endregion
 
             var aiAgent = await aIAgentService.CreateOpenAIAgent(new AISetting
@@ -931,6 +937,43 @@ namespace kevin.Application.Services.AI
                     .Select(g => g.First())
                     .OrderBy(t => t.Name, StringComparer.Ordinal)
                     .ToList();
+            }
+        }
+
+        /// <summary>
+        /// 技能调用日志包装：把本轮挂载的工具（ChatOptions.Tools）与上下文提供器（AIContextProviders，动态提供技能/待办/模式工具）
+        /// 统一包上一层记录代理，记录每次调用的操作人/智能体/对话/耗时。
+        /// 包装失败只记日志，不影响智能体正常构建。
+        /// </summary>
+        private void WrapSkillCallLog(AIAppsDto aiapp, AIChatHistorysDto? par, ChatClientAgentOptions chatAgOs, long? aIChatHistorysId)
+        {
+            try
+            {
+                var hasTools = chatAgOs.ChatOptions?.Tools is { Count: > 0 };
+                var hasProviders = chatAgOs.AIContextProviders != null && chatAgOs.AIContextProviders.Any();
+                if (!hasTools && !hasProviders) return;
+                var context = _skillCallLogRecorder.BuildContext(aiapp.Id, aiapp.Name ?? "", par?.AIChatsId ?? 0, aIChatHistorysId);
+                if (hasTools)
+                {
+                    var tools = chatAgOs.ChatOptions!.Tools!;
+                    for (var i = 0; i < tools.Count; i++)
+                    {
+                        if (tools[i] is AIFunction function && function is not SkillCallLoggingAIFunction)
+                        {
+                            tools[i] = new SkillCallLoggingAIFunction(function, _skillCallLogRecorder, context, SkillCallLogClassifier.ResolveSkillType(function));
+                        }
+                    }
+                }
+                if (hasProviders)
+                {
+                    chatAgOs.AIContextProviders = chatAgOs.AIContextProviders!
+                        .Select(p => p is SkillCallLoggingAIContextProvider ? p : new SkillCallLoggingAIContextProvider(p, _skillCallLogRecorder, context))
+                        .ToList();
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.logger.Error($"技能调用日志：包装智能体 {aiapp?.Name}(Id={aiapp?.Id}) 工具失败（已忽略）：{ex.Message}", ex);
             }
         }
 
