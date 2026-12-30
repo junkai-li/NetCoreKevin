@@ -3,8 +3,8 @@
     <!-- 欢迎区 + 快捷入口 -->
     <div class="welcome-card">
       <div class="welcome-text">
-        <h1>欢迎来到 AI 智能体后台管理系统主页</h1>
-        <p>您已成功登录系统</p>
+        <h1>欢迎回来，<span class="welcome-user-name">{{ userName }}</span></h1>
+        <p>欢迎来到 AI 智能体后台管理系统主页</p>
       </div>
       <div class="quick-entries">
         <a-button type="primary" @click="goTo('/home/my/ai-token-usage')">
@@ -153,6 +153,48 @@
         </a-card>
       </a-col>
     </a-row>
+
+    <!-- 近一周消耗趋势与智能体占比 -->
+    <a-row :gutter="[16, 16]" class="chart-row">
+      <a-col :xs="24" :lg="15">
+        <a-card class="dash-card" :bordered="false">
+          <div class="dash-card-head">
+            <div class="dash-card-title">
+              <span class="dash-icon tone-blue"><LineChartOutlined /></span>
+              <div>
+                <div class="dash-title-main">每日消耗趋势</div>
+                <div class="dash-title-desc">近一周 · 按天统计</div>
+              </div>
+            </div>
+            <a-button type="link" size="small" @click="goTo('/home/my/ai-token-usage')">
+              查看详情<ArrowRightOutlined />
+            </a-button>
+          </div>
+          <a-spin :spinning="usageLoading">
+            <TokenTrendChart :data="usageTrend" range="week" height="300px" />
+          </a-spin>
+        </a-card>
+      </a-col>
+      <a-col :xs="24" :lg="9">
+        <a-card class="dash-card" :bordered="false">
+          <div class="dash-card-head">
+            <div class="dash-card-title">
+              <span class="dash-icon tone-primary"><PieChartOutlined /></span>
+              <div>
+                <div class="dash-title-main">智能体消耗占比</div>
+                <div class="dash-title-desc">近一周 · 按智能体统计</div>
+              </div>
+            </div>
+            <a-button type="link" size="small" @click="goTo('/home/my/ai-token-usage')">
+              查看详情<ArrowRightOutlined />
+            </a-button>
+          </div>
+          <a-spin :spinning="usageLoading">
+            <TokenAppPieChart :appStats="usageAppStats" height="300px" />
+          </a-spin>
+        </a-card>
+      </a-col>
+    </a-row>
   </div>
 </template>
 
@@ -161,18 +203,32 @@ import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   ArrowRightOutlined,
+  LineChartOutlined,
   MessageOutlined,
   PieChartOutlined,
   RobotOutlined,
   ThunderboltOutlined,
   WalletOutlined,
 } from '@ant-design/icons-vue';
+import TokenTrendChart from '@/components/TokenTrendChart.vue';
+import TokenAppPieChart from '@/components/TokenAppPieChart.vue';
 import { GetMyNoReadCount } from '@/api/message.js';
 import { getMyTokenUsageSummary } from '@/api/ai/aitokenusage';
 import { getMyTokenQuota } from '@/api/ai/aiTokenQuota';
 import { formatTokenFull, formatTokenShort, toNumber } from '@/utils/tokenFormat';
 
 const router = useRouter();
+
+// 当前登录用户名称（登录时由 /api/User/GetUser 写入 localStorage）
+const userName = ref('管理员');
+try {
+  const raw = localStorage.getItem('user');
+  const user = raw ? JSON.parse(raw) : null;
+  if (user?.name) userName.value = user.name;
+  else if (user?.nickName) userName.value = user.nickName;
+} catch {
+  /* ignore */
+}
 
 // 快捷跳转（单页面/标签页两种模式下 kevinHome 均会按路由切换或打开对应页签）
 const goTo = (path) => {
@@ -192,11 +248,15 @@ const usage = ref({
   totalCount: 0,
 });
 
+const usageTrend = ref([]);
+const usageAppStats = ref([]);
+
 const loadUsage = async () => {
   usageLoading.value = true;
   try {
     const res = await getMyTokenUsageSummary('week');
-    const overview = res?.data?.overview || {};
+    const data = res?.data || {};
+    const overview = data.overview || {};
     usage.value = {
       todayTokens: toNumber(overview.todayTokens),
       weekTokens: toNumber(overview.weekTokens),
@@ -207,6 +267,23 @@ const loadUsage = async () => {
       monthCount: toNumber(overview.monthCount),
       totalCount: toNumber(overview.totalCount),
     };
+    usageTrend.value = (data.trend || []).map((t) => ({
+      date: t.date,
+      tokens: toNumber(t.tokens),
+      inputTokens: toNumber(t.inputTokens),
+      outputTokens: toNumber(t.outputTokens),
+      cachedInputTokens: toNumber(t.cachedInputTokens),
+      cacheHitRate: toNumber(t.cacheHitRate),
+      estimatedCost: toNumber(t.estimatedCost),
+      count: toNumber(t.count),
+    }));
+    usageAppStats.value = (data.appStats || []).map((t) => ({
+      ...t,
+      appName: t.appName || '未知智能体',
+      callCount: toNumber(t.callCount),
+      totalTokens: toNumber(t.totalTokens),
+      percent: toNumber(t.percent),
+    }));
   } catch (error) {
     console.error('获取Token消耗统计失败:', error);
   } finally {
@@ -303,6 +380,13 @@ onMounted(() => {
   margin-bottom: 6px;
 }
 
+.welcome-user-name {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-left: 2px;
+}
+
 .welcome-card p {
   color: rgba(0, 0, 0, 0.45);
   font-size: 13px;
@@ -320,6 +404,10 @@ onMounted(() => {
   border-radius: 14px;
   border: 1px solid #eef2f7;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 10px 28px -22px rgba(15, 35, 95, 0.25);
+}
+
+.chart-row {
+  margin-top: 16px;
 }
 
 .dash-card :deep(.ant-card-body) {
@@ -507,5 +595,18 @@ onMounted(() => {
 .message-count-unit {
   font-size: 13px;
   color: #6b7280;
+}
+
+/* ghost 主按钮：全局 buttons.css 用 !important 把背景刷成主题色，与 antd ghost 的主题色文字同色导致文字隐形，这里恢复透明背景+主题色文字 */
+:deep(.ant-btn-background-ghost.ant-btn-primary) {
+  background: transparent !important;
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+}
+
+:deep(.ant-btn-background-ghost.ant-btn-primary:hover),
+:deep(.ant-btn-background-ghost.ant-btn-primary:focus) {
+  background: var(--accent) !important;
+  color: #fff !important;
 }
 </style>
