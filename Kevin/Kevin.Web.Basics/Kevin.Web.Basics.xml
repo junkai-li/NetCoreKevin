@@ -381,6 +381,16 @@
             </summary>
             <returns></returns>
         </member>
+        <member name="M:Kevin.Web.Basics.AI.AIUserTokenQuotaController.GetCurrentMonthPage(kevin.Domain.Share.Dtos.AI.AIUserTokenQuotaPagePar)">
+            <summary>
+            获取当前租户当月用户 Token 额度分页列表（管理页）
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.AI.AIUserTokenQuotaController.AdjustQuota(kevin.Domain.Share.Dtos.AI.AIUserTokenQuotaAdjustDto)">
+            <summary>
+            调整指定用户当月 Token 总额度（管理页）
+            </summary>
+        </member>
         <member name="T:Kevin.Web.Basics.AI.Organizational.DepartmentController">
             <summary>
             部门管理

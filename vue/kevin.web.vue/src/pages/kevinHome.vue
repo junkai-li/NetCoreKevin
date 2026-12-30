@@ -143,7 +143,7 @@
             </a-badge>
             <template #overlay>
               <a-menu class="notification-menu">
-                <a-menu-item>{{ noReadCount > 0 ? `您有${noReadCount}条未读消息` : '暂无未读消息' }}</a-menu-item>
+                <a-menu-item key="my-message" @click="handleMenuClick({ key: 'my-message' })">{{ noReadCount > 0 ? `您有${noReadCount}条未读消息` : '暂无未读消息' }}</a-menu-item>
               </a-menu>
             </template>
           </a-dropdown>
@@ -285,6 +285,7 @@ import {
   CodeOutlined,
   HistoryOutlined,
   PieChartOutlined,
+  WalletOutlined,
   FullscreenOutlined,
   FullscreenExitOutlined,
   CloseOutlined,
@@ -329,6 +330,7 @@ import MyAgentMemories from "./ai/MyAgentMemories.vue";
 import OpenAICompatibleKey from "./ai/OpenAICompatibleKey.vue";
 import MyTokenUsage from "./ai/MyTokenUsage.vue";
 import TokenUsageManagement from "./ai/TokenUsageManagement.vue";
+import TokenQuotaManagement from "./ai/TokenQuotaManagement.vue";
 import PositionManagement from "./organizational/PositionManagement.vue";
 import DepartmentManagement from "./organizational/DepartmentManagement.vue";
 import TenantManagement from "./TenantManagement.vue";
@@ -366,6 +368,7 @@ const routeComponentMap = {
   'ai-skilltoolmg': AiSkillToolMg,
   'ai-groupchatmg': AiGroupChatMg,
   'ai-tokenusage': TokenUsageManagement,
+  'ai-tokenquota': TokenQuotaManagement,
   'my-message': MyMessages,
   'my-ai-chat': MyAIChat,
   'my-group-chat': MyGroupChat,
@@ -416,6 +419,7 @@ const pageTitleMap = {
   'ai-skilltoolmg': 'AI技能工具管理',
   'ai-groupchatmg': '智能体群聊管理',
   'ai-tokenusage': 'Token消耗统计',
+  'ai-tokenquota': '用户额度管理',
   'my-message': '我的消息',
   'my-ai-chat': '我的AI对话',
   'my-group-chat': '我的群聊',
@@ -493,6 +497,7 @@ const routePathMap = {
   'ai-skilltoolmg': '/home/aimanagement/aiskilltoolmg',
   'ai-groupchatmg': '/home/aimanagement/aigroupchatmg',
   'ai-tokenusage': '/home/aimanagement/aitokenusage',
+  'ai-tokenquota': '/home/aimanagement/aitokenquota',
   'my-message': '/home/my/message',
   'my-ai-chat': '/home/my/ai-chat',
   'my-group-chat': '/home/my/group-chat',
@@ -713,7 +718,8 @@ const menuList = ref([
       { key: 'ai-modelmg', title: '模型配置管理', permission: 'Menu/AIManagement/AIModelManagement', icon: SettingOutlined },
       { key: 'ai-skilltoolmg', title: 'AI技能工具管理', permission: 'Menu/AIManagement/AISkillToolManagement', icon: ToolOutlined },
       { key: 'ai-groupchatmg', title: '智能体群聊管理', permission: 'Menu/AIManagement/AIGroupChatManagement', icon: TeamOutlined },
-      { key: 'ai-tokenusage', title: 'Token消耗统计', permission: 'Menu/AIManagement/AITokenUsage', icon: PieChartOutlined }
+      { key: 'ai-tokenusage', title: 'Token消耗统计', permission: 'Menu/AIManagement/AITokenUsage', icon: PieChartOutlined },
+      { key: 'ai-tokenquota', title: '用户额度管理', permission: 'Menu/AIManagement/AIUserTokenQuota', icon: WalletOutlined }
     ]
   },
   {

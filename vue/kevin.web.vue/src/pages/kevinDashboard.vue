@@ -1,111 +1,280 @@
 <template>
   <div class="dashboard-container">
+    <!-- 欢迎区 + 快捷入口 -->
     <div class="welcome-card">
-      <h1>欢迎来到AI智能体后台管理系统主页</h1>
-      <p>您已成功登录系统</p>
-      <div class="welcome-stats">
-        <div class="stat-item">
-          <span class="stat-value">{{ userCount }}</span>
-          <span class="stat-label">用户数</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-value">{{myNoReadCount}}</span>
-          <span class="stat-label">我的未读消息</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-value">98%</span>
-          <span class="stat-label">系统健康度</span>
-        </div>
+      <div class="welcome-text">
+        <h1>欢迎来到 AI 智能体后台管理系统主页</h1>
+        <p>您已成功登录系统</p>
+      </div>
+      <div class="quick-entries">
+        <a-button type="primary" @click="goTo('/home/my/ai-token-usage')">
+          <template #icon><PieChartOutlined /></template>
+          消耗统计
+        </a-button>
+        <a-button @click="goTo('/home/my/message')">
+          <template #icon><MessageOutlined /></template>
+          我的消息
+        </a-button>
+        <a-button @click="goTo('/home/my/ai-chat')">
+          <template #icon><RobotOutlined /></template>
+          我的AI对话
+        </a-button>
       </div>
     </div>
-    
-    <div class="info-cards">
-      <a-card class="info-card" title="系统状态">
-        <p>系统运行正常</p>
-        <p>最后更新: 2025-11-13 12:00</p>
-      </a-card>
-      
-      <a-card class="info-card" title="最新消息">
-        <p>系统将在今晚进行维护</p>
-        <p>预计时间: 2小时</p>
-      </a-card>
-      
-      <a-card class="info-card" title="快捷操作">
-        <a-button type="primary" @click="showAddUserModal">添加用户</a-button>
-        <!-- <a-button type="primary" ghost style="margin-left: 10px;">系统设置</a-button> -->
-      </a-card>
-    </div>
-      <!-- 用户管理模态框 -->
-    <UserAddEdit
-      :visible="userModalVisible"
-      :title="userModalTitle"
-      :user="currentUser"
-      @ok="handleUserModalOk"
-      @cancel="handleUserModalCancel"
-    />
+
+    <!-- 数据概览 -->
+    <a-row :gutter="[16, 16]">
+      <!-- Token 消耗统计 -->
+      <a-col :xs="24" :lg="10">
+        <a-card class="dash-card" :bordered="false">
+          <div class="dash-card-head">
+            <div class="dash-card-title">
+              <span class="dash-icon tone-blue"><ThunderboltOutlined /></span>
+              <div>
+                <div class="dash-title-main">Token 消耗统计</div>
+                <div class="dash-title-desc">个人对话与自动任务的 Token 消耗</div>
+              </div>
+            </div>
+            <a-button type="link" size="small" @click="goTo('/home/my/ai-token-usage')">
+              查看详情<ArrowRightOutlined />
+            </a-button>
+          </div>
+          <a-spin :spinning="usageLoading">
+            <div class="usage-grid">
+              <div class="usage-tile">
+                <span class="usage-label">今日消耗</span>
+                <a-tooltip :title="formatTokenFull(usage.todayTokens)">
+                  <span class="usage-value">{{ formatTokenShort(usage.todayTokens) }}</span>
+                </a-tooltip>
+                <span class="usage-sub">{{ usage.todayCount }} 次调用</span>
+              </div>
+              <div class="usage-tile">
+                <span class="usage-label">近 7 天消耗</span>
+                <a-tooltip :title="formatTokenFull(usage.weekTokens)">
+                  <span class="usage-value">{{ formatTokenShort(usage.weekTokens) }}</span>
+                </a-tooltip>
+                <span class="usage-sub">{{ usage.weekCount }} 次调用</span>
+              </div>
+              <div class="usage-tile">
+                <span class="usage-label">近 30 天消耗</span>
+                <a-tooltip :title="formatTokenFull(usage.monthTokens)">
+                  <span class="usage-value">{{ formatTokenShort(usage.monthTokens) }}</span>
+                </a-tooltip>
+                <span class="usage-sub">{{ usage.monthCount }} 次调用</span>
+              </div>
+              <div class="usage-tile">
+                <span class="usage-label">累计消耗</span>
+                <a-tooltip :title="formatTokenFull(usage.totalTokens)">
+                  <span class="usage-value">{{ formatTokenShort(usage.totalTokens) }}</span>
+                </a-tooltip>
+                <span class="usage-sub">{{ usage.totalCount }} 次调用</span>
+              </div>
+            </div>
+          </a-spin>
+        </a-card>
+      </a-col>
+
+      <!-- 当月使用额度 -->
+      <a-col :xs="24" :lg="8">
+        <a-card class="dash-card" :bordered="false">
+          <div class="dash-card-head">
+            <div class="dash-card-title">
+              <span class="dash-icon tone-primary"><WalletOutlined /></span>
+              <div>
+                <div class="dash-title-main">当月使用额度</div>
+                <div class="dash-title-desc">{{ quotaMonthLabel }} · 每月 1 日自动重置</div>
+              </div>
+            </div>
+            <a-button type="link" size="small" @click="goTo('/home/my/ai-token-usage')">
+              查看详情<ArrowRightOutlined />
+            </a-button>
+          </div>
+          <a-spin :spinning="quotaLoading">
+            <div class="quota-total-row">
+              <span class="quota-total-label">当月总额度</span>
+              <a-tooltip :title="formatTokenFull(quota.totalQuota)">
+                <span class="quota-total-value">{{ formatTokenShort(quota.totalQuota) }}</span>
+              </a-tooltip>
+            </div>
+            <a-progress
+              :percent="quotaUsagePercent"
+              :show-info="false"
+              :stroke-color="quotaProgressStroke"
+              class="quota-progress"
+            />
+            <div class="quota-meta-row">
+              <div class="quota-meta-item">
+                <span class="quota-meta-label">已用额度</span>
+                <a-tooltip :title="formatTokenFull(quota.usedQuota)">
+                  <span class="quota-meta-value used">{{ formatTokenShort(quota.usedQuota) }}</span>
+                </a-tooltip>
+              </div>
+              <div class="quota-meta-item">
+                <span class="quota-meta-label">剩余额度</span>
+                <a-tooltip :title="formatTokenFull(quota.remainingQuota)">
+                  <span class="quota-meta-value remaining">{{ formatTokenShort(quota.remainingQuota) }}</span>
+                </a-tooltip>
+              </div>
+              <div class="quota-meta-item">
+                <span class="quota-meta-label">使用进度</span>
+                <span class="quota-meta-value">{{ quotaUsagePercent.toFixed(2) }}%</span>
+              </div>
+            </div>
+          </a-spin>
+        </a-card>
+      </a-col>
+
+      <!-- 我的消息 -->
+      <a-col :xs="24" :lg="6">
+        <a-card class="dash-card message-card" :bordered="false">
+          <div class="dash-card-head">
+            <div class="dash-card-title">
+              <span class="dash-icon tone-green"><MessageOutlined /></span>
+              <div>
+                <div class="dash-title-main">我的消息</div>
+                <div class="dash-title-desc">系统通知、公告与私信</div>
+              </div>
+            </div>
+          </div>
+          <a-spin :spinning="messageLoading">
+            <div class="message-body">
+              <div class="message-count-wrap">
+                <a-tooltip :title="`${myNoReadCount} 条未读消息`">
+                  <span class="message-count">{{ myNoReadCount }}</span>
+                </a-tooltip>
+                <span class="message-count-unit">条未读消息</span>
+              </div>
+              <a-button type="primary" ghost @click="goTo('/home/my/message')">
+                <template #icon><MessageOutlined /></template>
+                进入我的消息
+              </a-button>
+            </div>
+          </a-spin>
+        </a-card>
+      </a-col>
+    </a-row>
   </div>
 </template>
 
 <script setup>
-/* eslint-disable no-undef */
-import { ref, onMounted } from 'vue'
-import { getAllUserCount } from '@/api/userapi.js'
-import { GetMyNoReadCount } from '@/api/message.js' 
-import UserAddEdit from '@/components/UserAddEdit.vue'
-// 用户数量
-const userCount = ref(128)
-// not数量
-const myNoReadCount = ref(247)
-// 模态框状态
-const userModalVisible = ref(false);
-const userModalTitle = ref("添加用户");
-// 当前编辑的用户
-const currentUser = ref(null);
-// 显示添加用户模态框
-const showAddUserModal = () => {
-  userModalTitle.value = "添加用户";    
-  userModalVisible.value = true;
-};
-// Emit事件
-const emit = defineEmits(['user-added', 'user-updated', 'user-deleted', 'user-exported', 'load-success', 'load-error']);
+import { ref, computed, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
+import {
+  ArrowRightOutlined,
+  MessageOutlined,
+  PieChartOutlined,
+  RobotOutlined,
+  ThunderboltOutlined,
+  WalletOutlined,
+} from '@ant-design/icons-vue';
+import { GetMyNoReadCount } from '@/api/message.js';
+import { getMyTokenUsageSummary } from '@/api/ai/aitokenusage';
+import { getMyTokenQuota } from '@/api/ai/aiTokenQuota';
+import { formatTokenFull, formatTokenShort, toNumber } from '@/utils/tokenFormat';
 
-// 用户模态框确认
-const handleUserModalOk = async (userData) => {
-  userModalVisible.value = false; 
-    emit('user-added', userData); 
+const router = useRouter();
+
+// 快捷跳转（单页面/标签页两种模式下 kevinHome 均会按路由切换或打开对应页签）
+const goTo = (path) => {
+  router.push(path);
 };
-// 用户模态框取消
-const handleUserModalCancel = () => {
-  userModalVisible.value = false;
-};
-// 获取用户总数
-const fetchUserCount = async () => {
+
+// ===== Token 消耗统计 =====
+const usageLoading = ref(false);
+const usage = ref({
+  todayTokens: 0,
+  weekTokens: 0,
+  monthTokens: 0,
+  totalTokens: 0,
+  todayCount: 0,
+  weekCount: 0,
+  monthCount: 0,
+  totalCount: 0,
+});
+
+const loadUsage = async () => {
+  usageLoading.value = true;
   try {
-    const response = await getAllUserCount()
+    const res = await getMyTokenUsageSummary('week');
+    const overview = res?.data?.overview || {};
+    usage.value = {
+      todayTokens: toNumber(overview.todayTokens),
+      weekTokens: toNumber(overview.weekTokens),
+      monthTokens: toNumber(overview.monthTokens),
+      totalTokens: toNumber(overview.totalTokens),
+      todayCount: toNumber(overview.todayCount),
+      weekCount: toNumber(overview.weekCount),
+      monthCount: toNumber(overview.monthCount),
+      totalCount: toNumber(overview.totalCount),
+    };
+  } catch (error) {
+    console.error('获取Token消耗统计失败:', error);
+  } finally {
+    usageLoading.value = false;
+  }
+};
+
+// ===== 当月使用额度 =====
+const quotaLoading = ref(false);
+const quota = ref({ quotaMonth: 0, totalQuota: 0, usedQuota: 0, remainingQuota: 0 });
+const quotaMonthLabel = computed(() => {
+  const month = quota.value.quotaMonth;
+  if (!month) return '当月';
+  return `${Math.floor(month / 100)} 年 ${String(month % 100).padStart(2, '0')} 月`;
+});
+const quotaUsagePercent = computed(() => {
+  const total = toNumber(quota.value.totalQuota);
+  const used = toNumber(quota.value.usedQuota);
+  if (total <= 0) return used > 0 ? 100 : 0;
+  return Math.min(100, (used / total) * 100);
+});
+const quotaProgressStroke = computed(() => {
+  if (quotaUsagePercent.value >= 90) return { '0%': '#ffb3b3', '100%': '#f5222d' };
+  if (quotaUsagePercent.value >= 70) return { '0%': '#ffe0a3', '100%': '#faad14' };
+  return { '0%': '#7cb8ff', '100%': '#1677ff' };
+});
+
+const loadQuota = async () => {
+  quotaLoading.value = true;
+  try {
+    const res = await getMyTokenQuota();
+    const data = res?.data || {};
+    quota.value = {
+      quotaMonth: toNumber(data.quotaMonth),
+      totalQuota: toNumber(data.totalQuota),
+      usedQuota: toNumber(data.usedQuota),
+      remainingQuota: Math.max(0, toNumber(data.remainingQuota)),
+    };
+  } catch (error) {
+    console.error('获取当月Token额度失败:', error);
+  } finally {
+    quotaLoading.value = false;
+  }
+};
+
+// ===== 我的消息 =====
+const messageLoading = ref(false);
+const myNoReadCount = ref(0);
+
+const loadMessageCount = async () => {
+  messageLoading.value = true;
+  try {
+    const response = await GetMyNoReadCount();
     if (response.code === 200) {
-      userCount.value = response.data
+      myNoReadCount.value = toNumber(response.data);
     }
   } catch (error) {
-    console.error('获取用户数量失败:', error)
+    console.error('获取未读消息数量失败:', error);
+  } finally {
+    messageLoading.value = false;
   }
-}
-// 获取用户总数
-const MyNoReadCount = async () => {
-  try {
-    const response = await GetMyNoReadCount()
-    if (response.code === 200) {
-      myNoReadCount.value = response.data
-    }
-  } catch (error) {
-    console.error('获取未读数量失败:', error)
-  }
-}
+};
 
-// 组件挂载时获取用户数量
 onMounted(() => {
-  fetchUserCount()
-  MyNoReadCount();
-})
+  loadUsage();
+  loadQuota();
+  loadMessageCount();
+});
 </script>
 
 <style scoped>
@@ -114,72 +283,229 @@ onMounted(() => {
 }
 
 .welcome-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
   background: #fff;
-  border-radius: 8px;
-  padding: 28px 24px;
-  margin-bottom: 20px;
-  text-align: center;
-  border: 1px solid #f0f0f0;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  border-radius: 14px;
+  padding: 22px 24px;
+  margin-bottom: 16px;
+  border: 1px solid #eef2f7;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 10px 28px -22px rgba(15, 35, 95, 0.25);
 }
 
 .welcome-card h1 {
   color: rgba(0, 0, 0, 0.88);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .welcome-card p {
   color: rgba(0, 0, 0, 0.45);
-  font-size: 14px;
-  margin-bottom: 24px;
-}
-
-.welcome-stats {
-  display: flex;
-  justify-content: center;
-  gap: 48px;
-  margin-top: 8px;
-  flex-wrap: wrap;
-}
-
-.stat-item {
-  text-align: center;
-}
-
-.stat-value {
-  display: block;
-  font-size: 26px;
-  font-weight: 600;
-  color: var(--accent);
-}
-
-.stat-label {
   font-size: 13px;
-  color: rgba(0, 0, 0, 0.45);
-  margin-top: 4px;
-  display: inline-block;
+  margin-bottom: 0;
 }
 
-.info-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 16px;
-  margin-top: 8px;
+.quick-entries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
-.info-card {
-  border-radius: 8px;
-  border: 1px solid #f0f0f0;
+.dash-card {
+  height: 100%;
+  border-radius: 14px;
+  border: 1px solid #eef2f7;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 10px 28px -22px rgba(15, 35, 95, 0.25);
 }
 
-:deep(.info-card .ant-card-head) {
-  border-bottom: 1px solid #f0f0f0;
+.dash-card :deep(.ant-card-body) {
+  padding: 18px 20px 20px;
+}
+
+.dash-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.dash-card-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dash-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 17px;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.dash-icon.tone-blue {
+  background: linear-gradient(135deg, #1677ff 0%, #4096ff 100%);
+  box-shadow: 0 6px 14px -6px rgba(22, 119, 255, 0.55);
+}
+
+.dash-icon.tone-primary {
+  background: linear-gradient(135deg, #722ed1 0%, #9254de 100%);
+  box-shadow: 0 6px 14px -6px rgba(114, 46, 209, 0.5);
+}
+
+.dash-icon.tone-green {
+  background: linear-gradient(135deg, #389e0d 0%, #73d13d 100%);
+  box-shadow: 0 6px 14px -6px rgba(56, 158, 13, 0.5);
+}
+
+.dash-title-main {
+  font-size: 15px;
   font-weight: 600;
+  color: #1f2937;
+  line-height: 1.3;
 }
 
-:deep(.info-card .ant-card-body) {
-  color: rgba(0, 0, 0, 0.65);
+.dash-title-desc {
+  font-size: 12px;
+  color: #9aa4b2;
+  margin-top: 2px;
+}
+
+/* ===== Token 消耗统计 ===== */
+.usage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.usage-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #e9eef5;
+  background: #f8fafc;
+}
+
+.usage-label {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.usage-value {
+  font-size: 20px;
+  font-weight: 700;
+  color: #1677ff;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-sub {
+  font-size: 12px;
+  color: #9aa4b2;
+}
+
+/* ===== 当月使用额度 ===== */
+.quota-total-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.quota-total-label {
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.quota-total-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: #722ed1;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-progress {
+  margin: 6px 0 14px;
+}
+
+.quota-progress :deep(.ant-progress-bg) {
+  border-radius: 999px;
+}
+
+.quota-meta-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.quota-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #eef2f7;
+  background: #f8fafc;
+}
+
+.quota-meta-label {
+  font-size: 12px;
+  color: #9aa4b2;
+}
+
+.quota-meta-value {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2937;
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-meta-value.used {
+  color: #1677ff;
+}
+
+.quota-meta-value.remaining {
+  color: #389e0d;
+}
+
+/* ===== 我的消息 ===== */
+.message-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 0 6px;
+}
+
+.message-count-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.message-count {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #389e0d;
+  font-variant-numeric: tabular-nums;
+}
+
+.message-count-unit {
+  font-size: 13px;
+  color: #6b7280;
 }
 </style>

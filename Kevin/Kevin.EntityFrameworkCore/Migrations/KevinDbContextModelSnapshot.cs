@@ -5634,6 +5634,23 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         },
                         new
                         {
+                            Id = "1000/Menu/AIManagement/AIUserTokenQuota",
+                            Action = "AIUserTokenQuota",
+                            ActionName = "用户额度管理",
+                            Area = "Menu",
+                            AreaName = "菜单",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            FullName = "菜单/AI管理/用户额度管理",
+                            IsDelete = 0ul,
+                            IsManual = 1ul,
+                            Module = "AIManagement",
+                            ModuleName = "AI管理",
+                            PermissionType = 1,
+                            TenantId = 1000
+                        },
+                        new
+                        {
                             Id = "1000/Menu/OrganizationalManagement",
                             Action = "OrganizationalManagement",
                             ActionName = "组织架构",

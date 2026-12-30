@@ -71,6 +71,70 @@
       </a-row>
     </a-card>
 
+    <!-- 当月额度使用情况 -->
+    <a-card class="section-card" :bordered="false">
+      <template #title>
+        <span class="card-title">当月额度使用情况</span>
+        <span class="card-tip">{{ quotaMonthLabel }} · 每月 1 日自动颁发并重置</span>
+      </template>
+      <a-spin :spinning="quotaLoading">
+        <a-row :gutter="[16, 16]" class="overview-stats">
+          <a-col :xs="12" :sm="12" :md="6">
+            <div class="stat-tile tone-primary">
+              <div class="stat-top">
+                <span class="stat-label">当月总额度</span>
+                <span class="stat-icon"><WalletOutlined /></span>
+              </div>
+              <a-tooltip :title="formatTokenFull(quota.totalQuota)">
+                <div class="stat-value">{{ formatTokenShort(quota.totalQuota) }}</div>
+              </a-tooltip>
+              <div class="stat-sub"><span class="stat-dot"></span>{{ quotaMonthLabel }} 额度</div>
+            </div>
+          </a-col>
+          <a-col :xs="12" :sm="12" :md="6">
+            <div class="stat-tile tone-blue">
+              <div class="stat-top">
+                <span class="stat-label">当月已用额度</span>
+                <span class="stat-icon"><ThunderboltOutlined /></span>
+              </div>
+              <a-tooltip :title="formatTokenFull(quota.usedQuota)">
+                <div class="stat-value">{{ formatTokenShort(quota.usedQuota) }}</div>
+              </a-tooltip>
+              <div class="stat-sub"><span class="stat-dot"></span>按对话输入+输出 Token 累计</div>
+            </div>
+          </a-col>
+          <a-col :xs="12" :sm="12" :md="6">
+            <div class="stat-tile tone-green">
+              <div class="stat-top">
+                <span class="stat-label">当月剩余额度</span>
+                <span class="stat-icon"><FundOutlined /></span>
+              </div>
+              <a-tooltip :title="formatTokenFull(quota.remainingQuota)">
+                <div class="stat-value">{{ formatTokenShort(quota.remainingQuota) }}</div>
+              </a-tooltip>
+              <div class="stat-sub"><span class="stat-dot"></span>{{ quotaUsagePercent >= 100 ? '额度已用完' : '额度内可继续对话' }}</div>
+            </div>
+          </a-col>
+          <a-col :xs="12" :sm="12" :md="6">
+            <div class="stat-tile tone-amber">
+              <div class="stat-top">
+                <span class="stat-label">额度使用进度</span>
+                <span class="stat-icon"><PercentageOutlined /></span>
+              </div>
+              <div class="stat-value">{{ quotaUsagePercent.toFixed(2) }}%</div>
+              <a-progress
+                :percent="quotaUsagePercent"
+                :show-info="false"
+                size="small"
+                class="quota-progress"
+                :stroke-color="quotaProgressStroke"
+              />
+            </div>
+          </a-col>
+        </a-row>
+      </a-spin>
+    </a-card>
+
     <!-- 所选范围：输入输出 / 缓存 / 预估费用 -->
     <a-card class="section-card" :bordered="false">
       <template #title>
@@ -428,11 +492,51 @@ import {
   ReloadOutlined,
   RiseOutlined,
   ThunderboltOutlined,
+  WalletOutlined,
 } from '@ant-design/icons-vue';
 import TokenTrendChart from '../../components/TokenTrendChart.vue';
 import TokenAppPieChart from '../../components/TokenAppPieChart.vue';
 import { getMyTokenUsageSummary, getMyTokenUsagePage, getMyTokenUsageDetail } from '../../api/ai/aitokenusage';
+import { getMyTokenQuota } from '../../api/ai/aiTokenQuota';
 import { formatCost, formatPercent, formatTokenFull, formatTokenShort, toNumber } from '../../utils/tokenFormat';
+
+// ===== 当月额度 =====
+const quotaLoading = ref(false);
+const quota = ref({ userId: '', quotaMonth: 0, totalQuota: 0, usedQuota: 0, remainingQuota: 0 });
+const quotaMonthLabel = computed(() => {
+  const month = quota.value.quotaMonth;
+  if (!month) return '当月';
+  return `${Math.floor(month / 100)} 年 ${String(month % 100).padStart(2, '0')} 月`;
+});
+const quotaUsagePercent = computed(() => {
+  const total = toNumber(quota.value.totalQuota);
+  const used = toNumber(quota.value.usedQuota);
+  if (total <= 0) return used > 0 ? 100 : 0;
+  return Math.min(100, (used / total) * 100);
+});
+const quotaProgressStroke = computed(() => {
+  if (quotaUsagePercent.value >= 90) return { '0%': '#ffb3b3', '100%': '#f5222d' };
+  if (quotaUsagePercent.value >= 70) return { '0%': '#ffe0a3', '100%': '#faad14' };
+  return { '0%': '#7cb8ff', '100%': '#1677ff' };
+});
+const loadQuota = async () => {
+  quotaLoading.value = true;
+  try {
+    const res = await getMyTokenQuota();
+    const data = res?.data || {};
+    quota.value = {
+      userId: data.userId != null ? String(data.userId) : '',
+      quotaMonth: toNumber(data.quotaMonth),
+      totalQuota: toNumber(data.totalQuota),
+      usedQuota: toNumber(data.usedQuota),
+      remainingQuota: Math.max(0, toNumber(data.remainingQuota)),
+    };
+  } catch (error) {
+    console.error('获取当月Token额度失败:', error);
+  } finally {
+    quotaLoading.value = false;
+  }
+};
 
 // 统计范围：week / month / year
 const range = ref('week');
@@ -706,9 +810,16 @@ const openDetail = async (record) => {
 };
 
 onMounted(() => {
+  loadQuota();
   loadSummary();
   loadUsageList();
 });
 </script>
 
 <style scoped src="../../css/tokenUsage.css"></style>
+
+<style scoped>
+.quota-progress {
+  margin-top: 6px;
+}
+</style>

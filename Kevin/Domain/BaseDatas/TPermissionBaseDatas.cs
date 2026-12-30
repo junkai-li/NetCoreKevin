@@ -311,6 +311,22 @@ Id=TenantHelper.GetSettingsTenantId()+"/Menu/MyMenu/MyGroupChats",
                CreateUserId=TUserBaseData.TUsers[0].Id
            },
                new TPermission() {
+Id=TenantHelper.GetSettingsTenantId()+"/Menu/AIManagement/AIUserTokenQuota",
+               PermissionType= 1,
+               Area="Menu",
+               AreaName="菜单",
+               Module="AIManagement",
+               ModuleName="AI管理",
+Action="AIUserTokenQuota",
+               ActionName="用户额度管理",
+               FullName="菜单/AI管理/用户额度管理",
+               TenantId=TenantHelper.GetSettingsTenantId().ToTryInt32(),
+               CreateTime = DateTime.Parse("2020-01-01 00:00:01"),
+               IsDelete=false,
+               IsManual=true,
+               CreateUserId=TUserBaseData.TUsers[0].Id
+           },
+               new TPermission() {
                Id=TenantHelper.GetSettingsTenantId()+"/Menu/OrganizationalManagement",
                PermissionType= 1,
                Area="Menu",
