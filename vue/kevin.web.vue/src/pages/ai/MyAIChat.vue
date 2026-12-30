@@ -1036,9 +1036,13 @@ const selectedMcpItems = ref([]);
 const excludeDefaultKmss = ref(false); // 忽略智能体默认知识库（本轮）
 const excludeDefaultSkills = ref(false); // 忽略智能体默认技能（本轮）
 
-// / 触发弹层：阻止 / 进入消息正文；中文输入法组合态（打"1/2"、网址等）不拦截
+// / 触发弹层：仅在光标位于开头或空白之后时拦截（避免 URL/路径中的 / 被吞）；中文输入法组合态（打"1/2"、网址等）不拦截
 const handleInputKeydown = (e) => {
-  if (e.key === "/" && !e.isComposing) {
+  if (e.key !== "/" || e.isComposing) return;
+  const el = e.target;
+  const cursor = el && typeof el.selectionStart === "number" ? el.selectionStart : newMessage.value.length;
+  const before = newMessage.value.slice(0, cursor);
+  if (!before || /\s$/.test(before)) {
     e.preventDefault();
     selectorOpen.value = true;
   }
