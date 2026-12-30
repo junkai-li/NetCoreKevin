@@ -811,7 +811,7 @@ namespace kevin.Application.Services.AI
             chatAgOs.ChatOptions.Tools.Add(AIFunctionFactory.Create(_aIChatMessageStoreCompactionService.GetAIToolThreadPrompt, new AIFunctionFactoryOptions
             {
                 Name = "GetAIToolThreadPrompt",
-                Description = "获取聊天对话历史记录，当用户询问聊天记录时调用，返回用户历史对话(压缩摘要版本)。"
+                Description = "获取用户历史对话（压缩摘要版本）；用户询问聊天记录时调用。"
             }));
         }
 
@@ -844,7 +844,7 @@ namespace kevin.Application.Services.AI
             chatAgOs.ChatOptions.Tools.Add(AIFunctionFactory.Create(_userAIContextService.SaveUserAIPreferenceAsync, new AIFunctionFactoryOptions
             {
                 Name = "SaveUserAIPreference",
-                Description = "写入用户个人资料的身份设定或用户偏好，写入后所有智能体对话自动生效。type：identity=身份设定（用户是谁、职业/角色/工作背景等）；preference=用户偏好（回答语言/风格/格式等长期规则）。identity 规则：系统提示词中没有「当前用户身份设定」段（身份设定为空）时，用户自述或纠正自己的身份/职业/工作背景（如“我是…”“我负责…”）无需说“记住”，直接调用本工具写入；系统提示词中已有「当前用户身份设定」段时，不要自动覆盖，必须先询问用户是否更新，用户明确同意后再传 overwrite=true 调用覆盖（用户未同意则不要调用），或引导用户到个人中心「AI 偏好与身份设定」编辑。preference 规则：用户明确要求长期记住某偏好（如“记住：…”“以后…”“我希望你总是…”）时调用，追加新规则，调用前先对照系统提示词中已有的用户偏好，语义重复的不要重复记录。仅与当前智能体/当前项目相关的记忆请用 SaveMemory，不要用本工具。content 为精炼后的具体内容（一句话）；overwrite 仅 identity 使用，默认 false。"
+                Description = "写入用户个人资料的身份设定（type=identity）或用户偏好（type=preference），写入后所有智能体对话自动生效。identity：系统提示词无「当前用户身份设定」段时，用户自述/纠正身份、职业、工作背景无需说“记住”直接调用写入；已有该段时不要自动覆盖，须先询问用户同意后再传 overwrite=true 覆盖，否则引导用户到个人中心编辑。preference：用户明确要求长期记住某偏好（如“记住：…”“以后…”“我希望你总是…”）时追加，调用前对照已有偏好去重。content 为精炼的一句话；overwrite 仅 identity 使用，默认 false。仅当前智能体/项目相关的记忆用 SaveMemory。"
             }));
         }
 

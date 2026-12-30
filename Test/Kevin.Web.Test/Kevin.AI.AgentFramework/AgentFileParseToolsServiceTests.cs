@@ -1,4 +1,3 @@
-using kevin.AI.AgentFramework.Const;
 using kevin.AI.AgentFramework.Dto;
 using kevin.AI.AgentFramework.Interfaces;
 using kevin.AI.AgentFramework.Interfaces.Tools;
@@ -88,17 +87,48 @@ namespace Kevin.Unit.Test.Kevin.AI.AgentFramework
         }
 
         [Fact]
-        public async Task ParseRemoteFile_DocumentOverLimit_TruncatedWithLimitPromptPrefix()
+        public async Task ParseRemoteFile_DocumentOverLimit_ReturnsFirstSegmentWithNextOffset()
         {
-            // 文档成功分支 + 超长文本：走 TruncateToolResult 统一口径（截断提示前缀 + 截断正文）
+            // 文档成功分支 + 超长文本：按 ContentLengthLimit 分段返回，头部给出总字符与续读 nextOffset
             var longText = new string('字', 200) + "TAIL_MARKER";
             var service = CreateService(50, new ModalityContentResult(
                 ModalityKind.Document, "report.pdf", null, longText, null));
 
             var actual = await service.ParseRemoteFileAsync(AuthorizedUrl, "report.pdf");
 
-            Assert.StartsWith(SystemPrompt.ContentLimitPromptText, actual);
-            Assert.False(actual.Contains("TAIL_MARKER"), "超长文本尾部不应保留");
+            Assert.StartsWith("【解析内容分片】", actual);
+            Assert.Contains($"文本总字符：{longText.Length}", actual);
+            Assert.Contains("- 继续读取：ParseRemoteFileAsync(offset=128)", actual);
+            Assert.Contains("是否读完：否", actual);
+            Assert.False(actual.Contains("TAIL_MARKER"), "首段不应包含尾部内容");
+        }
+
+        [Fact]
+        public async Task ParseRemoteFile_DocumentWithOffset_ReturnsContinuationSegmentToEnd()
+        {
+            // 按上一段 nextOffset 续读：返回剩余部分并标记已读完
+            var longText = new string('字', 200) + "TAIL_MARKER";
+            var service = CreateService(50, new ModalityContentResult(
+                ModalityKind.Document, "report.pdf", null, longText, null));
+
+            var actual = await service.ParseRemoteFileAsync(AuthorizedUrl, "report.pdf", offset: 128);
+
+            Assert.StartsWith("【解析内容分片】", actual);
+            Assert.Contains($"本次区间：offset=128，返回 {longText.Length - 128} 字符", actual);
+            Assert.Contains("是否读完：是", actual);
+            Assert.Contains("TAIL_MARKER", actual);
+        }
+
+        [Fact]
+        public async Task ParseRemoteFile_OffsetBeyondEnd_ReturnsFriendlyError()
+        {
+            var service = CreateService(50, new ModalityContentResult(
+                ModalityKind.Document, "report.pdf", null, new string('字', 200), null));
+
+            var actual = await service.ParseRemoteFileAsync(AuthorizedUrl, "report.pdf", offset: 999);
+
+            Assert.StartsWith("❌ 解析失败", actual);
+            Assert.Contains("offset=999", actual);
         }
 
         [Fact]

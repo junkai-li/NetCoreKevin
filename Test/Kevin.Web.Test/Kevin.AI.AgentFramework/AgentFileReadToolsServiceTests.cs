@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Reflection;
 using System.Text;
 using kevin.AI.AgentFramework.Dto;
 using kevin.AI.AgentFramework.Interfaces;
@@ -184,5 +185,108 @@ namespace Kevin.Unit.Test.Kevin.AI.AgentFramework
 
             Assert.StartsWith("❌ 读取失败", actual);
         }
+
+        #region IsTextContent 文本/二进制判定：Office 等含 xml 字样的二进制 MIME 不得误判为文本
+
+        /// <summary>待测私有纯逻辑方法（static），用反射直调，不触网络</summary>
+        private static readonly MethodInfo IsTextContentMethod =
+            typeof(AgentFileParseToolsService).GetMethod("IsTextContent", BindingFlags.Static | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("未找到 IsTextContent 私有方法");
+
+        private static bool IsTextContent(string? mime, string fileName)
+            => (bool)IsTextContentMethod.Invoke(null, new object?[] { mime, fileName })!;
+
+        [Theory]
+        [InlineData("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "a.docx")]
+        [InlineData("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "a.xlsx")]
+        [InlineData("application/vnd.openxmlformats-officedocument.presentationml.presentation", "a.pptx")]
+        [InlineData("application/msword", "a.doc")]
+        [InlineData("application/vnd.ms-excel", "a.xls")]
+        [InlineData("application/vnd.ms-powerpoint", "a.ppt")]
+        [InlineData("application/pdf", "a.pdf")]
+        public void IsTextContent_OfficeBinaryMime_TreatedAsBinary(string mime, string fileName)
+        {
+            // openxmlformats 含 "xml" 子串，历史实现在这里误判为文本并按 UTF-8 解码成乱码
+            Assert.False(IsTextContent(mime, fileName));
+        }
+
+        [Theory]
+        [InlineData("text/html", "a.html")]
+        [InlineData("text/csv; charset=utf-8", "a.csv")]
+        [InlineData("application/json", "data.bin")]
+        [InlineData("application/ld+json", "data.bin")]
+        [InlineData("application/xml", "data.bin")]
+        [InlineData("application/xhtml+xml", "data.bin")]
+        [InlineData("image/svg+xml", "data.bin")]
+        [InlineData("application/yaml", "data.bin")]
+        [InlineData("application/javascript", "data.bin")]
+        [InlineData("application/x-www-form-urlencoded", "data.bin")]
+        public void IsTextContent_TextAndStructuredTextMime_TreatedAsText(string mime, string fileName)
+        {
+            Assert.True(IsTextContent(mime, fileName));
+        }
+
+        [Fact]
+        public void IsTextContent_OctetStreamOrMissingMime_FallsBackToExtension()
+        {
+            Assert.False(IsTextContent("application/octet-stream", "a.docx"));
+            Assert.False(IsTextContent(null, "a.xlsx"));
+            Assert.True(IsTextContent("application/octet-stream", "a.html"));
+            Assert.True(IsTextContent(null, "a.md"));
+        }
+
+        [Theory]
+        [InlineData("deploy.sh")]
+        [InlineData("init.ps1")]
+        [InlineData("run.bat")]
+        [InlineData("index.php")]
+        [InlineData("main.go")]
+        [InlineData("Main.java")]
+        [InlineData("App.vue")]
+        [InlineData("config.toml")]
+        [InlineData("app.yaml")]
+        [InlineData("data.tsv")]
+        public void IsTextContent_ScriptAndConfigExtension_ReturnsRawText(string fileName)
+        {
+            // 服务器给出 octet-stream 时按扩展名兜底，脚本/配置类文件返回原文而非 base64
+            Assert.True(IsTextContent("application/octet-stream", fileName));
+        }
+
+        [Fact]
+        public void BinaryUnsupportedMessage_GuidesToParseTool()
+        {
+            var method = typeof(AgentFileParseToolsService).GetMethod("BinaryUnsupportedMessage", BindingFlags.Static | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("未找到 BinaryUnsupportedMessage 私有方法");
+
+            var message = (string)method.Invoke(null, new object?[] { "a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })!;
+
+            Assert.StartsWith("❌ 读取失败", message);
+            Assert.Contains("ParseRemoteFileAsync", message);
+        }
+
+        [Theory]
+        [InlineData("a.docx", true)]
+        [InlineData("a.pdf", true)]
+        [InlineData("a.xlsx", true)]
+        [InlineData("a.pptx", true)]
+        [InlineData("a.png", true)]
+        [InlineData("a.mp3", true)]
+        [InlineData("a.html", false)]
+        [InlineData("a.txt", false)]
+        [InlineData("main.py", false)]
+        [InlineData("a.svg", false)]
+        [InlineData("a.zip", false)]
+        public void IsParseableBinary_OnlyDocumentAndMediaExtensions_ReturnsTrue(string fileName, bool expected)
+        {
+            // Read 读到可解析二进制时自动转解析管线返回文本；文本/svg/未知二进制不走该分支
+            var method = typeof(AgentFileParseToolsService).GetMethod("IsParseableBinary", BindingFlags.Static | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("未找到 IsParseableBinary 私有方法");
+
+            var actual = (bool)method.Invoke(null, new object?[] { fileName })!;
+
+            Assert.Equal(expected, actual);
+        }
+
+        #endregion
     }
 }

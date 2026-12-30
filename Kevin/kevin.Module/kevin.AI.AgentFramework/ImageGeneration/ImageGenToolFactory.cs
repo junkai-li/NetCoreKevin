@@ -43,7 +43,7 @@ namespace kevin.AI.AgentFramework.ImageGeneration
             return AIFunctionFactory.Create(tool.GenerateImage, new AIFunctionFactoryOptions
             {
                 Name = "GenerateImage",
-                Description = "根据文字描述生成图片。当用户要求绘画、生成图片、创作视觉内容、画一张/一个 XX 时调用。返回值是 markdown 图片链接（![generated](url)），你必须把它原样复制到最终回复中，让用户看到图片预览；只描述\"已生成\"而不带链接等同任务失败。"
+                Description = "根据文字描述生成图片；用户要求绘画、生成图片、创作视觉内容时调用。返回 markdown 图片链接（![generated](url)），必须原样复制到最终回复中展示给用户；只描述\"已生成\"而不带链接视为失败。"
             });
         }
 

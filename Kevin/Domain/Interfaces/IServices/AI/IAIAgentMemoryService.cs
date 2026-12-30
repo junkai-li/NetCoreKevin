@@ -24,13 +24,13 @@ namespace kevin.Domain.Interfaces.IServices.AI
         /// <param name="importance">重要程度 0~10（必填）</param>
         /// <param name="expireTime">task 必填；任意类型内容含明确时间范围（本周/今天/未来 X 天等）时必填；空表示长期记忆</param>
         /// <returns></returns>
-        [Description("保存用户的长期或短期记忆。调用前必须先 SearchMemory 检查是否已存在类似记忆，若存在则改用 UpdateMemory。长期记忆须满足可复用、非显然、稳定、用户意图明确；内容含明确时间范围（本周/今天/未来 X 天等）时必须推算截止时间传 expireTime 使其成为短期记忆，到期自动清理。观察型记忆（fact/task/pitfall/other）只记可复用经验（pitfall 按 根因→正确做法→适用边界）：把接口当前 500/报错这类瞬时状态写成长期结论会被拒绝，要记录会过期的现状必须传 expireTime 记为短期记忆。失败返回以 ❌ 开头的错误信息")]
+        [Description("保存长期或短期记忆（先 SearchMemory，重复则 UpdateMemory）。失败返回 ❌ 开头错误信息")]
         Task<string> SaveMemoryAsync(
-            [Description("记忆内容，用一句话完整描述要记住的信息，说明“是什么/为什么”")][Required] string content,
-            [Description("记忆关键词，2-5 个核心实体/概念/技术术语，英文逗号分隔，优先专有名词避免泛词，如：UserFriendlyException,HTTP 400,登录失败")][Required] string keywords,
-            [Description("记忆类型（必填，禁止全用 other）：preference偏好/fact事实/task短期记忆/decision决策/pitfall踩坑/skill技能/other其他")][Required] string memoryType,
-            [Description("重要程度 0-10（必填）：9-10核心约束/7-8重要决策偏好/5-6一般事实经验/3-4边缘信息/0-2低价值不该保存")][Required] int importance,
-            [Description("过期时间字符串：task 必传；任意类型内容含明确时间范围（本周/今天/未来 X 天等）时必须推算具体截止时间传入，使其成为到期自动清理的短期记忆；无时间范围则不传（长期记忆）。支持格式：yyyy-MM-dd HH:mm，yyyy-MM-dd HH:mm:ss，ISO 8601。必须大于当前时间，否则拒绝")] string expireTime = "");
+            [Description("记忆内容，一句话完整描述要记住的信息（是什么/为什么）")][Required] string content,
+            [Description("2-5 个核心实体/概念/技术术语，英文逗号分隔，如：UserFriendlyException,HTTP 400,登录失败")][Required] string keywords,
+            [Description("记忆类型（禁止全用 other）：preference偏好/fact事实/task短期记忆/decision决策/pitfall踩坑/skill技能/other其他")][Required] string memoryType,
+            [Description("重要程度 0-10：9-10 核心约束/7-8 重要决策偏好/5-6 一般事实经验/3-4 边缘/0-2 低价值不该保存")][Required] int importance,
+            [Description("过期时间（yyyy-MM-dd HH:mm[:ss] 或 ISO 8601，须大于当前时间）：task 必传；内容含明确时间范围（本周/今天/未来X天等）时必填；不传为长期记忆")] string expireTime = "");
 
         /// <summary>
         /// 搜索记忆
@@ -38,10 +38,10 @@ namespace kevin.Domain.Interfaces.IServices.AI
         /// <param name="keyword">检索关键词</param>
         /// <param name="memoryType">记忆类型过滤（可选，逗号分隔多类型）</param>
         /// <returns></returns>
-        [Description("搜索当前用户的有效记忆（长期与未过期短期记忆）。需要回忆用户偏好、历史事实、约定事项时先调用本工具。支持按 memoryType 过滤精准检索。结果带 [规则型]/[观察型·仅作线索]/[最近确认:日期]/[未验证·记录于日期]/[已确认失效/已解决] 标注：观察型记忆只代表记录当时或最近确认的情况，涉及接口/服务/配置现状必须现场核实，已确认失效的不得当作当前状态")]
+        [Description("搜索当前用户有效记忆（长期与未过期短期），支持按 memoryType 过滤")]
         Task<string> SearchMemoryAsync(
-            [Description("检索关键词，可以是多个词用逗号分隔")][Required] string keyword,
-            [Description("记忆类型过滤（可选）：preference/fact/task/decision/pitfall/skill/other，多个用逗号分隔如 decision,pitfall。空字符串或不传表示不过滤，搜索全部类型")] string memoryType = "");
+            [Description("检索关键词，多个词用逗号分隔")][Required] string keyword,
+            [Description("类型过滤（可选）：preference/fact/task/decision/pitfall/skill/other，多个逗号分隔；空表示不过滤")] string memoryType = "");
 
         /// <summary>
         /// 更新记忆
@@ -51,13 +51,13 @@ namespace kevin.Domain.Interfaces.IServices.AI
         /// <param name="keywords">新的关键词</param>
         /// <param name="importance">新的重要程度 0-10；传 -1 表示不修改</param>
         /// <returns></returns>
-        [Description("更新已有的记忆。当记忆内容变化、用户纠正、已修复/已失效需要更正或需要强化重要度时调用，Id 需要先通过搜索记忆获取。可修改 content、keywords、importance；importance 传 -1 表示不修改。记忆类型与过期时间不可修改。verified 默认 false：仅修改内容不刷新验证状态；本轮已通过调用接口/查看代码/用户确认等方式实际核实该记忆结论后传 verified=true，会刷新最近确认时间并恢复有效状态")]
+        [Description("更新已有记忆（先搜索获取 Id）。可改 content、keywords、importance（-1 不修改），类型与过期时间不可改")]
         Task<string> UpdateMemoryAsync(
-            [Description("要更新的记忆Id")][Required] long id,
-            [Description("新的记忆内容")][Required] string content,
+            [Description("要更新的记忆Id（先搜索获取）")][Required] long id,
+            [Description("新的记忆内容（覆盖写入）")][Required] string content,
             [Description("新的关键词，逗号分隔")] string keywords = "",
-            [Description("新的重要程度 0-10；传 -1 表示不修改。同一教训再次发生时应提高该值（最高 10）")] int importance = -1,
-            [Description("是否已实际核实该记忆（仅改内容不传；本轮验证过结论或确认问题已修复时传 true，刷新最近确认时间并恢复有效）")] bool verified = false);
+            [Description("新的重要程度 0-10；-1 表示不修改；同一教训再次发生应提高（最高 10）")] int importance = -1,
+            [Description("是否已实际核实（仅改内容不传；本轮验证过结论或确认已修复时传 true，刷新最近确认时间并恢复有效）")] bool verified = false);
 
         /// <summary>
         /// 自动召回：按当前用户提问检索高相关记忆，返回可直接注入系统提示词的文本块（命中后会给对应记忆累加 HitCount）。
@@ -72,7 +72,7 @@ namespace kevin.Domain.Interfaces.IServices.AI
         /// </summary>
         /// <param name="id">记忆Id（先通过搜索获取）</param>
         /// <returns></returns>
-        [Description("删除不再需要的记忆（长期或短期）。当用户明确要求忘记某事或记忆已失效时调用，Id 需要先通过搜索记忆获取。")]
+        [Description("删除不再需要的记忆（长期或短期）；用户要求忘记或记忆失效时调用，先搜索获取 Id。")]
         Task<string> DeleteMemoryAsync([Description("要删除的记忆Id")][Required] long id);
 
         /// <summary>

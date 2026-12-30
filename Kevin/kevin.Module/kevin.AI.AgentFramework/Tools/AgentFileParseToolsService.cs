@@ -2,7 +2,6 @@ using kevin.AI.AgentFramework.Dto;
 using kevin.AI.AgentFramework.Interfaces;
 using kevin.AI.AgentFramework.Interfaces.Tools;
 using kevin.AI.AgentFramework.Modality;
-using kevin.AI.AgentFramework.TextLimits;
 using kevin.Domain.Share.Enums;
 using Kevin.Common.Helper.FileHandleTools;
 using Microsoft.Extensions.AI;
@@ -15,7 +14,7 @@ namespace kevin.AI.AgentFramework.Tools
 {
     /// <summary>
     /// 给智能体调用的远程文件工具：下载 URL 指向的文档并解析为纯文本（ParseRemoteFileAsync）；
-    /// 或按字节区间原样读取远程文件内容（ReadRemoteFileAsync，文本原样/base64 分片 + 续读偏移）。
+    /// 或按字节区间原样读取远程文本文件内容（ReadRemoteFileAsync，文本原样分片 + 续读偏移；可解析二进制自动转解析返回文本）。
     /// 解析管线与上传附件/知识库共用 <see cref="IModalityContentBuilder"/>，支持 PDF/Word/Excel/PPT/HTML/Markdown/文本/图片/音频。
     /// 返回解析后的文本内容，发生错误时以 "❌ " 开头。
     /// </summary>
@@ -45,6 +44,9 @@ namespace kevin.AI.AgentFramework.Tools
         /// <summary>分片结果头部元信息预留的字符数（不占用正文额度）</summary>
         private const int SegmentHeaderReserveChars = 512;
 
+        /// <summary>解析分片的最小字符数：字符预算配得极小时也保证单次能取到数据，避免 offset 停滞</summary>
+        private const int MinParseSegmentChars = 128;
+
         public AgentFileParseToolsService(
             IAIShareInfoService aIShareInfoService,
             IModalityContentBuilder modalityContentBuilder)
@@ -53,11 +55,12 @@ namespace kevin.AI.AgentFramework.Tools
             _modalityContentBuilder = modalityContentBuilder;
         }
 
-        [Description("解析远程文件。下载指定 URL 的文件并解析内容，支持 PDF、Word、Excel、PPT、HTML、Markdown、文本等文档类型；图片会调用视觉模型解析为文字描述，音频会调用音频理解模型转录为文字；扫描件/转曲类 PDF 等文档会结合页面渲染图调用当前会话模型逐页转录；当用户提供文件/媒体链接并需要读取、总结、分析其内容时调用。")]
+        [Description("解析远程文件并返回文本内容：支持 PDF/Word/Excel/PPT/HTML/Markdown/文本等文档；图片走视觉模型转文字描述、音频走音频模型转文字；扫描件/转曲 PDF 结合页面渲染图逐页转录。解析文本超单次上限时分段返回，按头部 nextOffset 传 offset 续读（offset 为解析文本字符偏移，非原文件字节偏移）。用户提供文件/媒体链接需要读取、总结、分析内容时调用。")]
         public async Task<string> ParseRemoteFileAsync(
-            [Description("要解析的远程文件完整 URL 不能为 null")] string url,
+            [Description("远程文件完整 URL")] string url,
             [Description("文件名（含扩展名，如 xx.pdf），不传时从 URL 提取；扩展名决定解析方式")] string? fileName = null,
-            [Description("用于取消请求的 CancellationToken")] CancellationToken cancellationToken = default)
+            [Description("解析文本的起始字符偏移，默认 0；续读时传上次返回的 nextOffset")] int offset = 0,
+            [Description("取消请求的 CancellationToken")] CancellationToken cancellationToken = default)
         {
             try
             {
@@ -71,11 +74,17 @@ namespace kevin.AI.AgentFramework.Tools
                     return $"❌ 解析失败: {result.Error}";
 
                 // 图片/音频走媒体通道：调用多模态模型解析为文字描述/转录后返回
-                if (result.Kind == ModalityKind.Image || result.Kind == ModalityKind.Audio)
-                    return await ParseMediaWithModelAsync(result, cancellationToken);
-
                 // 文档分支：文本提取 + 页面渲染图经当前会话模型逐页转录（扫描件/转曲文档的文字层缺口补齐）
-                return await ParseDocumentWithImagesAsync(result, cancellationToken);
+                var parsed = result.Kind == ModalityKind.Image || result.Kind == ModalityKind.Audio
+                    ? await ParseMediaWithModelAsync(result, cancellationToken)
+                    : await ParseDocumentWithImagesAsync(result, cancellationToken);
+
+                // 解析失败/兜底错误直接返回，错误文本不参与分段
+                if (parsed.StartsWith("❌ 解析失败", StringComparison.Ordinal))
+                    return parsed;
+
+                // 解析文本按字符区间分段：超单次上限或带 offset 续读时切片并给出 nextOffset
+                return ApplyParseSegment(ResolveFileName(url, fileName), parsed, offset, _aIShareInfoService.GetData()?.ContentLengthLimit ?? 0);
             }
             catch (OperationCanceledException)
             {
@@ -87,13 +96,13 @@ namespace kevin.AI.AgentFramework.Tools
             }
         }
 
-        [Description("原样读取远程文件内容（不做解析/提取）。文本类按原文返回，二进制类按 base64 返回；单次只返回一段，头部给出文件总字节、本次区间、是否读完与 nextOffset，数据量超过单次上限时按 offset 分段继续读取。当需要文件的原始内容（而非解析后的文本）、或需要按字节范围逐步读取大文件时调用。")]
+        [Description("读取远程文件内容。文本类文件（HTML/脚本/CSV/JSON/配置等）按原文分段返回，超单次上限时按头部 nextOffset 传 offset 续读（offset 为原文件字节偏移）；Word/Excel/PPT/PDF/图片/音频等可解析二进制文件自动走解析管线返回解析文本，若被分段则改用 ParseRemoteFileAsync 按 nextOffset 续读（Parse 的 offset 为解析文本字符偏移）。")]
         public async Task<string> ReadRemoteFileAsync(
-            [Description("要读取的远程文件完整 URL 不能为 null")] string url,
-            [Description("文件名（含扩展名，如 xx.csv），不传时从 URL 提取；用于判定按文本还是 base64 返回")] string? fileName = null,
-            [Description("起始字节偏移，从 0 开始；后续按上次返回的 nextOffset 继续")] long offset = 0,
-            [Description("本次最多读取的字节数，传 0 或超限时按内容长度限制自动推算")] int maxBytes = 0,
-            [Description("用于取消请求的 CancellationToken")] CancellationToken cancellationToken = default)
+            [Description("远程文件完整 URL")] string url,
+            [Description("文件名（含扩展名，如 xx.csv / xx.docx），不传时从 URL 提取；用于判定文本还是二进制")] string? fileName = null,
+            [Description("起始字节偏移，默认 0；续读时传上次返回的 nextOffset（仅文本文件分段生效）")] long offset = 0,
+            [Description("本次最多读取字节数，传 0 或超限时按内容长度限制自动推算")] int maxBytes = 0,
+            [Description("取消请求的 CancellationToken")] CancellationToken cancellationToken = default)
         {
             try
             {
@@ -105,33 +114,30 @@ namespace kevin.AI.AgentFramework.Tools
                 if (!CommandGuardrails.IsUrlAuthorized(url, share?.AuthorizedDomainsList))
                     return CommandGuardrails.UnauthorizedDomainMessage(url);
 
+                var name = ResolveFileName(url, fileName);
+
+                // 可解析二进制（文档/图片/音频）：原样读取无意义，直接复用解析管线返回提取后的文本
+                if (IsParseableBinary(name))
+                    return await ParseRemoteFileAsync(url, name, 0, cancellationToken);
+
                 if (offset < 0) offset = 0;
 
-                var name = ResolveFileName(url, fileName);
                 var segmentBytes = ResolveSegmentBytes(maxBytes, share?.ContentLengthLimit ?? 0);
 
                 var segment = await RemoteFileRangeReader.ReadAsync(url, offset, segmentBytes, cancellationToken);
                 if (segment.Bytes.Length == 0)
                     return EmptySegmentMessage(offset, segment.TotalLength);
 
-                var isText = IsTextContent(segment.MimeType, name);
-                var encoding = ResolveTextEncoding(segment.Charset);
-                int consumedBytes;
-                string body;
-                if (isText)
-                {
-                    // 文本：末尾被区间切断的多字节字符留给下一段，避免接缝处出现替换字符
-                    consumedBytes = IsUtf8(encoding) ? RemoteFileRangeReader.GetSafeUtf8Length(segment.Bytes) : segment.Bytes.Length;
-                    if (consumedBytes <= 0) consumedBytes = segment.Bytes.Length;
-                    body = encoding.GetString(segment.Bytes, 0, consumedBytes);
-                }
-                else
-                {
-                    consumedBytes = segment.Bytes.Length;
-                    body = Convert.ToBase64String(segment.Bytes);
-                }
+                if (!IsTextContent(segment.MimeType, name))
+                    return BinaryUnsupportedMessage(name, segment.MimeType);
 
-                return BuildSegmentResult(name, segment, body, consumedBytes, segment.Start + consumedBytes, segmentBytes, isText, encoding);
+                var encoding = ResolveTextEncoding(segment.Charset);
+                // 文本：末尾被区间切断的多字节字符留给下一段，避免接缝处出现替换字符
+                var consumedBytes = IsUtf8(encoding) ? RemoteFileRangeReader.GetSafeUtf8Length(segment.Bytes) : segment.Bytes.Length;
+                if (consumedBytes <= 0) consumedBytes = segment.Bytes.Length;
+                var body = encoding.GetString(segment.Bytes, 0, consumedBytes);
+
+                return BuildSegmentResult(name, segment, body, consumedBytes, segment.Start + consumedBytes, segmentBytes, encoding);
             }
             catch (OperationCanceledException)
             {
@@ -154,7 +160,6 @@ namespace kevin.AI.AgentFramework.Tools
             int consumedBytes,
             long nextOffset,
             int requestedBytes,
-            bool isText,
             Encoding encoding)
         {
             // 总长度已知就以总长度判断；未知（服务器未返回 Content-Range）时，取满一个分片即认为还有后续
@@ -165,9 +170,7 @@ namespace kevin.AI.AgentFramework.Tools
             var header = new StringBuilder();
             header.AppendLine("【远程文件原样分片】");
             header.AppendLine($"- 文件：{fileName}");
-            header.AppendLine(isText
-                ? $"- 内容类型：{segment.MimeType}（按文本原样返回，字符集 {encoding.WebName}）"
-                : $"- 内容类型：{segment.MimeType}（二进制，正文为 base64）");
+            header.AppendLine($"- 内容类型：{segment.MimeType}（按文本原样返回，字符集 {encoding.WebName}）");
             header.AppendLine(segment.TotalLength > 0
                 ? $"- 文件总字节：{segment.TotalLength}"
                 : "- 文件总字节：未知（服务器未返回长度）");
@@ -188,8 +191,8 @@ namespace kevin.AI.AgentFramework.Tools
         }
 
         /// <summary>
-        /// 分片字节数换算：ContentLengthLimit 是字符额度，文本按 1 字节≈1 字符、base64 按 3 字节→4 字符的
-        /// 最坏情况取保守口径，保证单段渲染结果连同头部元信息都不会二次超限（否则落库再截断，offset 就接不上）。
+        /// 分片字节数换算：ContentLengthLimit 是字符额度，按 3/4 保守取字节数并预留头部元信息空间，
+        /// 保证单段渲染结果连同头部元信息都不会二次超限（否则落库再截断，offset 就接不上）。
         /// </summary>
         private static int ResolveSegmentBytes(int requestedBytes, int charBudget)
         {
@@ -215,13 +218,89 @@ namespace kevin.AI.AgentFramework.Tools
             return $"❌ 读取失败: offset={offset} 处未读取到内容（服务器未返回数据）。";
         }
 
+        /// <summary>二进制文件兜底：不返回 base64（模型无法理解且大量占用上下文），引导改用解析工具</summary>
+        private static string BinaryUnsupportedMessage(string fileName, string mimeType)
+            => $"❌ 读取失败: {fileName} 是二进制文件（{mimeType}），无法按文本原样返回；如需读取其内容请改用 ParseRemoteFileAsync（支持 PDF/Word/Excel/PPT/图片/音频解析）。";
+
+        /// <summary>
+        /// 解析结果分段：从头读且全文不超单段额度时原样返回；超额度或带 offset 续读时按字符区间切片，
+        /// 头部给出总字符、本次区间、是否读完与下一次 offset，让模型能逐段读完解析文本。
+        /// </summary>
+        private static string ApplyParseSegment(string fileName, string text, int offset, int charLimit)
+        {
+            if (string.IsNullOrEmpty(text))
+                return text;
+            if (offset < 0) offset = 0;
+            if (offset >= text.Length)
+                return $"❌ 解析失败: offset={offset} 已到解析文本末尾（总字符 {text.Length}），无需继续读取。";
+
+            var budget = charLimit <= 0
+                ? int.MaxValue
+                : Math.Max(charLimit - SegmentHeaderReserveChars, MinParseSegmentChars);
+
+            // 从头读且全文不超单段额度：原样返回（与未分段行为一致）
+            if (offset == 0 && text.Length <= budget)
+                return text;
+
+            var take = Math.Min(budget, text.Length - offset);
+            var nextOffset = offset + take;
+            var hasMore = nextOffset < text.Length;
+
+            var header = new StringBuilder();
+            header.AppendLine("【解析内容分片】");
+            header.AppendLine($"- 文件：{fileName}");
+            header.AppendLine($"- 文本总字符：{text.Length}");
+            header.AppendLine($"- 本次区间：offset={offset}，返回 {take} 字符");
+            if (hasMore)
+            {
+                header.AppendLine($"- 是否读完：否，剩余 {text.Length - nextOffset} 字符");
+                header.AppendLine($"- 继续读取：ParseRemoteFileAsync(offset={nextOffset})");
+            }
+            else
+            {
+                header.AppendLine("- 是否读完：是（已到解析文本末尾）");
+            }
+            header.AppendLine("【分片内容开始】");
+            return header.ToString() + text.Substring(offset, take) + "\n【分片内容结束】";
+        }
+
         /// <summary>常见文本扩展名：服务器 Content-Type 不可靠（octet-stream）时的兜底判定</summary>
         private static readonly string[] TextExtensions =
-            [".txt", ".csv", ".json", ".xml", ".log", ".md", ".markdown", ".html", ".htm", ".yml", ".yaml", ".ini", ".sql", ".css", ".js", ".ts", ".py", ".cs"];
+        [
+            ".txt", ".csv", ".tsv", ".json", ".xml", ".log", ".md", ".markdown", ".html", ".htm",
+            ".yml", ".yaml", ".ini", ".cfg", ".conf", ".toml", ".properties", ".env", ".srt", ".vtt",
+            ".sql", ".css", ".scss", ".less", ".js", ".jsx", ".ts", ".tsx", ".vue", ".py", ".cs",
+            ".sh", ".bash", ".zsh", ".bat", ".cmd", ".ps1", ".php", ".rb", ".pl", ".lua", ".r",
+            ".go", ".java", ".kt", ".c", ".cpp", ".h", ".hpp", ".swift", ".rs", ".scala", ".dart",
+            ".gradle", ".proto", ".graphql"
+        ];
+
+        /// <summary>可被解析管线提取文本的二进制扩展名（文档/图片/音频）：Read 读到这类文件时改走解析返回文本</summary>
+        private static readonly string[] ParseableBinaryExtensions =
+        [
+            ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+            ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tiff", ".tif", ".ico",
+            ".mp3", ".wav", ".m4a", ".ogg", ".oga", ".flac", ".aac", ".opus", ".amr"
+        ];
+
+        /// <summary>是否可解析二进制文件（按扩展名判定，svg 除外按文本处理）</summary>
+        private static bool IsParseableBinary(string fileName)
+            => ParseableBinaryExtensions.Contains(Path.GetExtension(fileName).ToLowerInvariant());
+
+        /// <summary>结构化文本 MIME 精确值：非 text/* 开头但内容为文本的常见类型</summary>
+        private static readonly string[] StructuredTextMimes =
+        [
+            "application/json", "application/xml", "application/yaml", "application/x-yaml",
+            "application/csv", "application/javascript", "application/x-javascript", "application/ecmascript",
+            "application/x-www-form-urlencoded"
+        ];
+
+        /// <summary>结构化文本 MIME 后缀（如 application/ld+json、image/svg+xml）：只按后缀匹配，不做子串包含</summary>
+        private static readonly string[] StructuredTextMimeSuffixes = ["+json", "+xml", "+yaml"];
 
         /// <summary>
         /// 是否按文本返回：优先信 HTTP Content-Type（text/* 与 json/xml/yaml/csv 等结构化文本），
-        /// 缺失或为 octet-stream 时按扩展名兜底，仍未识别的按二进制走 base64（更保守，不会把二进制解成乱码）。
+        /// 缺失或为 octet-stream 时按扩展名兜底，仍未识别的按二进制处理（拒绝返回，不会把二进制解成乱码）。
         /// </summary>
         private static bool IsTextContent(string? mime, string fileName)
         {
@@ -230,16 +309,24 @@ namespace kevin.AI.AgentFramework.Tools
             {
                 if (mime.StartsWith("text/", StringComparison.OrdinalIgnoreCase))
                     return true;
-                return mime.Contains("json", StringComparison.OrdinalIgnoreCase)
-                    || mime.Contains("xml", StringComparison.OrdinalIgnoreCase)
-                    || mime.Contains("yaml", StringComparison.OrdinalIgnoreCase)
-                    || mime.Contains("csv", StringComparison.OrdinalIgnoreCase)
-                    || mime.Contains("javascript", StringComparison.OrdinalIgnoreCase)
-                    || mime.Contains("x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase);
+                if (IsStructuredTextMime(mime))
+                    return true;
             }
 
             var extension = Path.GetExtension(fileName).ToLowerInvariant();
             return TextExtensions.Contains(extension);
+        }
+
+        /// <summary>
+        /// 结构化文本 MIME 判定：去掉参数后按精确值或 +json/+xml/+yaml 后缀匹配。
+        /// 禁止用子串包含（如 Contains("xml")），否则 Office 的 application/vnd.openxmlformats-* 会被误判为文本。
+        /// </summary>
+        private static bool IsStructuredTextMime(string mime)
+        {
+            var mediaType = mime.Split(';', 2)[0].Trim();
+            if (StructuredTextMimes.Contains(mediaType, StringComparer.OrdinalIgnoreCase))
+                return true;
+            return StructuredTextMimeSuffixes.Any(suffix => mediaType.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>字符集解析：声明的字符集不可用时回落到 UTF-8</summary>
@@ -318,7 +405,7 @@ namespace kevin.AI.AgentFramework.Tools
                 if (string.IsNullOrWhiteSpace(text))
                     return $"❌ 解析失败: 未能从{mediaName}中解析出内容描述。";
 
-                return CharLimits.TruncateToolResult(text, share.ContentLengthLimit);
+                return text;
             }
             catch (OperationCanceledException)
             {
@@ -386,19 +473,18 @@ namespace kevin.AI.AgentFramework.Tools
             }
         }
 
-        /// <summary>纯文本兜底：文本非空按工具返回口径截断；为空返回与既有行为一致的友好错误</summary>
-        private string DocumentTextFallback(string text)
+        /// <summary>纯文本兜底：文本非空原样返回（分段由上层统一处理）；为空返回与既有行为一致的友好错误</summary>
+        private static string DocumentTextFallback(string text)
             => string.IsNullOrEmpty(text)
                 ? "❌ 解析失败: 未能从文件中提取到文本内容。"
-                : CharLimits.TruncateToolResult(text, _aIShareInfoService.GetData()?.ContentLengthLimit ?? 0);
+                : text;
 
-        /// <summary>文本与页面图解析结果合并：空文本（扫描件）直接用转录；有文本则拼接分节标记后统一截断</summary>
-        private string MergeDocumentTextAndImages(string text, string imageDescription)
+        /// <summary>文本与页面图解析结果合并：空文本（扫描件）直接用转录；有文本则拼接分节标记后返回</summary>
+        private static string MergeDocumentTextAndImages(string text, string imageDescription)
         {
-            var merged = string.IsNullOrEmpty(text)
+            return string.IsNullOrEmpty(text)
                 ? imageDescription
                 : text + "\n\n【文档页面图片内容解析】\n" + imageDescription;
-            return CharLimits.TruncateToolResult(merged, _aIShareInfoService.GetData()?.ContentLengthLimit ?? 0);
         }
 
         /// <summary>图片增强失败但文本可用：文本追加一条失败注记返回；文本为空则升级为友好错误</summary>
