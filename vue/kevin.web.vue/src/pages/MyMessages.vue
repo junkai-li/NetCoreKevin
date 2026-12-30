@@ -413,8 +413,12 @@ const handleAIUserTableChange = (pager) => {
 const showDetail = (record) => {
   detailData.value = record
   detailModalVisible.value = true
-  // 读取消息
-  readMessage(record.id)
+  // 读取消息，成功后同步本地状态为已读
+  readMessage(record.id).then((res) => {
+    if (res?.code === 200) {
+      record.isRead = true
+    }
+  })
 }
 
 // 格式化日期

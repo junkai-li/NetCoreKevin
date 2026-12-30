@@ -23,6 +23,10 @@
       <template v-else-if="column.dataIndex === 'createUser'">
         {{ record.createUser }}
       </template>
+
+      <template v-else-if="column.dataIndex === 'isRead'">
+        <a-tag :color="record.isRead ? 'green' : 'red'">{{ record.isRead ? '已读' : '未读' }}</a-tag>
+      </template>
       
       <template v-else-if="column.dataIndex === 'createTime'">
         {{ record.createTime ? formatDate(record.createTime) : '' }}
@@ -58,6 +62,7 @@
 import { defineProps, defineEmits, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { EyeOutlined, CommentOutlined } from '@ant-design/icons-vue'
+import { readMessage } from '@/api/message'
 
 const router = useRouter()
 
@@ -107,6 +112,12 @@ const allColumns = [
     key: 'createUser'
   },
   {
+    title: '状态',
+    dataIndex: 'isRead',
+    key: 'isRead',
+    width: '90px'
+  },
+  {
     title: '时间',
     dataIndex: 'createTime',
     key: 'createTime'
@@ -132,7 +143,7 @@ const filteredColumns = computed(() => {
       return allColumns.filter(col => col.dataIndex !== 'sendUserName')
     case 'ai-user':
       // AI消息显示来源智能体
-      return allColumns.filter(col => ['title', 'appName', 'createTime', 'action'].includes(col.dataIndex))
+      return allColumns.filter(col => ['title', 'appName', 'isRead', 'createTime', 'action'].includes(col.dataIndex))
     default:
       return allColumns
   }
@@ -150,6 +161,14 @@ const showDetail = (record) => {
 
 // 跳转到"我的对话"只读展示关联对话（AI 任务隐藏对话）
 const goChatDetail = (record) => {
+  // 查看对话同时将未读消息标记为已读
+  if (!record.isRead) {
+    readMessage(record.id).then((res) => {
+      if (res?.code === 200) {
+        record.isRead = true
+      }
+    })
+  }
   router.push({ name: 'MyAIChat', query: { chatId: String(record.associatedId), readonly: '1' } })
 }
 
