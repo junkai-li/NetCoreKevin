@@ -1,5 +1,5 @@
 <template>
-  <div class="user-management-container">
+  <div class="user-management-container" ref="containerRef">
     <a-card class="user-management-card">
       <template #title>
         <div class="card-header">
@@ -31,6 +31,7 @@
                 :data-source="privateSystemData" 
                 :loading="privateSystemLoading"
                 :pagination="privateSystemPagination"
+                :highlight-id="focusMessageId"
                 @change="handlePrivateSystemTableChange"
                 @show-detail="showDetail"
               />
@@ -44,6 +45,7 @@
                 :data-source="privateUserData" 
                 :loading="privateUserLoading"
                 :pagination="privateUserPagination"
+                :highlight-id="focusMessageId"
                 @change="handlePrivateUserTableChange"
                 @show-detail="showDetail"
               />
@@ -57,6 +59,7 @@
                 :data-source="announcementData" 
                 :loading="announcementLoading"
                 :pagination="announcementPagination"
+                :highlight-id="focusMessageId"
                 @change="handleAnnouncementTableChange"
                 @show-detail="showDetail"
               />
@@ -70,6 +73,7 @@
                 :data-source="systemData" 
                 :loading="systemLoading"
                 :pagination="systemPagination"
+                :highlight-id="focusMessageId"
                 @change="handleSystemTableChange"
                 @show-detail="showDetail"
               />
@@ -82,6 +86,7 @@
                 :data-source="aiUserData" 
                 :loading="aiUserLoading"
                 :pagination="aiUserPagination"
+                :highlight-id="focusMessageId"
                 @change="handleAIUserTableChange"
                 @show-detail="showDetail"
               />
@@ -120,7 +125,8 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, nextTick } from 'vue'
+import { useRoute } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { 
   getPrivateUserSystemPageData,
@@ -135,6 +141,12 @@ import MessageTable from '@/components/MessageTable.vue'
 
 // 当前激活的标签页
 const activeTab = ref('1')
+
+// 路由（从"查看对话"返回时携带原页签、分页与消息ID）
+const route = useRoute()
+// 返回后需要高亮定位的消息ID
+const focusMessageId = ref('')
+const containerRef = ref(null)
 
 // 搜索关键词
 const searchKey = ref("")
@@ -486,9 +498,59 @@ const onSearch = (value) => {
 const detailModalVisible = ref(false)
 const detailData = ref({})
 
-// 组件挂载时获取初始数据
-onMounted(() => {
-  fetchPrivateSystemData()
+// 数据渲染后滚动定位到返回前查看的消息行
+const scrollToFocusMessage = () => {
+  if (!focusMessageId.value) return
+  nextTick(() => {
+    const row = containerRef.value?.querySelector('.row-focus')
+    if (row) {
+      row.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }
+  })
+}
+
+// 组件挂载时获取初始数据；从"查看对话"返回时恢复原页签、分页并定位消息
+onMounted(async () => {
+  const qTab = String(route.query.tab || '')
+  const qPage = Number(route.query.page)
+  const qPageSize = Number(route.query.pageSize)
+  const qFocusId = String(route.query.focusId || '')
+  if (qFocusId) {
+    focusMessageId.value = qFocusId
+  }
+  if (['1', '2', '3', '4', '6'].includes(qTab)) {
+    activeTab.value = qTab
+  }
+  const page = qPage > 0 ? qPage : 1
+  const pageSize = qPageSize > 0 ? qPageSize : 10
+  switch (activeTab.value) {
+    case '2':
+      privateUserPagination.current = page
+      privateUserPagination.pageSize = pageSize
+      await fetchPrivateUserData()
+      break
+    case '3':
+      announcementPagination.current = page
+      announcementPagination.pageSize = pageSize
+      await fetchAnnouncementData()
+      break
+    case '4':
+      systemPagination.current = page
+      systemPagination.pageSize = pageSize
+      await fetchSystemData()
+      break
+    case '6':
+      aiUserPagination.current = page
+      aiUserPagination.pageSize = pageSize
+      await fetchAIUserData()
+      break
+    default:
+      privateSystemPagination.current = page
+      privateSystemPagination.pageSize = pageSize
+      await fetchPrivateSystemData()
+      break
+  }
+  scrollToFocusMessage()
 })
 </script>
 

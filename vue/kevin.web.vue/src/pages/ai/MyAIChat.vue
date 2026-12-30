@@ -64,6 +64,15 @@
       <div class="chat-main">
         <div class="chat-title-bar" v-if="activeConversation">
           <div class="chat-title-left">
+            <button
+              v-if="isReadonly"
+              class="chat-title-back-btn"
+              title="返回"
+              @click="goBackFromReadonly"
+            >
+              <ArrowLeftOutlined />
+              <span>返回</span>
+            </button>
             <template v-if="!titleEditing">
               <h1 class="chat-title-text">{{ activeConversation.title || "新对话" }}</h1>
               <button v-if="!isReadonly" class="chat-title-edit-btn" title="重命名（仅本地生效，刷新后恢复服务端标题）" @click="startTitleEdit">
@@ -816,6 +825,7 @@ import {
   PlayCircleOutlined,
   BookOutlined,
   DownOutlined,
+  ArrowLeftOutlined,
 } from "@ant-design/icons-vue";
 import FileUpload from "../../components/FileUpload.vue";
 import ChatKmsSkillSelector from "../../components/ai/ChatKmsSkillSelector.vue";
@@ -2757,6 +2767,23 @@ const selectConversation = async (conversation) => {
   nextTick(() => {
     scrollToBottom();
   });
+};
+
+// 只读查看对话"返回"：来自"我的消息"时携带原页签、分页与消息ID返回并定位，否则回来源页
+const goBackFromReadonly = () => {
+  if (route.query.from === "message") {
+    const query = {};
+    ["tab", "page", "pageSize", "focusId"].forEach((key) => {
+      if (route.query[key]) query[key] = String(route.query[key]);
+    });
+    router.push({ path: "/home/my/message", query });
+    return;
+  }
+  if (window.history.state && window.history.state.back) {
+    router.back();
+  } else {
+    router.push("/home/my/message");
+  }
 };
 
 // 从 AI 任务执行记录"查看对话"跳入：按 ID 加载对话（含隐藏对话）并进入只读展示模式

@@ -4,6 +4,8 @@
     :data-source="dataSource" 
     :pagination="pagination" 
     :loading="loading"
+    :row-key="(record) => record.id"
+    :row-class-name="(record) => (record.id === highlightId ? 'row-focus' : '')"
     @change="handleTableChange"
     class="my-table"
   >
@@ -83,6 +85,11 @@ const props = defineProps({
   messageType: {
     type: String,
     default: 'private-system' // private-system, private-user, announcement, system
+  },
+  // 从"查看对话"返回时需高亮定位的消息ID
+  highlightId: {
+    type: String,
+    default: ''
   }
 })
 
@@ -159,6 +166,15 @@ const showDetail = (record) => {
   emit('show-detail', record)
 }
 
+// 消息类型对应"我的消息"页签 key，返回时用于恢复原页签
+const messageTypeTabMap = {
+  'private-system': '1',
+  'private-user': '2',
+  'announcement': '3',
+  'system': '4',
+  'ai-user': '6',
+}
+
 // 跳转到"我的对话"只读展示关联对话（AI 任务隐藏对话）
 const goChatDetail = (record) => {
   // 查看对话同时将未读消息标记为已读
@@ -169,7 +185,19 @@ const goChatDetail = (record) => {
       }
     })
   }
-  router.push({ name: 'MyAIChat', query: { chatId: String(record.associatedId), readonly: '1' } })
+  // 携带来源页签、分页与消息ID，返回"我的消息"时恢复现场并定位该消息
+  router.push({
+    name: 'MyAIChat',
+    query: {
+      chatId: String(record.associatedId),
+      readonly: '1',
+      from: 'message',
+      tab: messageTypeTabMap[props.messageType] || '1',
+      page: String(props.pagination?.current || 1),
+      pageSize: String(props.pagination?.pageSize || 10),
+      focusId: String(record.id),
+    },
+  })
 }
 
 // 格式化日期
@@ -197,5 +225,10 @@ const formatDate = (dateString) => {
 
 .action-buttons :deep(.ant-btn-link:hover) {
   color: var(--accent-hover);
+}
+
+/* 从"查看对话"返回时高亮定位的消息行（特异性需高于 enterprise-surface.css 的 .my-table td 白底 !important） */
+:deep(.ant-table-tbody > tr.row-focus > td.ant-table-cell) {
+  background: var(--fn-color-brand-light, #fde8ec) !important;
 }
 </style>
