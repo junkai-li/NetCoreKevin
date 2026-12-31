@@ -364,7 +364,7 @@ namespace kevin.Application.Services.AI
                         case "AIFileToolService.SaveFileContent":
                             aiTools.Add(
                             AIFunctionFactory.Create(_iAIFileToolService.SaveFileContent,
-                            new AIFunctionFactoryOptions { Name = "SaveFileContent", Description = "保存文件并返回远程访问 URL，同时登记文件记录并关联当前对话。本地文件地址与文件内容二选一必填；用户需要把内容保存为文件或上传本地文件到远程时调用。" }
+                            new AIFunctionFactoryOptions { Name = "SaveFileContent", Description = "保存文件并返回固定 JSON（{\"type\":\"file_link\",\"fileName\":\"文件名\",\"url\":\"远程访问URL\"}），同时登记文件记录并关联当前对话，前端会据此在对话消息下方展示新标签打开入口。本地文件地址与文件内容二选一必填；用户需要把内容保存为文件、上传本地文件并获取公开访问链接时调用。" }
                         ));
                             break;
                         case "AIFileToolService.SaveFileContentPreview":

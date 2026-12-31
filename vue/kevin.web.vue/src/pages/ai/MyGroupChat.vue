@@ -141,12 +141,15 @@
                     <div class="msg-text" v-if="message.isSend === false" v-html="renderMarkdown(message.content)"></div>
                     <div class="msg-text" v-else-if="message.isSend === true" v-html="message.content"></div>
                   </div>
-                  <!-- 站内预览入口：工具（站内预览模式）返回固定 JSON 后在此展示，点击右侧抽屉预览，不暴露远程 URL -->
+                  <!-- 站内预览/公开文件入口：工具返回固定 JSON 后在此展示，预览走右侧抽屉，公开链接新标签打开 -->
                   <div v-if="message.isSend === false && messageFilePreviews(message.aiToolsContent).length" class="msg-file-previews">
                     <div v-for="(pf, pi) in messageFilePreviews(message.aiToolsContent)" :key="'pf-' + pi" class="msg-file-preview-item">
                       <FileTextOutlined class="msg-file-preview-icon" />
                       <span class="msg-file-preview-name" :title="pf.fileName">{{ pf.fileName }}</span>
-                      <button type="button" class="msg-file-preview-btn" @click="openFilePreview(pf)">
+                      <a v-if="pf.url" class="msg-file-preview-btn" :href="pf.url" target="_blank" rel="noopener noreferrer">
+                        <ExportOutlined /> 打开
+                      </a>
+                      <button v-else type="button" class="msg-file-preview-btn" @click="openFilePreview(pf)">
                         <EyeOutlined /> 预览
                       </button>
                     </div>
@@ -308,12 +311,15 @@
                   <div v-if="isSending && aimessage2" class="msg-bubble bubble-ai">
                     <div class="msg-text msg-text-stream" v-html="renderMarkdown(aimessage2)"></div>
                   </div>
-                  <!-- 流式期间站内预览入口：工具返回固定 JSON 后立即出现在流式气泡下方 -->
+                  <!-- 流式期间站内预览/公开文件入口：工具返回固定 JSON 后立即出现在流式气泡下方 -->
                   <div v-if="messageFilePreviews(groupCurrentToolLog).length" class="msg-file-previews">
                     <div v-for="(pf, pi) in messageFilePreviews(groupCurrentToolLog)" :key="'spf-' + pi" class="msg-file-preview-item">
                       <FileTextOutlined class="msg-file-preview-icon" />
                       <span class="msg-file-preview-name" :title="pf.fileName">{{ pf.fileName }}</span>
-                      <button type="button" class="msg-file-preview-btn" @click="openFilePreview(pf)">
+                      <a v-if="pf.url" class="msg-file-preview-btn" :href="pf.url" target="_blank" rel="noopener noreferrer">
+                        <ExportOutlined /> 打开
+                      </a>
+                      <button v-else type="button" class="msg-file-preview-btn" @click="openFilePreview(pf)">
                         <EyeOutlined /> 预览
                       </button>
                     </div>
@@ -514,6 +520,7 @@ import {
   TeamOutlined,
   DownOutlined,
   EyeOutlined,
+  ExportOutlined,
 } from "@ant-design/icons-vue";
 import FileUpload from "../../components/FileUpload.vue";
 import ChatFilePreviewDrawer from "../../components/ai/ChatFilePreviewDrawer.vue";
@@ -1669,16 +1676,20 @@ const visibleToolLogs = (text) => {
   return items.filter((it) => it.type !== 'call' || callItems.indexOf(it) < MAX_VISIBLE_TOOL_CALLS);
 };
 
-// ==== 站内预览：解析工具返回的固定 JSON（{type:"file_preview",fileId,fileName}），在消息体下方展示预览入口 ====
+// ==== 站内预览/公开文件：解析工具返回的固定 JSON，在消息体下方展示入口 ====
+// file_preview: {type:"file_preview",fileId,fileName} → 站内预览；file_link: {type:"file_link",fileName,url} → 新标签打开
 const parsePreviewResult = (result) => {
-  if (!result || result.indexOf('file_preview') === -1) return null;
+  if (!result || (result.indexOf('file_preview') === -1 && result.indexOf('file_link') === -1)) return null;
   try {
     const obj = JSON.parse(result);
     if (obj && obj.type === 'file_preview' && obj.fileId) {
       return { fileId: String(obj.fileId), fileName: obj.fileName || '文件' };
     }
+    if (obj && obj.type === 'file_link' && obj.url) {
+      return { url: String(obj.url), fileName: obj.fileName || '文件' };
+    }
   } catch (e) {
-    // 非完整 JSON（如被截断）不展示预览入口
+    // 非完整 JSON（如被截断）不展示入口
   }
   return null;
 };
@@ -2660,7 +2671,7 @@ const deleteConversation = async (conversationId, event) => {
   color: #1677ff;
 }
 
-/* 站内预览入口：消息体下方的文件预览条 */
+/* 站内预览/公开文件入口：消息体下方的文件条 */
 .msg-file-previews {
   display: flex;
   flex-direction: column;
@@ -2704,6 +2715,7 @@ const deleteConversation = async (conversationId, event) => {
   font-size: 12px;
   line-height: 20px;
   cursor: pointer;
+  text-decoration: none;
 }
 .msg-file-preview-btn:hover {
   border-color: var(--chat-brand);

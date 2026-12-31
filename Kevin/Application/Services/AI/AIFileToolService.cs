@@ -58,8 +58,14 @@ namespace kevin.Application.Services.AI
                 if (!upload.Success)
                     return upload.Error;
 
-                await AddFileRecordAsync(fileName, upload.RelativePath, upload.Url, userId, tenantId, chatHistorysId);
-                return upload.Url;
+                var file = await AddFileRecordAsync(fileName, upload.RelativePath, upload.Url, userId, tenantId, chatHistorysId);
+                // 公开文件固定返回格式：前端据此在消息下方展示新标签打开入口
+                return JsonSerializer.Serialize(new
+                {
+                    type = "file_link",
+                    fileName = file.Name,
+                    url = upload.Url
+                }, PreviewJsonOptions);
             }
             catch (Exception ex)
             {
