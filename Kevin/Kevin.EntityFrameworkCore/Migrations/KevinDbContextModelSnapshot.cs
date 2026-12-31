@@ -3682,6 +3682,52 @@ namespace Kevin.EntityFrameworkCore.Migrations
                             SkillToolType = 1,
                             TenantId = 1000,
                             xmin = 0u
+                        },
+                        new
+                        {
+                            Id = 4514141254257227759L,
+                            ActiveStatus = 1,
+                            ClassMethod = "AIFileToolService.SaveFileContent",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            Description = "保存文件并返回远程访问 URL，同时登记文件记录并关联当前对话",
+                            IsDelete = 0ul,
+                            IsSystem = 1ul,
+                            McpArguments = "",
+                            McpCommand = "",
+                            McpEnvironment = "",
+                            McpHeaders = "",
+                            McpSelectedTools = "",
+                            McpTools = "",
+                            McpType = "",
+                            McpUrl = "",
+                            Name = "保存文件并返回远程URL",
+                            SkillToolType = 1,
+                            TenantId = 1000,
+                            xmin = 0u
+                        },
+                        new
+                        {
+                            Id = 4514141254257227760L,
+                            ActiveStatus = 1,
+                            ClassMethod = "AIFileToolService.SaveFileContentPreview",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            Description = "站内预览模式：保存文件并登记文件记录关联当前对话，仅支持前端对话内预览，不返回远程 URL，返回固定 JSON 格式供前端展示预览入口",
+                            IsDelete = 0ul,
+                            IsSystem = 1ul,
+                            McpArguments = "",
+                            McpCommand = "",
+                            McpEnvironment = "",
+                            McpHeaders = "",
+                            McpSelectedTools = "",
+                            McpTools = "",
+                            McpType = "",
+                            McpUrl = "",
+                            Name = "站内预览模式",
+                            SkillToolType = 1,
+                            TenantId = 1000,
+                            xmin = 0u
                         });
                 });
 

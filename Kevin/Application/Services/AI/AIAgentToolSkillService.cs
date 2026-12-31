@@ -170,13 +170,6 @@ namespace kevin.Application.Services.AI
                        Description = "获取当前登录用户信息；用户询问或需要当前用户信息时调用。"
                    }
              ),
-                AIFunctionFactory.Create(_iAIFileToolService.SaveFileContent,
-               new AIFunctionFactoryOptions
-               {
-                   Name = "SaveFileContent",
-                   Description = "保存文件并返回远程访问 URL。本地文件地址与文件内容二选一必填；用户需要把内容保存为文件或上传本地文件到远程时调用。"
-               }
-         ),
                 AIFunctionFactory.Create(_IAIMsgService.SendDDToMyMsg,
                 new AIFunctionFactoryOptions
                 {
@@ -366,6 +359,18 @@ namespace kevin.Application.Services.AI
                             aiTools.Add(
                             AIFunctionFactory.Create(_feedbackService.AgentGetMyAsync,
                             new AIFunctionFactoryOptions { Name = "GetMyFeedbacks", Description = "查询当前用户自己提交的优化建议列表（返回编号、类别、状态、标题、内容、处理说明、提交时间），支持按关键词、处理状态、类别筛选和分页。用户询问自己的优化建议/反馈进度时调用，失败返回 ❌ 开头错误信息。" }
+                        ));
+                            break;
+                        case "AIFileToolService.SaveFileContent":
+                            aiTools.Add(
+                            AIFunctionFactory.Create(_iAIFileToolService.SaveFileContent,
+                            new AIFunctionFactoryOptions { Name = "SaveFileContent", Description = "保存文件并返回远程访问 URL，同时登记文件记录并关联当前对话。本地文件地址与文件内容二选一必填；用户需要把内容保存为文件或上传本地文件到远程时调用。" }
+                        ));
+                            break;
+                        case "AIFileToolService.SaveFileContentPreview":
+                            aiTools.Add(
+                            AIFunctionFactory.Create(_iAIFileToolService.SaveFileContentPreview,
+                            new AIFunctionFactoryOptions { Name = "SaveFileContentPreview", Description = "站内预览模式：保存文件并返回固定 JSON（{\"type\":\"file_preview\",\"fileId\":\"文件ID\",\"fileName\":\"文件名\"}），不返回远程 URL，前端会据此在对话消息下方展示站内预览入口。本地文件地址与文件内容二选一必填；用户需要在对话内直接预览生成的文件时调用，不需要公开链接时优先使用本工具。" }
                         ));
                             break;
                     }

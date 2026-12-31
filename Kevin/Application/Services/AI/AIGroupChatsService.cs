@@ -971,6 +971,7 @@ namespace kevin.Application.Services.AI
                 {
                     AIAppsId = aiapp.Id,
                     AIChatsId = chat.Id,
+                    AIChatHistorysId = reply.Id,
                     UserId = CurrentUser.UserId,
                     UserName = CurrentUser.UserName,
                     TenantId = CurrentUser.TenantId,

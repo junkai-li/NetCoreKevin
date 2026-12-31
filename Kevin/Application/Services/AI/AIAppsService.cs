@@ -343,6 +343,17 @@ namespace kevin.Application.Services.AI
         }
 
         /// <summary>
+        /// 智能体描述：子智能体以 AsAIFunction 挂载为工具时作为工具描述暴露给主智能体，
+        /// 优先取智能体自身配置的描述，未填写时回落提示词描述，最后使用默认描述
+        /// </summary>
+        private static string BuildAgentDescription(AIAppsDto aiapp, AIPromptsDto? aIPrompts)
+        {
+            if (!string.IsNullOrWhiteSpace(aiapp.Describe)) return aiapp.Describe;
+            if (!string.IsNullOrWhiteSpace(aIPrompts?.Description)) return aIPrompts!.Description!;
+            return "你是一个智能体,请根据你的问题进行相关回答";
+        }
+
+        /// <summary>
         /// 保存智能体绑定的技能/工具/MCP 与权限对象
         /// </summary>
         private async Task SaveBindIdsAsync(AIAppsDto par)
@@ -613,7 +624,7 @@ namespace kevin.Application.Services.AI
             var chatAgOs = new ChatClientAgentOptions
             {
                 Name = aiapp.Name,
-                Description = aIPrompts.Description ?? "你是一个智能体,请根据你的问题进行相关回答",
+                Description = BuildAgentDescription(aiapp, aIPrompts),
                 ChatOptions = GetAppChatOptions(aiapp, aiModel, systemPrompt),
                 ChatHistoryProvider = historyProvider
             };
@@ -698,7 +709,7 @@ namespace kevin.Application.Services.AI
             var chatAgOs = new ChatClientAgentOptions
             {
                 Name = aiapp.Name,
-                Description = aIPrompts.Description ?? "你是一个智能体,请根据你的问题进行相关回答",
+                Description = BuildAgentDescription(aiapp, aIPrompts),
                 ChatOptions = GetAppChatOptions(aiapp, aIModels, systemPrompt),
                 ChatHistoryProvider = new KevinChatMessageStore(kevinAIChatMessageStore, par.AIChatsId.ToString() + "_agent_" + aiapp.Id.ToString(), aiapp.IsAIMessageCompaction ? aiapp.ConversationTurnsExceed : 0, TokenEstimator.ResolveAskBudget(aIModels.MaxAskPromptSize, aIModels.AnswerTokens, promptForBudget), aiapp.ContentLengthLimit)
                 {

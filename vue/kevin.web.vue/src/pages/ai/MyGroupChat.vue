@@ -141,6 +141,16 @@
                     <div class="msg-text" v-if="message.isSend === false" v-html="renderMarkdown(message.content)"></div>
                     <div class="msg-text" v-else-if="message.isSend === true" v-html="message.content"></div>
                   </div>
+                  <!-- 站内预览入口：工具（站内预览模式）返回固定 JSON 后在此展示，点击右侧抽屉预览，不暴露远程 URL -->
+                  <div v-if="message.isSend === false && messageFilePreviews(message.aiToolsContent).length" class="msg-file-previews">
+                    <div v-for="(pf, pi) in messageFilePreviews(message.aiToolsContent)" :key="'pf-' + pi" class="msg-file-preview-item">
+                      <FileTextOutlined class="msg-file-preview-icon" />
+                      <span class="msg-file-preview-name" :title="pf.fileName">{{ pf.fileName }}</span>
+                      <button type="button" class="msg-file-preview-btn" @click="openFilePreview(pf)">
+                        <EyeOutlined /> 预览
+                      </button>
+                    </div>
+                  </div>
                   <!-- 成员待办面板：该智能体发言产生的官方待办（plantodosmsg 实时推送 + 轮末落库，刷新后按发言人回显） -->
                   <div v-if="message.isSend === false && message.planTodos && message.planTodos.length" class="plan-todos">
                     <div class="plan-todos-title" :title="message.todosCollapsed ? '展开待办清单' : '收起待办清单'" @click="message.todosCollapsed = !message.todosCollapsed">
@@ -297,6 +307,16 @@
                   <!-- 流式期间也走 renderMarkdown，让文生图 markdown 链接一到达就能实时渲染成 <img>，不用等流结束 -->
                   <div v-if="isSending && aimessage2" class="msg-bubble bubble-ai">
                     <div class="msg-text msg-text-stream" v-html="renderMarkdown(aimessage2)"></div>
+                  </div>
+                  <!-- 流式期间站内预览入口：工具返回固定 JSON 后立即出现在流式气泡下方 -->
+                  <div v-if="messageFilePreviews(groupCurrentToolLog).length" class="msg-file-previews">
+                    <div v-for="(pf, pi) in messageFilePreviews(groupCurrentToolLog)" :key="'spf-' + pi" class="msg-file-preview-item">
+                      <FileTextOutlined class="msg-file-preview-icon" />
+                      <span class="msg-file-preview-name" :title="pf.fileName">{{ pf.fileName }}</span>
+                      <button type="button" class="msg-file-preview-btn" @click="openFilePreview(pf)">
+                        <EyeOutlined /> 预览
+                      </button>
+                    </div>
                   </div>
                   <!-- 流式期间的实时思考过程/工具调用面板：chunk_reason/chunk_tool 增量刷新，发言结束后随消息气泡入列展示 -->
                   <a-collapse v-if="groupCurrentReasonLog" class="message-collapse" ghost>
@@ -467,6 +487,9 @@
         onVisibleChange: (v) => (previewVisible = v),
       }"
     />
+
+    <!-- 站内文件预览抽屉：仅按 fileId 走站内接口拉流，右侧打开 -->
+    <ChatFilePreviewDrawer v-model:open="filePreviewVisible" :file="filePreviewFile" />
 </template>
 
 <script setup>
@@ -490,8 +513,11 @@ import {
   CloseOutlined,
   TeamOutlined,
   DownOutlined,
+  EyeOutlined,
 } from "@ant-design/icons-vue";
 import FileUpload from "../../components/FileUpload.vue";
+import ChatFilePreviewDrawer from "../../components/ai/ChatFilePreviewDrawer.vue";
+import { uploadFile, getFileInfoById } from "../../api/file";
 import { message, Modal, Select } from "ant-design-vue";
 import { getAIChatsMyPageData, deleteAIChats, getAIChatsDetail } from "../../api/ai/aichats.js";
 import { getMyGroupChats, addAIGroupChatChat, getGroupChatGateLogs } from "../../api/ai/aigroupchats.js";
@@ -528,6 +554,14 @@ const renderMarkdown = (text) => {
 // 图片预览状态：由隐藏的 <a-image> 触发 ant-design-vue 预览遮罩
 const previewVisible = ref(false);
 const previewImageUrl = ref('');
+
+// 站内文件预览抽屉状态：由工具返回的固定 JSON 解析出的 { fileId, fileName }
+const filePreviewVisible = ref(false);
+const filePreviewFile = ref(null);
+const openFilePreview = (file) => {
+  filePreviewFile.value = file;
+  filePreviewVisible.value = true;
+};
 
 /**
  * 消息列表点击事件委托：v-html 注入的 <img> 没有 Vue 实例绑事件，只能靠父容器捕获冒泡。
@@ -700,6 +734,78 @@ const formatMessageContent = (content) => {
    return `<iframe srcdoc="${safeSrcdoc}" sandbox="allow-same-origin allow-popups" style="border:none;width:100%;height:1.6em;display:inline-block;vertical-align:middle;" title="URL 预览"></iframe>`;
   });
 };
+
+// 从剪贴板提取文件：优先 items（保留多文件与类型），回退 files
+const collectClipboardFiles = (clipboardData) => {
+  if (!clipboardData) return [];
+  const files = [];
+  const seen = new Set();
+  const push = (f) => {
+    if (!f) return;
+    const key = `${f.name}|${f.size}|${f.lastModified}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    files.push(f);
+  };
+  if (clipboardData.items && clipboardData.items.length) {
+    for (const item of clipboardData.items) {
+      if (item.kind !== 'file') continue;
+      push(item.getAsFile());
+    }
+  }
+  if (!files.length && clipboardData.files && clipboardData.files.length) {
+    for (const f of clipboardData.files) push(f);
+  }
+  return files;
+};
+
+// 粘贴截图默认名为 image.png / blob，按时间重命名便于区分
+const normalizePastedFile = (file) => {
+  const name = file.name || '';
+  if (name && name !== 'image.png' && name !== 'blob') return file;
+  const mime = file.type || 'image/png';
+  const ext = (mime.split('/')[1] || 'png').split('+')[0];
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  return new File([file], `粘贴图片_${stamp}.${ext}`, { type: mime, lastModified: now.getTime() });
+};
+
+// 粘贴图片/文件：剪贴板中的文件走上传接口，成功后加入待发送附件
+const handleInputPaste = async (e) => {
+  const files = collectClipboardFiles(e.clipboardData);
+  if (!files.length) return;
+  e.preventDefault();
+  for (const rawFile of files) {
+    try {
+      const file = normalizePastedFile(rawFile);
+      const fileId = (await uploadFile('AIChat', activeConversationId.value || '', 'chat', file)).data;
+      const fileInfoResponse = await getFileInfoById(fileId);
+      const fileInfo = fileInfoResponse.data || {};
+      handleFileUploadSuccess({
+        fileId,
+        fileName: fileInfo.name || file.name,
+        url: fileInfo.url || '',
+        path: fileInfo.path || ''
+      });
+    } catch (error) {
+      console.error('粘贴文件上传失败:', error);
+      message.error(`文件 ${rawFile.name || ''} 上传失败`);
+    }
+  }
+};
+
+// 页面级粘贴监听：输入框未聚焦时 Ctrl+V 也能上传文件，纯文本不拦截
+const onWindowPaste = (e) => {
+  if (isReadonly.value || !activeConversation.value) return;
+  handleInputPaste(e);
+};
+onMounted(() => {
+  window.addEventListener('paste', onWindowPaste, true);
+});
+onUnmounted(() => {
+  window.removeEventListener('paste', onWindowPaste, true);
+});
 
 // 文件上传成功处理
 const handleFileUploadSuccess = (result) => {
@@ -1561,6 +1667,36 @@ const visibleToolLogs = (text) => {
   const callItems = items.filter((it) => it.type === 'call');
   if (callItems.length <= MAX_VISIBLE_TOOL_CALLS) return items;
   return items.filter((it) => it.type !== 'call' || callItems.indexOf(it) < MAX_VISIBLE_TOOL_CALLS);
+};
+
+// ==== 站内预览：解析工具返回的固定 JSON（{type:"file_preview",fileId,fileName}），在消息体下方展示预览入口 ====
+const parsePreviewResult = (result) => {
+  if (!result || result.indexOf('file_preview') === -1) return null;
+  try {
+    const obj = JSON.parse(result);
+    if (obj && obj.type === 'file_preview' && obj.fileId) {
+      return { fileId: String(obj.fileId), fileName: obj.fileName || '文件' };
+    }
+  } catch (e) {
+    // 非完整 JSON（如被截断）不展示预览入口
+  }
+  return null;
+};
+
+// 与 toolLogs 同样按文本缓存，避免重复解析
+const filePreviewCache = new Map();
+const messageFilePreviews = (text) => {
+  if (!text) return [];
+  let list = filePreviewCache.get(text);
+  if (list === undefined) {
+    list = toolLogs(text)
+      .filter((it) => it.type === 'call' && it.result !== null)
+      .map((it) => parsePreviewResult(it.result))
+      .filter(Boolean);
+    if (filePreviewCache.size > 200) filePreviewCache.clear();
+    filePreviewCache.set(text, list);
+  }
+  return list;
 };
 
 const truncateContent = (content, maxLength = 350) => {
@@ -2522,5 +2658,55 @@ const deleteConversation = async (conversationId, event) => {
 .modal-group-link a {
   font-size: 12px;
   color: #1677ff;
+}
+
+/* 站内预览入口：消息体下方的文件预览条 */
+.msg-file-previews {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  max-width: min(85%, 720px);
+}
+.msg-file-preview-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.025);
+  font-size: 13px;
+}
+.msg-file-preview-icon {
+  flex: none;
+  color: var(--chat-brand);
+  font-size: 16px;
+}
+.msg-file-preview-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(0, 0, 0, 0.88);
+}
+.msg-file-preview-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: #fff;
+  color: var(--chat-brand);
+  font-size: 12px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.msg-file-preview-btn:hover {
+  border-color: var(--chat-brand);
+  background: rgba(0, 0, 0, 0.02);
 }
 </style>

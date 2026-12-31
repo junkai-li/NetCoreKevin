@@ -259,6 +259,26 @@ namespace kevin.Domain.BaseDatas
                IsSystem=true,
                SkillToolType=AISkillToolTypeEnums.Tool,
                CreateUserId=TUserBaseData.TUsers[0].Id
+           }, new TAISkillToolManagement() {
+               Id=4514141254257227759,
+               Name="保存文件并返回远程URL",
+               ClassMethod="AIFileToolService.SaveFileContent",
+               Description="保存文件并返回远程访问 URL，同时登记文件记录并关联当前对话",
+               TenantId=TenantHelper.GetSettingsTenantId().ToTryInt32(),
+               CreateTime = DateTime.Parse("2020-01-01 00:00:01"),
+               IsSystem=true,
+               SkillToolType=AISkillToolTypeEnums.Tool,
+               CreateUserId=TUserBaseData.TUsers[0].Id
+           }, new TAISkillToolManagement() {
+               Id=4514141254257227760,
+               Name="站内预览模式",
+               ClassMethod="AIFileToolService.SaveFileContentPreview",
+               Description="站内预览模式：保存文件并登记文件记录关联当前对话，仅支持前端对话内预览，不返回远程 URL，返回固定 JSON 格式供前端展示预览入口",
+               TenantId=TenantHelper.GetSettingsTenantId().ToTryInt32(),
+               CreateTime = DateTime.Parse("2020-01-01 00:00:01"),
+               IsSystem=true,
+               SkillToolType=AISkillToolTypeEnums.Tool,
+               CreateUserId=TUserBaseData.TUsers[0].Id
            }
         };
     }

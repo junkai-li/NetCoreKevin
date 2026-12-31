@@ -510,6 +510,7 @@ namespace kevin.Application.Services.AI
                 {
                     AIAppsId = aiapp.Id,
                     AIChatsId = add.AIChatsId,
+                    AIChatHistorysId = addAi.Id,
                     UserId = CurrentUser.UserId,
                     UserName = CurrentUser.UserName,
                     TenantId = CurrentUser.TenantId,
