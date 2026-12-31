@@ -2122,6 +2122,16 @@
             员工状态 -1:离职 1:在职 2:休假 3:停职 4:退休 5:实习
             </summary>
         </member>
+        <member name="T:kevin.Domain.Share.Enums.FeedbackCategory">
+            <summary>
+            优化建议反馈类别
+            </summary>
+        </member>
+        <member name="T:kevin.Domain.Share.Enums.FeedbackStatus">
+            <summary>
+            优化建议处理状态
+            </summary>
+        </member>
         <member name="T:kevin.Domain.Share.Enums.MemoryTypes">
             <summary>
             智能体长期记忆类型常量与校验

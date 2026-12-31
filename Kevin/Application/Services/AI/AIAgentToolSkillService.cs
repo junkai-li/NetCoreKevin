@@ -4,6 +4,7 @@ using kevin.AI.AgentFramework.Interfaces.Msg;
 using kevin.AI.AgentFramework.Interfaces.Tasks;
 using kevin.AI.AgentFramework.Interfaces.Tools;
 using kevin.AI.AgentFramework.Tools;
+using kevin.Domain.Interfaces.IServices;
 using kevin.Domain.Interfaces.IServices.AI;
 using kevin.Domain.Share.Dtos.AI;
 using kevin.RepositorieRps.Repositories.AI;
@@ -56,13 +57,15 @@ namespace kevin.Application.Services.AI
 
         private readonly IAIShareInfoService _aIShareInfoService;
         private readonly IServiceScopeFactory _scopeFactory;
+        private readonly IFeedbackService _feedbackService;
         public AIAgentToolSkillService(IKevinAITaskService kevinAITaskService, IAISkillToolBindIdService iAISkillToolBindIdService,
             IAISkillToolManagementService iAISkillToolManagementService, ICommonToolsService commonTools, IPythonToolsService pythonTools,
             IShellToolsService shellTools, IAgentHttpClientToolsService agentHttpClientToolsService, IAgentFileParseToolsService agentFileParseToolsService,
             IUserService userService, IAIJsonLogService aIJsonLogService,
             IAIFileToolService iAIFileToolService, IAIMsgService iAIMsgService, IAuthorizedToolsService authorizedToolsService,
             IWebSearchEngine webSearchEngine, IAIAgentMemoryService aiAgentMemoryService, IAuthorizeService authorizeService,
-            IAIShareInfoService aIShareInfoService, IHttpContextAccessor _httpContextAccessor, IServiceScopeFactory scopeFactory) : base(_httpContextAccessor)
+            IAIShareInfoService aIShareInfoService, IHttpContextAccessor _httpContextAccessor, IServiceScopeFactory scopeFactory,
+            IFeedbackService feedbackService) : base(_httpContextAccessor)
         {
             _kevinAITaskService = kevinAITaskService;
             _iAISkillToolBindIdService = iAISkillToolBindIdService;
@@ -82,6 +85,7 @@ namespace kevin.Application.Services.AI
             _authorizeService = authorizeService;
             _aIShareInfoService = aIShareInfoService;
             _scopeFactory = scopeFactory;
+            _feedbackService = feedbackService;
         }
 
         private async Task<T> UseSkillManagement<T>(Func<IAISkillToolManagementService, Task<T>> action)
@@ -344,6 +348,24 @@ namespace kevin.Application.Services.AI
                             aiTools.Add(
                             AIFunctionFactory.Create(_webSearchEngine.DoubaoSearchCustomAsync,
                             new AIFunctionFactoryOptions { Name = "DoubaoSearchCustomAsync", Description = "豆包联网搜索 Custom 版，时延低、控制更灵活，适合各行业高频搜索。需要联网搜索实时信息、新闻、资料时调用，返回结果列表（标题/链接/来源/发布时间/摘要），失败返回 ❌ 开头错误信息。" }
+                        ));
+                            break;
+                        case "IFeedbackService.AgentCreate":
+                            aiTools.Add(
+                            AIFunctionFactory.Create(_feedbackService.AgentCreateAsync,
+                            new AIFunctionFactoryOptions { Name = "CreateFeedback", Description = "提交优化建议/反馈（类别、标题、内容，可附带图片或视频 URL，最多 3 个）。category 传中文：功能建议/优化建议/问题反馈/投诉/其他；fileUrls 只传用户提供的图片或视频链接，不要编造链接；仅在用户明确表达投诉、建议或问题反馈时调用。" }
+                        ));
+                            break;
+                        case "IFeedbackService.AgentDelete":
+                            aiTools.Add(
+                            AIFunctionFactory.Create(_feedbackService.AgentDeleteAsync,
+                            new AIFunctionFactoryOptions { Name = "DeleteFeedback", Description = "删除当前用户自己提交的优化建议；仅「提交成功」状态的优化建议可删除，处理中/已处理的不允许删除。仅在用户明确要求删除时调用，需传优化建议 Id。失败返回 ❌ 开头错误信息。" }
+                        ));
+                            break;
+                        case "IFeedbackService.AgentGetMy":
+                            aiTools.Add(
+                            AIFunctionFactory.Create(_feedbackService.AgentGetMyAsync,
+                            new AIFunctionFactoryOptions { Name = "GetMyFeedbacks", Description = "查询当前用户自己提交的优化建议列表（返回编号、类别、状态、标题、内容、处理说明、提交时间），支持按关键词、处理状态、类别筛选和分页。用户询问自己的优化建议/反馈进度时调用，失败返回 ❌ 开头错误信息。" }
                         ));
                             break;
                     }

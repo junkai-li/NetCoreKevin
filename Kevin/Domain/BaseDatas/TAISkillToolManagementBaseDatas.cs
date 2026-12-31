@@ -229,6 +229,36 @@ namespace kevin.Domain.BaseDatas
                IsSystem=true,
                SkillToolType=AISkillToolTypeEnums.Tool,
                CreateUserId=TUserBaseData.TUsers[0].Id
+           }, new TAISkillToolManagement() {
+               Id=4514141254257227756,
+               Name="提交优化建议",
+               ClassMethod="IFeedbackService.AgentCreate",
+               Description="提交优化建议/反馈（功能建议、优化建议、问题反馈、投诉、其他），可附带图片或视频 URL",
+               TenantId=TenantHelper.GetSettingsTenantId().ToTryInt32(),
+               CreateTime = DateTime.Parse("2020-01-01 00:00:01"),
+               IsSystem=true,
+               SkillToolType=AISkillToolTypeEnums.Tool,
+               CreateUserId=TUserBaseData.TUsers[0].Id
+           }, new TAISkillToolManagement() {
+               Id=4514141254257227757,
+               Name="删除优化建议",
+               ClassMethod="IFeedbackService.AgentDelete",
+               Description="删除当前用户自己提交的优化建议",
+               TenantId=TenantHelper.GetSettingsTenantId().ToTryInt32(),
+               CreateTime = DateTime.Parse("2020-01-01 00:00:01"),
+               IsSystem=true,
+               SkillToolType=AISkillToolTypeEnums.Tool,
+               CreateUserId=TUserBaseData.TUsers[0].Id
+           }, new TAISkillToolManagement() {
+               Id=4514141254257227758,
+               Name="查询优化建议",
+               ClassMethod="IFeedbackService.AgentGetMy",
+               Description="查询当前用户自己提交的优化建议列表，支持按关键词、处理状态、类别筛选和分页",
+               TenantId=TenantHelper.GetSettingsTenantId().ToTryInt32(),
+               CreateTime = DateTime.Parse("2020-01-01 00:00:01"),
+               IsSystem=true,
+               SkillToolType=AISkillToolTypeEnums.Tool,
+               CreateUserId=TUserBaseData.TUsers[0].Id
            }
         };
     }

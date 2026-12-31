@@ -739,6 +739,36 @@
             字典管理
             </summary>
         </member>
+        <member name="T:Kevin.Web.Basics.Controllers.FeedbackController">
+            <summary>
+            优化建议反馈
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.FeedbackController.Add(kevin.Domain.Share.Dtos.Feedback.FeedbackAddDto)">
+            <summary>
+            提交优化建议（所有登录用户）
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.FeedbackController.Delete(System.Int64)">
+            <summary>
+            删除优化建议（仅本人提交的记录）
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.FeedbackController.GetMyPage(kevin.Domain.Share.Dtos.Feedback.FeedbackPagePar)">
+            <summary>
+            获取优化建议分页列表（所有登录用户）
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.FeedbackController.GetPage(kevin.Domain.Share.Dtos.Feedback.FeedbackPagePar)">
+            <summary>
+            获取当前租户全部用户优化建议分页列表（管理员）
+            </summary>
+        </member>
+        <member name="M:Kevin.Web.Basics.Controllers.FeedbackController.Handle(kevin.Domain.Share.Dtos.Feedback.FeedbackHandleDto)">
+            <summary>
+            处理优化建议（管理员）
+            </summary>
+        </member>
         <member name="T:Kevin.Web.Basics.Controllers.FileController">
             <summary>
             文件上传控制器

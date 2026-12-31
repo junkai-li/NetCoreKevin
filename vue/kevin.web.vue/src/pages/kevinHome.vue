@@ -295,6 +295,8 @@ import {
   MinusSquareOutlined,
   CheckOutlined,
   RollbackOutlined,
+  CommentOutlined,
+  SolutionOutlined,
 } from "@ant-design/icons-vue";
 import { message } from "ant-design-vue";
 import { GetMyNoReadCount } from "@/api/message";
@@ -336,6 +338,8 @@ import PositionManagement from "./organizational/PositionManagement.vue";
 import DepartmentManagement from "./organizational/DepartmentManagement.vue";
 import TenantManagement from "./TenantManagement.vue";
 import CodeGenerator from "./CodeGenerator.vue";
+import MyFeedback from "./feedback/MyFeedback.vue";
+import FeedbackManagement from "./system/FeedbackManagement.vue";
 import KevinDashboard from "./kevinDashboard.vue";
 import UserProfile from "./UserProfile.vue";
 import ChatRoom from "./ai/ChatRoom.vue";
@@ -380,6 +384,8 @@ const routeComponentMap = {
   'my-ai-memories': MyAgentMemories,
     'my-openai-compatible-key': OpenAICompatibleKey,
   'my-ai-token-usage': MyTokenUsage,
+    'my-feedback': MyFeedback,
+    'system-feedback': FeedbackManagement,
   'organizational-position': PositionManagement,
   'organizational-department': DepartmentManagement,
   'system-tenant': TenantManagement,
@@ -432,6 +438,8 @@ const pageTitleMap = {
   'my-ai-memories': '我的智能体记忆',
     'my-openai-compatible-key': 'OpenAI 对接密钥',
   'my-ai-token-usage': '我的Token消耗',
+  'my-feedback': '优化建议',
+  'system-feedback': '优化建议管理',
   'organizational-position': '岗位管理',
   'organizational-department': '部门管理',
   'system-tenant': '租户管理',
@@ -510,6 +518,8 @@ const routePathMap = {
   'my-ai-memories': '/home/my/ai-memories',
     'my-openai-compatible-key': '/home/my/openai-compatible-key',
   'my-ai-token-usage': '/home/my/ai-token-usage',
+  'my-feedback': '/home/my/feedback',
+  'system-feedback': '/home/system/feedback',
   'my-ai-chat-room': '/home/my/ai-chat-room',
   'organizational-position': '/home/position/management',
   'organizational-department': '/home/department/management',
@@ -707,7 +717,8 @@ const menuList = ref([
       { key: 'my-ai-agents', title: '我的可用智能体', permission: 'Menu/MyMenu/MyAiAgents', icon: AppstoreOutlined },
       { key: 'my-openai-compatible-key', title: 'OpenAI 对接密钥', permission: 'Menu/MyMenu/MyOpenAICompatibleKey', icon: KeyOutlined },
       { key: 'my-ai-token-usage', title: '我的Token消耗', permission: 'Menu/MyMenu/MyTokenUsage', icon: PieChartOutlined },
-      { key: 'my-ai-memories', title: '我的智能体记忆', permission: 'Menu/MyMenu/MyAiMemories', icon: BookOutlined }
+      { key: 'my-ai-memories', title: '我的智能体记忆', permission: 'Menu/MyMenu/MyAiMemories', icon: BookOutlined },
+      { key: 'my-feedback', title: '优化建议', permission: 'Menu/MyMenu/MyFeedback', icon: CommentOutlined }
     ]
   },
   {
@@ -759,7 +770,8 @@ const menuList = ref([
       { key: 'system-tenant', title: '租户管理', permission: 'Menu/SystemSettings/SystemTenant', icon: BankOutlined },
       { key: 'system-code-generator', title: '代码生成器', permission: 'Menu/SystemSettings/SystemCodeGenerator', icon: CodeOutlined },
       { key: 'log-management', title: '日志管理', permission: 'Menu/SystemSettings/LogManagement', icon: FileTextOutlined }, 
-      { key: 'oslog', title: '关键数据变动日志', permission: 'Menu/SystemSettings/OsLog', icon: HistoryOutlined }
+      { key: 'oslog', title: '关键数据变动日志', permission: 'Menu/SystemSettings/OsLog', icon: HistoryOutlined },
+      { key: 'system-feedback', title: '优化建议管理', permission: 'Menu/SystemSettings/SystemFeedback', icon: SolutionOutlined }
     ]
   }
 ]);

@@ -3613,6 +3613,75 @@ namespace Kevin.EntityFrameworkCore.Migrations
                             SkillToolType = 1,
                             TenantId = 1000,
                             xmin = 0u
+                        },
+                        new
+                        {
+                            Id = 4514141254257227756L,
+                            ActiveStatus = 1,
+                            ClassMethod = "IFeedbackService.AgentCreate",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            Description = "提交优化建议/反馈（功能建议、优化建议、问题反馈、投诉、其他），可附带图片或视频 URL",
+                            IsDelete = 0ul,
+                            IsSystem = 1ul,
+                            McpArguments = "",
+                            McpCommand = "",
+                            McpEnvironment = "",
+                            McpHeaders = "",
+                            McpSelectedTools = "",
+                            McpTools = "",
+                            McpType = "",
+                            McpUrl = "",
+                            Name = "提交优化建议",
+                            SkillToolType = 1,
+                            TenantId = 1000,
+                            xmin = 0u
+                        },
+                        new
+                        {
+                            Id = 4514141254257227757L,
+                            ActiveStatus = 1,
+                            ClassMethod = "IFeedbackService.AgentDelete",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            Description = "删除当前用户自己提交的优化建议",
+                            IsDelete = 0ul,
+                            IsSystem = 1ul,
+                            McpArguments = "",
+                            McpCommand = "",
+                            McpEnvironment = "",
+                            McpHeaders = "",
+                            McpSelectedTools = "",
+                            McpTools = "",
+                            McpType = "",
+                            McpUrl = "",
+                            Name = "删除优化建议",
+                            SkillToolType = 1,
+                            TenantId = 1000,
+                            xmin = 0u
+                        },
+                        new
+                        {
+                            Id = 4514141254257227758L,
+                            ActiveStatus = 1,
+                            ClassMethod = "IFeedbackService.AgentGetMy",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            Description = "查询当前用户自己提交的优化建议列表，支持按关键词、处理状态、类别筛选和分页",
+                            IsDelete = 0ul,
+                            IsSystem = 1ul,
+                            McpArguments = "",
+                            McpCommand = "",
+                            McpEnvironment = "",
+                            McpHeaders = "",
+                            McpSelectedTools = "",
+                            McpTools = "",
+                            McpType = "",
+                            McpUrl = "",
+                            Name = "查询优化建议",
+                            SkillToolType = 1,
+                            TenantId = 1000,
+                            xmin = 0u
                         });
                 });
 
@@ -4673,6 +4742,130 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         });
                 });
 
+            modelBuilder.Entity("kevin.Domain.Entities.TFeedback", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id")
+                        .HasComment("主键标识ID");
+
+                    b.Property<int>("Category")
+                        .HasColumnType("int")
+                        .HasColumnName("category")
+                        .HasComment("反馈类别");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("content")
+                        .HasComment("内容");
+
+                    b.Property<DateTime>("CreateTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("create_time")
+                        .HasComment("创建时间");
+
+                    b.Property<long>("CreateUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("create_user_id")
+                        .HasComment("创建人ID");
+
+                    b.Property<DateTime?>("DeleteTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("delete_time")
+                        .HasComment("删除时间");
+
+                    b.Property<long?>("DeleteUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("delete_user_id")
+                        .HasComment("删除人ID");
+
+                    b.Property<string>("HandleRemark")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)")
+                        .HasColumnName("handle_remark")
+                        .HasComment("管理员处理说明");
+
+                    b.Property<DateTime?>("HandleTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("handle_time")
+                        .HasComment("处理时间");
+
+                    b.Property<long?>("HandleUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("handle_user_id")
+                        .HasComment("处理人Id");
+
+                    b.Property<ulong>("IsDelete")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_delete")
+                        .HasComment("是否删除");
+
+                    b.Property<Guid?>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("char(36)")
+                        .HasColumnName("row_version")
+                        .HasComment("行版本标记");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int")
+                        .HasColumnName("status")
+                        .HasComment("处理状态");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int")
+                        .HasColumnName("tenant_id")
+                        .HasComment("租户ID_Code");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("title")
+                        .HasComment("标题");
+
+                    b.Property<DateTime?>("UpdateTime")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("update_time")
+                        .HasComment("更新时间");
+
+                    b.Property<long?>("UpdateUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("update_user_id")
+                        .HasComment("编辑人ID");
+
+                    b.Property<uint>("xmin")
+                        .HasColumnType("int unsigned")
+                        .HasColumnName("xmin")
+                        .HasComment("行版本标记");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreateTime");
+
+                    b.HasIndex("CreateUserId");
+
+                    b.HasIndex("DeleteTime");
+
+                    b.HasIndex("DeleteUserId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("UpdateTime");
+
+                    b.HasIndex("UpdateUserId");
+
+                    b.HasIndex("TenantId", "CreateUserId");
+
+                    b.ToTable("t_feedback", null, t =>
+                        {
+                            t.HasComment("优化建议反馈表");
+                        });
+                });
+
             modelBuilder.Entity("kevin.Domain.Entities.TFile", b =>
                 {
                     b.Property<long>("Id")
@@ -5619,6 +5812,23 @@ namespace Kevin.EntityFrameworkCore.Migrations
                         },
                         new
                         {
+                            Id = "1000/Menu/MyMenu/MyFeedback",
+                            Action = "MyFeedback",
+                            ActionName = "优化建议",
+                            Area = "Menu",
+                            AreaName = "菜单",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            FullName = "菜单/我的/优化建议",
+                            IsDelete = 0ul,
+                            IsManual = 1ul,
+                            Module = "MyMenu",
+                            ModuleName = "我的",
+                            PermissionType = 1,
+                            TenantId = 1000
+                        },
+                        new
+                        {
                             Id = "1000/Menu/AIManagement",
                             Action = "AIManagement",
                             ActionName = "AI管理",
@@ -6018,6 +6228,23 @@ namespace Kevin.EntityFrameworkCore.Migrations
                             CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
                             CreateUserId = 4514140314251222771L,
                             FullName = "菜单/系统管理/关键数据变动日志",
+                            IsDelete = 0ul,
+                            IsManual = 1ul,
+                            Module = "SystemSettings",
+                            ModuleName = "系统管理",
+                            PermissionType = 1,
+                            TenantId = 1000
+                        },
+                        new
+                        {
+                            Id = "1000/Menu/SystemSettings/SystemFeedback",
+                            Action = "SystemFeedback",
+                            ActionName = "优化建议管理",
+                            Area = "Menu",
+                            AreaName = "菜单",
+                            CreateTime = new DateTime(2020, 1, 1, 0, 0, 1, 0, DateTimeKind.Unspecified),
+                            CreateUserId = 4514140314251222771L,
+                            FullName = "菜单/系统管理/优化建议管理",
                             IsDelete = 0ul,
                             IsManual = 1ul,
                             Module = "SystemSettings",
@@ -7895,6 +8122,31 @@ namespace Kevin.EntityFrameworkCore.Migrations
                 });
 
             modelBuilder.Entity("kevin.Domain.Entities.TDictionary", b =>
+                {
+                    b.HasOne("kevin.Domain.Entities.TUser", "CreateUser")
+                        .WithMany()
+                        .HasForeignKey("CreateUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("kevin.Domain.Entities.TUser", "DeleteUser")
+                        .WithMany()
+                        .HasForeignKey("DeleteUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("kevin.Domain.Entities.TUser", "UpdateUser")
+                        .WithMany()
+                        .HasForeignKey("UpdateUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CreateUser");
+
+                    b.Navigation("DeleteUser");
+
+                    b.Navigation("UpdateUser");
+                });
+
+            modelBuilder.Entity("kevin.Domain.Entities.TFeedback", b =>
                 {
                     b.HasOne("kevin.Domain.Entities.TUser", "CreateUser")
                         .WithMany()

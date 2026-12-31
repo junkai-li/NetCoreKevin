@@ -38,6 +38,9 @@ import PositionManagement from '@/pages/organizational/PositionManagement.vue';
 import DepartmentManagement from '@/pages/organizational/DepartmentManagement.vue';
 // 租户管理页面
 import TenantManagement from '@/pages/TenantManagement.vue';
+// 优化建议反馈页面
+import MyFeedback from '@/pages/feedback/MyFeedback.vue';
+import FeedbackManagement from '@/pages/system/FeedbackManagement.vue';
 
 const routes = [
   {
@@ -111,6 +114,11 @@ const routes = [
         component: CodeGenerator
       },
       {
+        path: 'system/feedback',
+        name: 'FeedbackManagement',
+        component: FeedbackManagement
+      },
+      {
         path: 'my/message',
         name: 'MyMessages',
         component: MyMessages
@@ -154,6 +162,11 @@ const routes = [
         path: 'my/ai-token-usage',
         name: 'MyTokenUsage',
         component: MyTokenUsage
+      },
+      {
+        path: 'my/feedback',
+        name: 'MyFeedback',
+        component: MyFeedback
       },
       {
         path: 'underdevelopment',
