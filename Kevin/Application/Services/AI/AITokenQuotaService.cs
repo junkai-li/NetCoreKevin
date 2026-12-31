@@ -296,58 +296,75 @@ namespace kevin.Application.Services.AI
                 return result;
             }
 
-            var users = await userQuery
-                .OrderBy(t => t.Id)
-                .Skip(skip).Take(pageSize)
-                .Select(t => new { t.Id, t.Name, t.NickName, t.Phone })
-                .ToListAsync();
+            // 按额度排序时先取筛选范围内全部用户算出当月额度，再内存排序分页
+            var sortField = par.SortField;
+            var sortDesc = string.Equals(par.SortOrder, "descend", StringComparison.OrdinalIgnoreCase);
+            if (sortField == "totalQuota" || sortField == "usedQuota")
+            {
+                var allUsers = await LoadQuotaUsersAsync(userQuery, quotaMonth);
+                var allDtos = await BuildCurrentMonthQuotaDtosAsync(allUsers, tenantId, quotaMonth);
+                var sortedDtos = sortField == "totalQuota"
+                    ? (sortDesc ? allDtos.OrderByDescending(t => t.TotalQuota) : allDtos.OrderBy(t => t.TotalQuota))
+                    : (sortDesc ? allDtos.OrderByDescending(t => t.UsedQuota) : allDtos.OrderBy(t => t.UsedQuota));
+                result.data = sortedDtos.ThenBy(t => t.UserId).Skip(skip).Take(pageSize).ToList();
+                return result;
+            }
+
+            var users = await LoadQuotaUsersAsync(userQuery.OrderBy(t => t.Id).Skip(skip).Take(pageSize), quotaMonth);
             if (users.Count == 0)
             {
                 return result;
             }
+            result.data = await BuildCurrentMonthQuotaDtosAsync(users, tenantId, quotaMonth);
+            return result;
+        }
 
-            var userIds = users.Select(t => t.Id).ToList();
+        /// <summary>
+        /// 加载用户基础信息（额度字段待装配）
+        /// </summary>
+        private static Task<List<AIUserTokenQuotaPageDto>> LoadQuotaUsersAsync(IQueryable<TUser> query, int quotaMonth)
+        {
+            return query.Select(t => new AIUserTokenQuotaPageDto
+            {
+                UserId = t.Id,
+                UserName = t.Name,
+                NickName = t.NickName,
+                Phone = t.Phone,
+                QuotaMonth = quotaMonth
+            }).ToListAsync();
+        }
+
+        /// <summary>
+        /// 按用户顺序填充当月额度字段，未颁发记录的用户按角色额度/默认额度预估，不产生写库副作用
+        /// </summary>
+        private async Task<List<AIUserTokenQuotaPageDto>> BuildCurrentMonthQuotaDtosAsync(List<AIUserTokenQuotaPageDto> users, int tenantId, int quotaMonth)
+        {
+            var userIds = users.Select(t => t.UserId).ToList();
             var quotas = await AIUserTokenQuotaRp.Query(isTenant: false, isDataPer: false)
                 .Where(t => t.IsDelete == false && t.TenantId == tenantId && t.QuotaMonth == quotaMonth && userIds.Contains(t.UserId))
                 .Select(t => new { t.UserId, t.TotalQuota, t.UsedQuota, t.CreateTime })
                 .ToListAsync();
             var quotaMap = quotas.ToDictionary(t => t.UserId);
 
-            // 未颁发当月记录的用户按角色额度/默认额度预估展示，不产生写库副作用
             var (roleIdsByUserId, quotaByRoleId) = await LoadRoleQuotasAsync(userIds);
-            result.data = users.Select(t =>
+            foreach (var user in users)
             {
-                if (quotaMap.TryGetValue(t.Id, out var quota))
+                if (quotaMap.TryGetValue(user.UserId, out var quota))
                 {
-                    return new AIUserTokenQuotaPageDto
-                    {
-                        UserId = t.Id,
-                        UserName = t.Name,
-                        NickName = t.NickName,
-                        Phone = t.Phone,
-                        QuotaMonth = quotaMonth,
-                        TotalQuota = quota.TotalQuota,
-                        UsedQuota = quota.UsedQuota,
-                        RemainingQuota = CalcRemaining(quota.TotalQuota, quota.UsedQuota),
-                        IsGranted = true,
-                        GrantedTime = quota.CreateTime
-                    };
+                    user.TotalQuota = quota.TotalQuota;
+                    user.UsedQuota = quota.UsedQuota;
+                    user.RemainingQuota = CalcRemaining(quota.TotalQuota, quota.UsedQuota);
+                    user.IsGranted = true;
+                    user.GrantedTime = quota.CreateTime;
+                    continue;
                 }
-                var totalQuota = ResolveBatchQuota(t.Id, roleIdsByUserId, quotaByRoleId);
-                return new AIUserTokenQuotaPageDto
-                {
-                    UserId = t.Id,
-                    UserName = t.Name,
-                    NickName = t.NickName,
-                    Phone = t.Phone,
-                    QuotaMonth = quotaMonth,
-                    TotalQuota = totalQuota,
-                    UsedQuota = 0,
-                    RemainingQuota = totalQuota,
-                    IsGranted = false
-                };
-            }).ToList();
-            return result;
+                var totalQuota = ResolveBatchQuota(user.UserId, roleIdsByUserId, quotaByRoleId);
+                user.TotalQuota = totalQuota;
+                user.UsedQuota = 0;
+                user.RemainingQuota = totalQuota;
+                user.IsGranted = false;
+            }
+            return users;
         }
 
         public async Task<AIUserTokenQuotaPageDto> AdjustUserMonthlyQuotaAsync(AIUserTokenQuotaAdjustDto dto)

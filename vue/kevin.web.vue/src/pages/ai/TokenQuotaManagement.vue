@@ -176,6 +176,7 @@ const quotaMonthLabel = computed(() => {
 const quotaList = ref([]);
 const loading = ref(false);
 const searchKey = ref('');
+const sortState = ref({ field: '', order: '' });
 const pagination = reactive({
   current: 1,
   pageSize: 10,
@@ -185,18 +186,34 @@ const pagination = reactive({
   showTotal: (total) => `共 ${total} 位用户`,
 });
 
-const columns = [
+const columns = computed(() => [
   { title: '用户名', dataIndex: 'userName', key: 'userName', width: 150, ellipsis: true },
   { title: '昵称', dataIndex: 'nickName', key: 'nickName', width: 120, ellipsis: true },
   { title: '手机号', dataIndex: 'phone', key: 'phone', width: 130 },
-  { title: '当月总额度', dataIndex: 'totalQuota', key: 'totalQuota', width: 130, align: 'right' },
-  { title: '已用额度', dataIndex: 'usedQuota', key: 'usedQuota', width: 130, align: 'right' },
+  {
+    title: '当月总额度',
+    dataIndex: 'totalQuota',
+    key: 'totalQuota',
+    width: 130,
+    align: 'right',
+    sorter: true,
+    sortOrder: sortState.value.field === 'totalQuota' ? sortState.value.order || null : null,
+  },
+  {
+    title: '已用额度',
+    dataIndex: 'usedQuota',
+    key: 'usedQuota',
+    width: 130,
+    align: 'right',
+    sorter: true,
+    sortOrder: sortState.value.field === 'usedQuota' ? sortState.value.order || null : null,
+  },
   { title: '剩余额度', dataIndex: 'remainingQuota', key: 'remainingQuota', width: 130, align: 'right' },
   { title: '使用进度', dataIndex: 'usageRate', key: 'usageRate', width: 190 },
   { title: '颁发状态', dataIndex: 'isGranted', key: 'isGranted', width: 100, align: 'center' },
   { title: '颁发时间', dataIndex: 'grantedTime', key: 'grantedTime', width: 165 },
   { title: '操作', key: 'action', width: 110, fixed: 'right' },
-];
+]);
 
 const progressStroke = (rate) => {
   if (rate >= 90) return { '0%': '#ffb3b3', '100%': '#f5222d' };
@@ -211,6 +228,8 @@ const loadList = async () => {
       pageNum: pagination.current,
       pageSize: pagination.pageSize,
       searchKey: searchKey.value || '',
+      sortField: sortState.value.field || null,
+      sortOrder: sortState.value.order || null,
     });
     const data = res?.data || {};
     quotaList.value = (data.data || []).map((item) => {
@@ -247,11 +266,16 @@ const onSearch = () => {
 
 const resetSearch = () => {
   searchKey.value = '';
+  sortState.value = { field: '', order: '' };
   pagination.current = 1;
   loadList();
 };
 
-const handleTableChange = (pager) => {
+const handleTableChange = (pager, filters, sorter) => {
+  sortState.value = {
+    field: sorter?.order ? sorter.field : '',
+    order: sorter?.order || '',
+  };
   pagination.current = pager.current;
   pagination.pageSize = pager.pageSize;
   loadList();

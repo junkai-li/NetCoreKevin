@@ -74,5 +74,10 @@ namespace kevin.Domain.Share.Dtos.AI
     /// </summary>
     public class AIUserTokenQuotaPagePar : dtoPagePar<string>
     {
+        /// <summary>排序字段（totalQuota / usedQuota）</summary>
+        public string? SortField { get; set; }
+
+        /// <summary>排序方向（ascend / descend）</summary>
+        public string? SortOrder { get; set; }
     }
 }
